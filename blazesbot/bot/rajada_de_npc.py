@@ -65,6 +65,15 @@ AS TRÊS RESPOSTAS, E POR QUE ELAS SÃO AS MESMAS DE `dialogo_esta_aberto`
 ali `capture_window` devolve quadro preto e nenhum template casa. Recusar a
 rajada nesse caso deixaria a entrada impossível -- então ela sai inteira, cega,
 como sempre saiu.
+
+=========================================================================
+QUEM USA (dependência cruzada)
+=========================================================================
+
+`UIDoJogo._clicar_no_npc_e_no_link` (11/09/2026) e `UIDoJogo.falar_com_npc`
+(29/09/2026, achado P2): a redescoberta da porta, a saída da HH com o anel de
+halo e o transporte. No anel, cada ponto leva no máximo os mesmos 10 cliques
+que a rajada cega já mandava, e agora para no que abriu. Mexer aqui mexe nos dois.
 """
 from __future__ import annotations
 
@@ -83,6 +92,42 @@ from ..core.inputs import (
 # posterior. É a forma de voltar ao comportamento de antes de 11/09/2026 sem
 # apagar nada -- a regra do projeto: interruptor, não comentário.
 PERGUNTAR_ENTRE_OS_CLIQUES = True
+
+# A MEMÓRIA VETA O "ABRIU" (31/10/2026). Quem diz "abriu" continua sendo a
+# imagem; a memória só pode dizer "NÃO abriu" -- tira cliques, nunca põe.
+#
+# Medido na porta da BC (conta01, 30/10/2026, 23:41-23:56): 82 de 434 cliques
+# esquerdos no link saíram com a imagem dizendo "aberto" e `dialog_open()`
+# dizendo FECHADO -- soltos no meio da disputa (o quadro ainda mostrava o diálogo
+# que o clique anterior fechou) e em rajada durante a tela de carregamento. Na HH
+# foram 3 de 317. Clique no link sem diálogo cai no chão: é a "andadinha para a
+# esquerda" que o usuário via. Nas três entradas medidas, o clique que DISPAROU o
+# teleporte tinha a memória em True -- o veto não custa entrada.
+#
+# Vale em dois lugares: aqui, para a rajada seguir clicando com o direito até as
+# duas fontes concordarem (em vez de parar num quadro velho), e no portão final
+# antes do clique esquerdo (`UIDoJogo._clicar_no_npc_e_no_link`), que cobre também
+# a espiral e a espera só por imagem. `None` (memória ilegível) não veta.
+MEMORIA_VETA_O_LINK = True
+
+
+def memoria_diz_fechado(ctx) -> bool:
+    """A memória afirma que o diálogo de NPC está FECHADO? Ver `MEMORIA_VETA_O_LINK`."""
+    if not MEMORIA_VETA_O_LINK:
+        return False
+    try:
+        return ctx.memory.dialog_open() is False
+    except Exception:
+        return False
+
+
+def _sem_veto(ctx, esta_aberto: Callable[[], bool | None]) -> Callable[[], bool | None]:
+    def pergunta() -> bool | None:
+        resposta = esta_aberto()
+        if resposta is True and memoria_diz_fechado(ctx):
+            return False
+        return resposta
+    return pergunta
 
 
 def clicar_ate_abrir(
@@ -115,7 +160,7 @@ def clicar_ate_abrir(
     # por vez, `repetir=False`, porque a repetição passou a ser da resposta e
     # não do relógio) e o teto em VOLTAS, que é como se conta clique.
     fim = espera.ate(
-        esta_aberto,
+        _sem_veto(ctx, esta_aberto),
         ctx=ctx,
         teto=None,                      # quem limita aqui são os cliques
         passo=espaco,
@@ -141,4 +186,5 @@ def _rajada_cega(ctx, ponto: tuple[int, int], espaco: float,
         ctx.right_click(ponto, repetir=False)
 
 
-__all__ = ["PERGUNTAR_ENTRE_OS_CLIQUES", "clicar_ate_abrir"]
+__all__ = ["MEMORIA_VETA_O_LINK", "PERGUNTAR_ENTRE_OS_CLIQUES",
+           "clicar_ate_abrir", "memoria_diz_fechado"]

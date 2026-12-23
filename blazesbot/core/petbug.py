@@ -77,7 +77,20 @@ quatro veem que acabou de ser aplicado e seguem. O estado é de MÓDULO com lock
 igual ao quadro de convites do `bot/mural.py` -- os supervisores rodam no mesmo
 processo.
 """
-from __future__ import annotationsimport ctypesimport reimport subprocessimport threadingimport timefrom dataclasses import dataclassfrom pathlib import Pathimport win32conimport win32gui__all__ = ["ATIVADO", "Resultado", "aplicar_patch"]
+from __future__ import annotations
+
+import ctypes
+import re
+import subprocess
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import win32con
+import win32gui
+
+__all__ = ["ATIVADO", "Resultado", "aplicar_patch"]
 
 # ===========================================================================
 # INTERRUPTOR

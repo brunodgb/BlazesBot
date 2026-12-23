@@ -42,7 +42,11 @@ sempre não há o que segurar.
 
 Ver `docs/decisoes/hh.md` §31.
 """
-from __future__ import annotationsfrom collections.abc import Callable__all__ = ["PRENDER_A_TECLA", "SEGURAR_ATIVADO", "prender_a_tecla",
+from __future__ import annotations
+
+from collections.abc import Callable
+
+__all__ = ["PRENDER_A_TECLA", "SEGURAR_ATIVADO", "prender_a_tecla",
            "segurado"]
 
 # ===========================================================================

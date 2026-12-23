@@ -245,7 +245,7 @@ sem medição é o erro que já custou dois dias de DLL. E, decisivo: **este def
 não é o sintoma relatado** — ele travaria uma thread do BOT, e o relato é que o
 bot continua rodando e só a interface morre.
 
-Travado por `tests/test_puxar_log_nao_reenvia_tudo.py` (7 testes), incluindo o
+Travado por `test_puxar_log_nao_reenvia_tudo` (removido em 06/10/2026) (7 testes), incluindo o
 caso "passado o teto" e o de custo limitado por poll.
 
 
@@ -821,7 +821,7 @@ rodando, em qual ecossistema (APP, BC, HH) e quais são as divisões lógicas"*.
 
 Lendo o `config.json` de verdade antes de desenhar: **quatro das sete contas
 estão ativas SEM ecossistema nenhum marcado** — só logam e relogam. A tela dava a
-elas o mesmo peso visual das que trabalham. E `creubo` está no grupo `BC` mas
+elas o mesmo peso visual das que trabalham. E `conta01` está no grupo `BC` mas
 roda **HH**, com duas contas no grupo `APPs` sem APP marcado: o usuário estava
 usando o GRUPO como substituto do ecossistema, porque o ecossistema não era
 escaneável.
@@ -945,7 +945,7 @@ importa deste ajuste:
 
 Juntas num rótulo só, como estavam, a conta de APP ficaria **sem indicador
 nenhum** — ela roda, mas não tem run. Conferido na tela com o cenário real:
-`creubo` (HH, no ar) mostra `12`; `blazestpas` (APP, no ar) mostra o ponto e a
+`conta01` (HH, no ar) mostra `12`; `conta08` (APP, no ar) mostra o ponto e a
 coluna Run **vazia**, embora o resumo do supervisor tenha mandado 7 runs para
 ela. Quem filtra é a tela.
 
@@ -1066,7 +1066,7 @@ O `icon=` sempre funcionou. O que faltava era o **AppUserModelID**: sem ele o
 Windows agrupa a janela sob o processo que a criou (`python.exe`) e o botão da
 barra de tarefas usa o ícone **dele**, por mais bonito que seja o da janela.
 
-`SetCurrentProcessExplicitAppUserModelID("BlazesOfGamer.BlazesBot")`, chamado no
+`SetCurrentProcessExplicitAppUserModelID("conta11.BlazesBot")`, chamado no
 **começo** do `run()` — antes de qualquer janela existir. O teste de guarda exige
 essa ordem, e pegou a primeira versão, em que a chamada estava depois do
 `create_window`.
@@ -1455,7 +1455,7 @@ não protege de defeito de ordem.
 Como o pedido foi "veja se não aconteceu mais nada nesse sentido", rodei uma
 bateria em tela sobre o pacote, no tamanho real da janela (1200×800): ordem das
 colunas, contagem de runs só na cave, ponto verde/vermelho/oculto, "segue
-blazestpas" em vez de "só login", caixa de estado com as runs, tema claro (barra,
+conta08" em vez de "só login", caixa de estado com as runs, tema claro (barra,
 nome e botões), rolagem das cinco abas do Editar, tooltip dentro da janela, roda
 do mouse nos numéricos e o mínimo dos campos. **Tudo passou** — o único mínimo
 abaixo de 1 são os dois "limpar a bolsa a cada", onde `0` significa "nunca" e é
@@ -1584,3 +1584,765 @@ muito superior"*): congelada naquele dia e já fora do `.exe` desde 19/09.
 importa PyQt6** — um import dela seria crash no próximo clone, já que ela saiu
 das dependências. Três testes antigos que se pulavam calados sem a biblioteca
 foram apagados em vez de ficarem pulados para sempre.
+
+## Migração para Vue 3 (a partir de 29/09/2026)
+
+Decisão do usuário: *"migrar tudo que já existe, fazer o que está funcionando
+para Vue e ir melhorando durante a migração, para deixar mais fluido, melhor,
+mais leve e otimizado."* A ordem das palavras é o contrato: **primeiro paridade,
+depois melhoria** — uma tela migrada que perde comportamento não é migração.
+
+### A estratégia: página paralela até a paridade
+
+*(Histórico: vale até a troca de 29/09/2026 — ver "A troca", no fim desta
+seção.)* O app de verdade continuava abrindo `web/index.html` (o legado,
+`web/main.js`) até a migração terminar. A versão Vue vivia em **`web/app.html`** →
+`web/src/main.js` → `App.vue`, e **as duas entram no build**
+(`build.rolldownOptions.input` no `vite.config.js`). A Vue não vai para a tela do
+usuário ainda: ela entra no build para ser **compilada** a cada `npm run build`,
+o que transforma um `.vue` quebrado em build vermelho em vez de surpresa no dia
+da troca.
+
+Trocar o `index.html` antes da paridade deixaria o usuário sem editar conta
+nenhuma — o modal Editar ainda não foi migrado — e o bot é usado todo dia.
+
+O CSS **começou** o mesmo (`web/style.css`, importado pelo entry Vue), e foi
+isso que permitiu migrar uma tela por vez com a paridade medida. Com as telas
+migradas, a Vue ganhou a **camada visual própria** (`web/src/estilo.css` e o
+`<style>` de cada componente) — ver "O redesenho", abaixo. O `style.css`
+compartilhado **não foi tocado**: o legado continua com a tela de antes até a
+troca, e as classes dele que a Vue ainda usa (`tabela`, `selo`, `conta-ao-vivo`,
+`caixa-log`, `lixo-*`) seguem com as decisões medidas que carregam.
+
+Com o Vue 3.5 o pacote da página nova fica em ~187 KB (59 KB gzip) com o
+editor, a janela dos itens e os ícones; o legado é 49,7 KB. O ganho não é de
+tamanho — é de a tela deixar de ser reconstruída à mão a cada poll.
+
+### Inventário (29/09/2026, fim do dia)
+
+Tudo migrado e redesenhado; cada linha diz COMO a paridade foi conferida
+(mesmo stub, legado × Vue, em navegador de teste separado).
+
+| parte | estado |
+|---|---|
+| casca (`App.vue`, entry, `app.html` → hoje o `index.html`) | migrada |
+| TitleBar, SidebarNav | redesenhadas; comportamento medido igual (idioma, tema, controles) |
+| Toast, ModalConfirmar | redesenhados; foco preso e devolvido |
+| aba Contas | redesenhada; ficha de 15 linhas com **0 diferença** + interação |
+| **painel Editar conta** (5 abas) | migrado; o que ele **GRAVA** é idêntico ao legado — 12 contas, **0 diferença** — + interação |
+| janela dos itens (lixo) | migrada; interação (marcar, busca, filtro, cancelar, contador) |
+| aba Log | paridade: rolagem que persegue o fim, chegada, clique direito, nick, teto 4000 |
+| aba Estatísticas | paridade: cronômetro ao vivo, opções, cartões, histórico |
+| aba Quedas | paridade: 24 cartões com **0 diferença**, filtro, lupa |
+| aba Cliente | paridade — a resolução que o legado apagava foi corrigida nele antes da troca |
+| aba Diagnóstico | ciclo das ferramentas verificado (pronta, rodando, cancelando) |
+| troca do `index.html` | **feita em 29/09/2026**, com o aval do usuário — ver "A troca" |
+
+### Auditoria de paridade da aba Contas — o que a versão Vue PERDEU
+
+A aba Contas foi reescrita livremente, e com isso perdeu comportamento que o
+legado consertou com medição ao longo de vários dias. Cada item abaixo é um
+defeito que **já foi resolvido uma vez** e voltaria com a troca:
+
+1. **Senha:** lia `item.has_password`, mas o backend manda `tem_senha` — toda
+   conta apareceria SEM senha. E virou um botão que abre o editor; o legado
+   edita inline (`input type=password`, grava no `change` por `definir_senha`,
+   vazio mantém a atual, Enter grava, Esc desfaz).
+2. **Ponto ao vivo:** `estaNoAr` voltou a ser "está na lista do resumo" — o
+   defeito exato consertado no legado: a conta caída continua na lista por
+   minutos e o ponto dizia "no ar". O legado tem TRÊS estados por
+   `conectada`/`relogando` (verde pulsando / vermelho pulsando / oculto com o
+   espaço reservado) e `aria-label`.
+3. **Servidor e Posição:** liam `item.servidor`/`item.posicao`; o backend manda
+   `server`/`position` — os selects mostrariam o valor errado **em silêncio**.
+   A lista de posições do legado é FIXA (`Left`, `Center`, `Right`); a Vue a
+   buscava em `constantes.posicoes`, que não existe, e caía num padrão que
+   funciona só por acaso (e em outra ordem). E o legado acrescenta ao select o
+   servidor da própria conta quando ele não está na lista canônica — sem isso,
+   uma conta com servidor fora da lista aparece com o primeiro da lista.
+4. **Função:** virou um controle segmentado genérico com um botão ✕ e perdeu os
+   selos por ecossistema, o slot fixo de estado ("segue X"/"só login" — a
+   estabilidade de layout de 22/09) e as dicas. **O que ficou melhor e deve
+   ficar:** com botões em vez de rádio dentro de `<label>`, clicar no ativo
+   desliga sem a corrida mousedown/click que derrubou o legado duas vezes.
+5. **Runs:** lia `estado.runs_por_uid`, **campo que o backend não tem** — a
+   coluna mostraria "—" SEMPRE, em toda conta. O legado lê `runs` de cada conta
+   do resumo (`est.contas[i].runs`) e mostra VAZIO, não "—" nem zero, para conta
+   parada ou fora da cave ("zero diria rodou e não fechou nenhuma").
+6. **Arraste para reordenar:** a alça `⠿` ficou só com o cursor de "pegar" —
+   não há motor de arraste nenhum. O legado tem o arraste por Pointer Events
+   com herança de grupo ao soltar (o grupo é o do último cabeçalho acima do
+   ponteiro, não o da linha vizinha — conserto medido) e grava pela ponte com
+   `{uid, grupo}`. **O que está certo e fica:** o agrupamento
+   (`contasAgrupadas`) é idêntico ao legado, cabeçalho apagado do "sem grupo"
+   incluído.
+7. **Chaves de i18n que não existem**, que saem cruas na tela ou no toast:
+   `btn_definir_senha`, `msg_login_salvo` (o legado usa `msg_login_atualizado`),
+   `msg_servidor_salvo`/`msg_posicao_salva` (o legado monta
+   `rotulo_servidor: valor`), `dica_conta_no_ar`, `dica_conta_parada`,
+   `dica_desligar_funcao`. Fora da aba: `sel_idioma_title` (o legado usa o
+   título trilíngue literal "Idioma / Language / Idioma", de propósito) e
+   `erro_copiar_relatorio`.
+
+**A lição que vale para o resto da migração:** `t(chave)` devolve a própria
+chave quando ela não existe, então `t("x") || "fallback"` **nunca** usa o
+fallback — ele só esconde do leitor do código que a chave falta.
+
+#### Resolvido (29/09): a aba Contas reescrita contra o legado
+
+A aba foi refeita com a MESMA marcação e as MESMAS classes do legado (o CSS é
+compartilhado), estado dirigido pela Vue. Os itens 1 a 7 acima estão todos
+corrigidos, e três coisas ficaram melhores que o legado, de propósito:
+
+- **A corrida do desligar-função acabou na estrutura.** `@click.prevent` no
+  `<label>` do selo: o navegador nunca marca o rádio sozinho, quem decide é o
+  estado. O legado precisou de um `mousedown` que anota e um `click` que
+  cancela — e ainda assim regrediu duas vezes.
+- **Escolher função ou marcar "Ativa" não seleciona mais a linha.** No legado o
+  clique no `<label>` chegava à linha antes do clique sintético no input.
+- **Trocar função atualiza também o estado**, não só a lista: com a conta
+  rodando o selo segue o resumo, e um resumo a caminho mostrava a função antiga
+  por até 1,5 s.
+
+E um defeito de robustez achado no teste do arraste, que o legado não tinha
+(lá os ouvintes são delegados no `tbody`): os ouvintes de movimento eram presos
+DEPOIS do `setPointerCapture`, que lança quando não reconhece o ponteiro. A
+exceção deixava a alça sem ouvinte e o arraste marcado como em andamento — e a
+guarda "um arraste por vez" bloqueava todos os próximos. Ouvintes primeiro,
+captura depois, e a captura em `try`.
+
+#### O método de verificação, que vale para as próximas telas
+
+**Ficha normalizada por linha, extraída IGUAL do legado e da Vue com o mesmo
+stub** (as duas usam as mesmas classes, então a diferença entre as fichas é
+exatamente a diferença de comportamento): login, indicador de senha, estado e
+`aria-label` do ponto, runs, servidor, posição, função, slot de estado,
+"só login", inativa, no ar. Resultado: 15 linhas (12 contas + 3 grupos),
+**zero diferenças** — e conferido que a ficha pegou estados VARIADOS (ponto nos
+três estados, runs só na conta de cave, 4 "segue", 5 inativas), porque ficha
+vazia também daria zero.
+
+O stub tem de mandar **o que o backend manda**: o primeiro não tinha `uid` nem
+`farm`/`farm_hh` no resumo, e com ele a coluna Run e o ponto ficariam vazios
+nas duas versões — iguais e errados.
+
+A interação vai à parte (a ficha é estática): função `bc → hh → nenhuma → app →
+nenhuma` com uma só ligada, seleção por clique, senha com espaços preservados e
+campo limpo, e arraste levando a última conta ao topo **herdando o grupo do
+destino**, sem `transform` pendurado e redesenhando da ordem que voltou do
+disco.
+
+Um falso alarme que vale registro: na comparação por imagem, a senha das linhas
+no ar aparecia branca na Vue e verde no legado. Medido ao longo do tempo, o
+legado também fica branco — só que um poll depois (a `linha-no-ar` dele chega
+até 1,5 s após o desenho), enquanto a Vue aplica na hora. **Comparação de tela
+entre versões tem de esperar o mesmo estado, não o mesmo tempo.**
+
+#### A casca: o que TitleBar e SidebarNav perderam (achado na comparação por imagem)
+
+- **Barra de título:** o seletor de idioma aparece VAZIO; o botão de tema
+  sumiu; o ícone e o nome mudaram ("🔥 BLAZESBOT" no lugar do ícone da chama
+  com o B e "BlazesBot") e entrou uma pílula "● Rodando" que o legado não tem;
+  o minimizar virou "_".
+- **Botões da lateral:** glifo DUPLICADO em quatro — "▶ ▶ Iniciar", "■ ■ Parar",
+  "⏸ ⏸ Pausar", "▶▶ Retomar" (a tradução já traz o glifo, o mesmo defeito do
+  "● ● Rodando"); "Retomar" quebra em duas linhas; e sumiu o brilho
+  (`bt-destaque`) que marca a ação principal disponível agora.
+
+**Resolvido (29/09).** O pior dos itens estava escondido no seletor vazio: os
+valores das opções eram `pt-BR`/`en-US`/`es-ES`, e o dicionário e o backend usam
+`pt-br`/`en`/`es`. Nenhuma opção casava com o idioma atual — daí o vazio — e
+escolher "English" gravaria no config um idioma que não existe e deixaria a
+tela inteira com chaves cruas.
+
+Medido item a item contra o legado, com o mesmo stub: idioma selecionado e
+opções, nome e ícone, botões da barra, os quatro de controle (habilitado e
+brilho) e a altura deles, a troca de idioma mudando o texto de verdade, e o
+tema indo e voltando — barra clara, botão de fechar escuro (sem a cor presa do
+tema anterior), `trocando-tema` removido e o `localStorage` gravado. Tudo
+igual.
+
+O teste de idioma pegou uma armadilha do próprio stub: com só a tabela `pt-br`
+(reduzida para caber na linha de comando), "trocar para inglês" continuava em
+português NAS DUAS versões — igual e errado. Carregado por `<script src>`, o
+stub não tem limite de tamanho e passou a levar os três idiomas.
+
+### A rede de segurança já existe: os testes de guarda
+
+Os testes de guarda da interface (`test_tabela_de_contas_visual.py`,
+`test_janela_editar.py`, `test_ordem_e_grupo_das_contas.py`, `test_tema_claro.py`,
+partes de `test_time_do_app.py`…) leem `web/main.js`, `web/index.html` e
+`web/style.css` — hoje, **o legado**. Durante a migração isso é o certo: o
+legado é o que roda.
+
+**Na troca, eles têm de ser reapontados para `web/src/**`, e cada um que
+reprovar é um comportamento que a Vue perdeu.** É a lista de paridade de graça,
+escrita por quem consertou cada defeito. **Não se "conserta" um teste desses
+apagando a asserção** — conserta-se a tela.
+
+Um cuidado específico: `test_dist_atualizado.py` compara as chaves `data-i18n`
+do `web/index.html` com as do pacote. A página Vue não tem `data-i18n` (usa
+`t()` no template), então na troca esse critério fica **vazio e passa sozinho**.
+Ele precisa de outro critério antes da troca — por exemplo, conferir que o
+pacote contém o entry compilado da versão atual.
+
+*Feito na troca (29/09/2026):* os 14 arquivos foram reapontados, nenhuma
+asserção apagada, e o `test_dist_atualizado` passou a procurar no bundle cada
+chave de tradução que a Vue usa — ver "A troca".
+
+### Defeito corrigido na casca: o idioma que nunca casava
+
+`useI18n` nascia com o idioma `"pt-BR"`, mas o backend indexa as tabelas por
+`"pt-br"` (minúsculo). Nenhuma tabela casava e `t()` devolvia a chave: a tela
+inteira sairia escrita `nav_contas`, `btn_iniciar`. Não aparecia porque o
+backend sempre manda `idioma` no config (o padrão dele é `"pt-br"`) e isso
+sobrescrevia o padrão errado — medido. Ele só se mostraria no dia em que a
+chamada do config falhasse, que é justamente quando a tela mais precisa ser
+legível.
+
+E o glifo do estado: as traduções já trazem "● Rodando"/"⏸ Pausado", e o
+`SidebarNav` prefixava outro "●" — "● ● Rodando".
+
+### O log: o cursor que não andava (achado pelo `vue-reviewer`)
+
+O `useBot` lia o cursor de `r.desde`, **chave que o backend não manda** — o
+contrato de `web_app.puxar_log(desde)` devolve `total`, o contador ABSOLUTO. O
+cursor ficava em 0 para sempre, e cada poll de 300 ms pedia e reempilhava o
+histórico INTEIRO (até 12 000 linhas): o congelamento progressivo que o backend
+documenta ter consertado, reintroduzido pelo lado da tela. Voltou também a
+proteção do legado para o backend que **retrocede** (`limpar_log`, backend
+recriado): `total` menor que o cursor = o que está na tela é fantasma.
+
+Provado com um backend falso fiel ao contrato (histórico que cresce, `desde` e
+`total` absolutos): 1618 linhas no backend, 18 polls, 1500 na tela (o teto),
+**zero duplicadas**. Com o defeito seriam milhares.
+
+E um segundo, na minha `TabLog`: o rolar-ao-fim observava o **tamanho** do
+array. No teto de 1500 cada linha que entra empurra uma para fora, o tamanho
+para de mudar e o `watch` deixava de disparar — a tela parada justamente com o
+bot rodando há mais tempo. O gatilho passou a ser o cursor absoluto; provado:
+depois do teto a última linha continua avançando e a caixa fica colada no fim.
+
+No Diagnóstico, o clique de cancelar voltou a ter resposta (o legado trocava o
+rótulo e desabilitava): sem ela o usuário clica de novo achando que não
+registrou.
+
+### O redesenho (29/09/2026)
+
+O pedido veio em duas partes: *"faça melhorias no CSS … animações melhores, em
+componentes melhores, sistema mais fluido, a ideia não é mudar completamente"*,
+e depois *"pense fora da caixa … inove na estrutura, na fluidez e na
+usabilidade … mantenha estritamente a paleta de cores original"*. A leitura
+adotada: **evolução ousada, não revolução** — o DNA (cores, a casca de barra +
+lateral + abas) fica; mudam forma, espaço, tipografia, sombra, movimento e a
+estrutura dos componentes.
+
+**O conceito — "brasa e luz âmbar".** O vermelho-queimado é o FUNDO, em camadas;
+o âmbar é LUZ, e luz só aparece onde há ação ou vida. Três regras:
+profundidade por TOM (superfícies empilhadas, sombra TINGIDA do vermelho, nunca
+preta, borda só como fio); UMA escala de raio com regra (interativo é pílula,
+campo 8 px, painel 12, janela 16); movimento é RESPOSTA (110–260 ms, só
+`transform`/`opacity`/`filter`, saída mais curta que a entrada). A fonte vira a
+Segoe UI Variable do Windows 11, com tamanho ótico — a do sistema, sem download.
+
+**Onde mora, e a armadilha da camada.** Tudo em `web/src/estilo.css` e nos
+`<style>` dos componentes, em `@layer components`: vence o legado da mesma
+camada por vir depois e perde para o utilitário do Tailwind no template, que é
+o esperado. Regra antiga FORA de camada (`.nav-item`, `.toast`,
+`.modal-mascara`) é contornada com classe nova, não com briga de
+especificidade. A ARMADILHA, vista no preview: com `App.vue` importado antes do
+`style.css`, o `@layer components` de um componente apareceu antes da
+declaração do Tailwind, a camada `base` (o reset) foi parar depois e zerou
+padding e fundo da tela inteira. O `style.css` é o primeiro import, travado por
+`tests/test_vue_ordem_dos_estilos.py`.
+
+**Classe usada por dois componentes mora no `estilo.css`.** Três vezes, no
+caminho, uma classe nasceu dentro de uma aba e outra passou a depender dela
+em segredo (rolagem e vazio de tela, primitivas de formulário, o ponto do
+estado) — funciona até alguém mexer na primeira aba.
+
+**As mudanças de estrutura, e o porquê de cada uma:**
+- controles da lateral **contextuais** (parado → Iniciar; rodando → Pausar e
+  Parar; pausado → Retomar e Parar): eram quatro fixos, dois ou três sempre
+  desabilitados. O brilho da ação principal continua o do legado;
+- métricas em **grade de número grande**, com os rótulos extraídos da própria
+  frase `resumo_estado` (nos três idiomas o número vem antes da palavra);
+- o editor como **painel lateral** que entra pela direita, com o ponto de
+  alteração pendente no Salvar (sem texto: nenhum idioma precisou de chave);
+- Ativa como **interruptor** (efeito na hora), ligado em âmbar — verde já quer
+  dizer "no ar";
+- o Log ganha a **pílula de linhas novas** para quem está lendo lá em cima;
+- Quedas vira **linha do tempo**; Diagnóstico mostra as ferramentas como
+  **cartões explicados**, com o motivo do bloqueio escrito no cartão;
+- ícones Phosphor (`@phosphor-icons/vue`, MIT, árvore sacudida) no lugar dos
+  emojis; `semGlifo()` tira o símbolo que abre algumas traduções quando a tela
+  já desenha um ícone — o dicionário não muda, o legado depende dele;
+- o âmbar como TEXTO usa `--ambar-texto`: no claro o âmbar da marca dá 2,6:1.
+
+**Diferenças deliberadas do legado** (cada uma para não perder configuração ou
+informação em silêncio):
+- a linha 0 da macro espelha o Próximo alvo **ao vivo** (o legado só ao reabrir);
+- o reset gravado que só difere na caixa das letras casa com a opção (o
+  `<select>` comparava exato, ficava vazio e salvar DESLIGAVA o reset);
+- o contador do time não herda mais o texto da conta aberta antes;
+- "boss alcançado" vira o visto verde (o legado escrevia só em PT-BR);
+- a lupa do print fecha também no Esc (só leitura, nada a perder);
+- **a resolução da aba Cliente** — abaixo.
+
+**Defeito do LEGADO achado pela paridade, e NÃO copiado.** `preencherConfig`
+põe a resolução no seletor e em seguida chama `aplicarIdioma`, que repovoa os
+seletores e apaga a escolha: a aba Cliente do legado mostra SEMPRE "detectar
+automaticamente", e salvar ali grava `resolution: "auto"` por cima da
+configurada. Medido com o mesmo stub (config com `1024x768`). A Vue mostra e
+grava o valor do config. **O legado não foi mexido** (fora do escopo pedido);
+o usuário foi avisado — e autorizou o conserto, que entrou na raiz antes da
+troca: `popularSeletores` guarda os valores dos seletores que repovoa e os
+devolve (a resolução, e no editor a montaria, as bolsas e os cliques de venda).
+
+**O interruptor do movimento** (`web/src/movimento.js`,
+`EFEITOS_DA_INTERFACE = true`) segue o `EFEITOS_DO_LOG` do legado, pelo mesmo
+motivo medido: o Windows desta máquina reporta `prefers-reduced-motion:
+reduce`. `false` devolve a decisão ao sistema.
+
+**Como foi conferido.** Um navegador SEM JANELA só para os testes (CDP 9333),
+servindo o `dist/` — o do preview (9222) fica com a tela ao vivo do usuário. O
+stub leva os dados reais do `config.json` (e as 24 quedas reais), mais
+estatísticas SINTÉTICAS (nesta máquina não há run registrada), e mora fora do
+git. Por tela: ficha normalizada legado × Vue; no editor, o **pacote gravado**
+comparado campo a campo; interação por script (captura de tecla, tecla repetida,
+APP aceitando repetição, roda do mouse, arraste, pílula do log, ciclo das
+ferramentas, foco dos diálogos).
+
+**Achado da revisão (`vue-reviewer`).** A janela dos itens e a confirmação
+declaravam `aria-modal` sem prender o foco — o Tab escapava para trás do véu —,
+e nenhum diálogo devolvia o foco a quem o abriu. Um utilitário só,
+`web/src/foco.js`, para os três; conferido encadeado (confirmação → janela dos
+itens → editor → Editar da linha).
+
+**E o guarda das chaves.** `t()` devolve a própria chave quando ela falta, então
+chave errada vira texto cru na tela, calada (a Quedas da Vue usava uma
+inexistente). `tests/test_vue_chaves_de_traducao.py` lê as chamadas e as tabelas
+de dados da Vue e reprova chave que o dicionário não tem.
+
+### A troca (29/09/2026)
+
+Com o aval do usuário (*"pode trocar a view"*), o `web/index.html` passou a ser
+a página da Vue — só o ponto de montagem — e saíram o `web/app.html` (a página
+paralela) e o `web/main.js` (o legado). O `vite.config.js` voltou a ter uma
+entrada só, então o pacote da Vue é o `dist/assets/index-*.js`. O `style.css`
+fica: é o primeiro import do `web/src/main.js` e declara as camadas.
+
+**A ordem foi a do contrato de paridade:** primeiro os testes de guarda, depois a
+troca. Os 14 arquivos que liam o legado passaram a ler `web/src` por um módulo
+só, `tests/fonte_da_vue.py`, e cada garantia foi reescrita onde ela mora na Vue
+— nenhuma apagada. Onde a garantia pedia algo que a Vue ainda não fazia, quem
+mudou foi a TELA, não o teste: a confirmação estava ABAIXO do aviso (350) e do
+balão (400) e subiu para 500, sozinha na camada mais alta; o cabeçalho do
+editor ganhou `flex-shrink: 0`, como as abas e o rodapé.
+
+**E cada teste reescrito sabe reprovar.** Conferido por mutação: tirar o
+`prevent` do clique do selo, baixar a confirmação para 300, deixar o cabeçalho
+encolher, trocar o `every` da busca por `some`, somar `screenX` no balão, subir
+o teto do grupo e mudar a reserva dos cliques de venda — cada uma reprovou o
+teste dela.
+
+**A limpeza do `style.css`, em commit próprio.** As regras que só o legado usava
+saíram: 42 classes e 4 ids que nenhum componente cita mais e, numa segunda
+passada, mais 4 classes (`.campo`, `.grupo`, `.rotulo`, `.aba`) e o
+`#balao-ajuda` — a primeira busca contava qualquer string, e o `ref="campo"`
+do `CampoTecla` salvava a `.campo` do legado; a segunda só conta onde classe é
+APLICADA (`class`, `:class`, `classList`, seletores, nomes de `<Transition>`).
+1861 → 1249 linhas; CSS do pacote de 90,6 para 75,7 KB. Os prefixos montados no
+código (`'selo-' + eco.acao`) foram conferidos à mão — `selo-bc`/`hh`/`app`
+ficam.
+**Conferido pelo estilo COMPUTADO**, não pelo olho: cerca de 60 propriedades de
+cada elemento (e dos `::before`/`::after`) mais a caixa dele, em 14 telas (as
+seis abas, as cinco do editor, a janela dos itens e o tema claro) — **zero
+diferença** entre antes e depois. Duas capturas da referência também deram
+zero, então o método não tem ruído; e escuro × claro da mesma tela acusa 694
+elementos, então ele sabe reprovar.
+
+## A versão 2 (29/09/2026)
+
+Pedido do usuário: olhar os prints do bot concorrente (Raaski, em
+`D:\Versoes do Bot\Raaski`) — *"apesar de eu não achar bonito… às vezes ele pode
+trazer alguma ideia: melhoria de nomenclaturas, de ideias, de organizações"* — e
+criar uma segunda versão **sem substituir** a Vue. E, no meio do caminho, a
+regra do jogo: *"a v1 é a base para a v2, apenas tentando melhorar, então você
+copia a v1 e mexe"*.
+
+### Como ela existe
+
+- **Cópia, não reaproveitamento.** `web/src-v2/` é uma cópia de `web/src/`
+  (com o próprio `style.css`), e `web/v2.html` é a página dela — a segunda
+  entrada do `vite.config.js` (`dist/v2.html`). A v2 evolui sozinha e **não toca
+  na v1**. A primeira tentativa foi o contrário (extrair peças da v1 para as
+  duas usarem) e foi desfeita antes de commitar: mexia na v1 para servir a um
+  protótipo.
+- **O app continua abrindo a v1** (`dist/index.html`). Para comparar, cada
+  versão tem na barra de título o botão da outra ("Ver versão 2" / "Voltar à
+  versão 1"), pedido do usuário — *"quero ir comparando, pode ser algo
+  simples"*. Ele troca SÓ a página: o processo do bot é o mesmo e as contas
+  seguem rodando. Dois `.bat` obrigariam a fechar o bot (e parar as contas) a
+  cada troca, porque ele não abre duas vezes. Com o editor aberto o botão fica
+  desabilitado: a alteração não salva se perderia. Conferido no pywebview de
+  verdade, com a ponte real: v1 → v2 → v1, a ponte viva e as 12 contas em cada
+  página. No preview do navegador a v2 é `web/dev-local/preview-v2.html`.
+- **Conferido:** o editor da v2 grava, nas 12 contas, **exatamente** o pacote
+  da v1 (0 diferença — o `formulario.js` é o mesmo); a v1 ficou idêntica pelo
+  estilo computado nas 14 telas (0 diferença), com o CSS dela no mesmo hash; e
+  as sete abas do editor cabem sem rolar.
+
+### O que veio do Raaski, e o que não veio
+
+| ideia do Raaski | na v2 |
+|---|---|
+| a configuração organizada pelo que o bot FAZ (Potion, Pet Food, Sell, Delete…) | editor em 7 abas por assunto: Personagem · Atalhos · Poções e pet · Venda e lixo · Bewitcher Cave · HH · Macro (APP) |
+| a poção mostra a TECLA junto do limite de HP | cada regra mostra a tecla que usa ("Usa: Poção HP 3 · trocar"), só leitura — quem escolhe é a aba Atalhos, onde mora o filtro de repetida |
+| opção com a explicação entre parênteses ("Kite Mode (safe ranged attack)") | explicação CURTA à vista embaixo do campo; a longa continua no "?" |
+| "Copy Shortcuts from BC" | "Copiar atalhos de…" outra conta, pelo mesmo `obter_conta` do editor; nada é gravado até o Salvar |
+| a "Home" com o personagem selecionado | o painel da conta selecionada, embaixo da tabela: estado ao vivo, função, os números da sessão (runs, sucesso, falhas, relogins, tempo no ar, última run, tempo em runs, run atual, até o boss) e as últimas linhas do log dela |
+| stats por personagem (Last Run Time, Total Running Time) | no mesmo painel — o `estado()` já mandava, a v1 só mostrava o total |
+| nomes curtos e diretos | "Curar até, antes de sair (%)" no lugar de "HP alvo"; "Poção de luta abaixo de"; "Abortar a luta abaixo de" (os sentidos são os do `PotionConfig`); a lateral em Operação / Resultados / Sistema, com "Cliente do jogo", "Log ao vivo" |
+
+**Não veio, e por quê:** HP/MP, mapa e alvo do personagem na "Home" (a ponte
+não manda — seria backend novo); log separado em Info/Aviso (a linha do log não
+traz nível — adivinhar pelo texto seria regra de negócio na tela); os
+cronômetros "[0m 0s]" do próximo buff/comida/limpeza (o backend não expõe); a
+lista de login com menu de clique direito (a tabela já faz o que ele faz).
+
+### O retorno do usuário no meio: nada de aba vazia
+
+O primeiro desenho do editor tinha **onze seções** numa coluna à esquerda
+(Conta, Atalhos, Vida e poções, Pet, Montaria e coleta, Venda, Itens a deletar,
+Time e reset, BC, HH, Macro). O usuário: *"evita deixar tudo tão separado,
+criando abas quase vazias… tem que ficar bastante intuitivo para o usuário não
+se confundir"*. Voltou às abas no topo que ele já conhece, e só as que têm
+assunto de verdade:
+
+- **Personagem** junta acesso, time e reset, montaria e coleta;
+- **Poções e pet** junta as três regras de vida e o pet;
+- **Venda e lixo** junta tudo o que acontece com a BOLSA, **por lugar** (em
+  toda cave, na BC, na HH, na macro) — na HH o lixo sai antes da venda, e
+  separar os dois escondia isso;
+- a aba da função ligada na conta ganha a marca **"em uso"**: as outras duas
+  guardam configuração que só vale se a função for trocada;
+- a frase do que cada aba resolve fica no cabeçalho do painel — numa linha
+  própria, ela empurrava a aba Atalhos para fora da tela.
+
+## A janela branca: dois BlazesBot abertos (29/09/2026)
+
+**O sintoma:** logo depois da troca para a Vue, o usuário abriu o bot e a janela
+ficou toda branca — três vezes (13:57 duas, 14:38). Parecia a tela nova.
+
+**Não era.** A página foi aberta no WebView2 de quatro jeitos — perfil
+temporário, o perfil do app, duas instâncias juntas e exatamente como o app
+abre (ponte real, janela sem moldura) — e renderizou nos quatro. O que decidiu
+foi o console da tentativa:
+
+    [pywebview] WebView2 initialization failed with exception:
+      (0x80010108) ... RPC_E_DISCONNECTED
+      em CoreWebView2Environment.CreateCoreWebView2ControllerAsync
+
+E a lista de processos: o bot aberto às **00:21** (antes da troca) seguia
+farmando, com o navegador do WebView2 dele de pé; a tentativa das 14:38 tinha
+janela e **nenhum processo do WebView2 próprio**. Com o mesmo perfil, ela se
+ligava ao navegador do primeiro — e a ligação caía. Os testes daqui não
+reproduziram porque rodavam sem elevação: não conseguiam se ligar ao WebView2
+elevado do bot aberto e criavam o seu.
+
+**O conserto é não abrir duas vezes** (`core/instancia_unica.py`, chamado em
+`web_app._main`). Dois BlazesBot da mesma pasta eram perigosos por conta
+própria: os dois carregam a mesma `config.json` e os dois a GRAVAM ao fechar (o
+`finally` de `run()`), o segundo reinicia os arquivos de log do primeiro, e os
+dois poderiam dar "Iniciar" nas mesmas contas. Um mutex nomeado pela pasta,
+tomado DEPOIS do admin e ANTES do log: quem chega depois avisa no console, faz
+a janela aberta PISCAR na barra de tarefas e sai sem gravar nada.
+
+**Por que piscar e não trazer para a frente:** roubar foco é proibido no
+projeto inteiro (`tests/test_bot_fantasma.py`). **Por pasta e não global:**
+outra cópia do bot em outra pasta é outro bot, com outra config. Limite aceito:
+a janela é achada pelo título, então com duas cópias abertas pode piscar a
+errada — a mensagem continua certa.
+
+## A versão 3 (29/09/2026)
+
+Pedido do usuário: *"vamos gerar uma V3 que vai ser ao meu ver o melhor da V1
+com o melhor da V2"* — e *"só precisa copiar e organizar"*. `web/src-v3/`
+nasceu da v2 (lateral agrupada, painel da conta, teclas ao lado das regras,
+copiar atalhos, marca "em uso") e voltou ao editor da v1.
+
+**O que ficou de cada uma:**
+
+| parte | na v3 |
+|---|---|
+| lateral | a da v2 (Operação / Resultados / Sistema), com "Cliente e diagnóstico" numa tela só |
+| Estatísticas | "Estatísticas", valendo para qualquer cave — a HH passou a gravar as runs (`BotContext.fechar_run`, ver `docs/decisoes/hh.md`) |
+| editor | as 5 abas da v1, POR ECOSSISTEMA (Personagem, Teclas, APP, BC, HH); da v2, a marca "em uso", a frase da aba no cabeçalho, as teclas ao lado das regras ("Usa … trocar") e o "Copiar atalhos de…" |
+| venda | os cliques em cada cave (BC e HH), nas três versões — `docs/decisoes/venda.md` |
+| Cliente | sem "Minimizar clientes" e "Reaproveitar clientes parados" na tela; o VALOR gravado continua indo e voltando no Salvar |
+| Diagnóstico | bloco da tela do Cliente, sem o painel do "ponteiro de localização" (o do `8-...bat`) |
+| aba HH | sem os três parágrafos de aviso e com reset + combate num bloco: cabe sem rolar, como a Teclas |
+| métricas | "OK" virou "Sucessos" (a frase `resumo_estado`, nas três versões) |
+
+**Conferido:** as três versões gravam, nas 12 contas, exatamente o mesmo pacote
+(0 diferença), já com os cliques por cave; as 5 abas do editor da v3 cabem sem
+rolar; e as três páginas vão para o `dist/` — o `21-GERAR-EXE.bat` leva a pasta
+inteira (e só `data/templates`, nunca a `config.json`).
+
+### A V3 vira a tela, sem seletor (06/10/2026)
+
+Pedido do usuário: *"vamos remover a escolha de v1, v2 e v3, o padrão vai ser
+a V3 mesmo!! e também não precisa dizer 'versão 3' ao lado do nome
+BlazesBot"*. O app já abria a V3 (`dist/v3.html`); saíram da barra de título
+o seletor V1 · V2 · V3 e o selo. V1 e V2 continuam no código e no build — tirá-
+las é outra decisão, e os testes de guarda ainda leem a V1.
+
+### O editor no meio, e nenhuma aba rolando (29/09/2026, mesmo dia)
+
+Pedido do usuário, com print: *"a janela de edição deixa centralizado em todas
+as versões, a aba teclas ainda está com rolamento"*, e a Personagem da v3
+também. **O "cabem sem rolar" acima estava medido errado**: o preview tinha
+1200×800 de conteúdo, e o print do app mostra ~1188×763 — a janela real deixa
+uns 40px a menos de altura que o `height=800` do `create_window`. Refeita a
+medida a 1186×760, reprovaram a Teclas nas três versões (+29px), a Personagem
+da v3 (+12) e a HH da v1 (+52).
+
+**O que saiu, em todas as versões:**
+
+- a linha "Clique no campo e aperte a tecla. ESC limpa." da Teclas. O "Esc
+  limpa" foi para a frase do cabeçalho (v2/v3), e o "Copiar atalhos de…" subiu
+  para o cabeçalho por `<Teleport>` (`#acoes-da-aba`) — ele custava uma linha
+  inteira;
+- vão e preenchimento da Teclas apertados mais 22px (só dela);
+- os parágrafos de aviso da HH na v1 e na v2, como a v3 já fazia: a
+  comparação entre as versões fica justa, cada uma no seu desenho;
+- na Personagem da v3, o "Usa …" do pet e das poções subiu para o cabeçalho
+  do bloco, ao lado do título.
+
+**O editor saiu da borda direita para o meio** (`left/right: 0` + `margin:
+auto`), e a entrada deixou de deslizar da direita: surge no lugar
+(`translateY(8px) scale(.985)`), porque uma caixa centralizada vindo do lado
+parece estar chegando de outra tela.
+
+**Conferido:** nenhuma aba rola nas três versões a 1170×735, abaixo da janela
+real. A coluna da direita da APP ainda rola por dentro (a lista do time e a
+cura), como já rolava — ela não fazia parte do pedido.
+
+**Na tela Contas, saem dois textos** (pedido do usuário: *"deixa as funções, só
+remove esses textos ali embaixo, de todas as versões"*): o aviso das senhas
+cifradas pelo DPAPI (v1, v2, v3 — a cifra continua igual, e o Diagnóstico
+ainda mostra se ela está disponível) e a dica "Selecione uma conta na tabela…"
+(v2, v3). Sem conta selecionada, o painel da conta simplesmente não aparece;
+selecionar uma linha continua abrindo o painel.
+
+## 13/10/2026 — a v1 e a v2 foram apagadas (pedido do usuário)
+
+*"Sobre a v1 e v2 pode deletar."* Saíram `web/src/`, `web/src-v2/`,
+`web/index.html`, `web/v2.html`, `web/style.css` (só a v1 o importava; a v3
+tem cópia própria) e as cópias de referência não rastreadas do legado
+(`web/index.legacy.html`, `web/main.legacy.js`). O `vite.config.js` tem uma
+entrada só (`v3`), e o `dist/` passa a ter só `v3.html` + `tutorial.html`.
+
+Achado no caminho: os testes de guarda da interface (`tests/fonte_da_vue.py` e
+os que leem caminho direto) ainda liam a **v1**, que o app não abria desde
+06/10. Foram reapontados para `web/src-v3/` — é a primeira vez que eles
+guardam a tela que roda. O `test_dist_atualizado`, o `empacotar.py` e o
+`test-web.ps1` passaram a olhar `dist/v3.html`.
+
+## 20/10/2026 — A abertura lenta: a automação saiu do caminho da janela
+
+**Sintoma (usuário):** na primeira abertura pelo `3-INICIAR-WEB.bat`, demorava
+*"sem nem aparecer a primeira mensagem no terminal"* (o "log iniciado"). A
+segunda abertura foi rápida. Disco frio na primeira, cache quente na segunda.
+
+**Por que antes do "log iniciado":** com `python -m blazesbot.web_app`, todo
+import do topo do `web_app` (e o `_App()`) roda antes de o `_main()` chegar ao
+`setup_logging`. O topo puxava `web_lixo → deletador → core.vision` (cv2,
+numpy, win32ui), `web_posicao_fixa`/`gerente`/ferramentas → `supervisor` (pymem,
+psutil, rotina, login), ~120 módulos do `bot/`. cv2 + numpy + numpy.libs dão
+~160 MB em disco, lidos a frio e examinados pelo antivírus na primeira carga.
+
+**Medido (cache quente, com harness que só lê; o bot rodando 8 contas):**
+
+| etapa | antes | depois |
+|---|---|---|
+| `.bat`: `python -c "import webview"` (pré-checagem) | ~210 ms | 0 (checa a pasta) |
+| import do `web_app` | ~330 ms | ~30 ms |
+| janela na tela (`shown`) | ~950 ms | ~640 ms |
+| DOM pronto + primeiros dados | 1,24–1,44 s | 0,93–1,0 s |
+| automação carregada | antes da janela | ~1,2 s, em thread, sem atrasar poll |
+
+O que **não** pesava (refutado com medição, nada mudou ali): `BotConfig.load`
+1,6 ms; `setup_logging` 10 ms (lê o JSONL de 2,4 MB para contar linhas);
+mutex 0 ms; nenhuma varredura de HWND/processo no boot (o `FindWindowW` do
+minimizar roda no `shown`); nenhum `imread` em nível de módulo; toda chamada
+da `Api` na abertura ≤ 4 ms. Os ~450 ms entre `webview.start` e `shown` são
+CLR/WinForms/WebView2 e não se cortam por aqui. Abaixo de 1 s, portanto, é
+número de cache quente. O ganho a frio é maior, mas não deu para medir com o
+bot rodando: o WebView2 do teste disputa a pasta de dados do bot elevado
+(0x8007139F), e o harness precisou de `storage_path` próprio.
+
+**Desenho:** `blazesbot/web_automacao.py` concentra os imports pesados numa
+função com TRAVA (`automacao()`). O pywebview atende cada chamada numa thread
+própria, e import circular do `bot/` em duas threads ao mesmo tempo pode
+levantar `_DeadlockError`. O `run()` liga `aquecer()` ao `events.loaded`, para
+o primeiro Iniciar não pagar o import a frio com o botão parecendo travado.
+Varredura por AST dos ~120 módulos adiados: nenhum efeito colateral de import
+(DPI awareness, handler de log, thread) que dependesse de rodar antes da
+janela. As flags do WebView2 foram para o `web_janela` para abrir folga na
+catraca de linhas do `web_app`.
+
+**Reprovado:** `importlib.util.LazyLoader` e proxy de módulo. Resolvem com
+menos linhas, mas escondem onde o import acontece e trocam o objeto em
+`sys.modules`. Import local em cada método também ficou de fora: 14 pontos
+sem trava comum, e a catraca não cabia.
+
+## O selo do PCP escondido (21/10/2026)
+
+Pedido do usuário: a função PCP ainda não está completa, então o selo PCP da
+coluna Função some da tabela de contas — de TODAS, inclusive de quem já está em
+PCP (decisão dele; essa conta sai trocando para BC/HH/APP). A aba PCP do editor
+de conta continua. Interruptor `MOSTRAR_FUNCAO_PCP = false` em
+`TabContas.vue`; ao religar, `--funcoes-na-coluna` volta para 4 em `style.css`.
+O backend continua aceitando `definir_funcao('pcp')`: é só a view.
+
+## Trocar de função pergunta antes (21/10/2026)
+
+Pedido do usuário, "para não ocorrer miss click": com o bot INICIADO e a conta
+com uma função ativa, clicar no selo de OUTRA função abre o `ModalConfirmar`
+("A conta X está fazendo HH agora. Trocar para BC?", botões "Trocar para BC" /
+"Manter HH"). Cancelar não chama o backend, e o selo nem chega a acender. Ligar
+numa conta sem função, desligar (decisão dele) e qualquer troca com o bot
+parado seguem direto. Conferido no navegador nos 5 casos, com o stub.
+
+## O time tem aba própria no editor da conta (15/11/2026)
+
+Pedido do usuário: o time do APP e o do Hollow são o mesmo, e só dava para
+montá-lo pela aba APP ("confuso e pouco funcional"). Escolhas dele, entre as
+oferecidas: aba "Time" no editor da conta (não um botão global no topo); um
+time por líder servindo a qualquer função (sem campo novo, sem migração: a
+lista continua em `app.time_logins`); e juntar também a execução (o Hollow
+convida e aceita pelo `time_do_app`, que "funciona muito bem").
+
+`AbaTime.vue` recebeu a lista de contas, sem mudar o comportamento dela. A aba
+APP mantém só o que é do APP (o modo da macro e a Fada) e um botão "Editar o
+time", e o botão da aba Hollow aponta para a aba Time. Conferido no navegador
+de testes em 1200x800: as 8 abas cabem sem rolagem (1018 de 1018 px), mesmo
+com as chaves cruas, que são mais compridas que os rótulos.
+
+## O selo do PCP de volta (30/11/2026)
+
+Pedido do usuário: o botão PCP volta à coluna Função para ativar o PCP pela
+tela, junto com a auditoria do ecossistema contra o FaustoBot v2.
+`MOSTRAR_FUNCAO_PCP = true` em `TabContas.vue` e `--funcoes-na-coluna: 4` em
+`style.css` (HH, BC, PCP, APP; o HOLLOW conta à parte). Ordem pedida pelo usuário
+no mesmo dia: HH, BC, HOLLOW, PCP, APP. Conferido no preview do
+Vivaldi em 1200x800: os cinco selos cabem na coluna sem cortar o rótulo de estado.
+
+## A porta do celular (18/12/2026)
+
+Pedido do usuário: ligar e desligar coisas do bot pelo celular, "como adm". A central do celular roda sem administrador de
+propósito (elevada, ela abriria o Vivaldi e o Spotify como administrador). O BlazesBot já é administrador e já tem os
+métodos da tela, então a ordem é cumprida aqui dentro.
+
+- **HTTP, e não arquivo** como a `pausa_de_teste`: o celular precisa da resposta na hora, porque o bot pode recusar.
+- **Elevar a central:** reprovado pelo motivo acima.
+- **"Reabrir o bot" no celular:** fora, pela regra de nunca reabrir com conta no boss. Só há "Abrir", com ele fechado.
+- Conferido com a porta e a `_App` reais sobre uma cópia da config, com toques no celular (trocar função, desligar conta,
+  parar, iniciar). No bot de verdade só vale depois de ele ser reaberto.
+- **Ligar/desligar conta e trocar função saíram** em 19/12/2026, a pedido do usuário: tocar na conta mostra só os
+  detalhes e o log dela.
+
+## Revisão da tela de contas (22/12/2026)
+
+Medido na página de desenvolvimento (Playwright, 1200×800), com os métodos do backend trocados por falhas.
+
+- **A tela dizia que deu certo sem ter dado.** Com o backend falhando, Parar respondia "Bot parado.", a senha
+  "Senha gravada" e o editor "Conta salva." e fechava. Causa: `chamar()` devolve `null` na exceção, e só `ok: false`
+  era tratado. Hoje `deuCerto()` (`useConfirmar.js`) exige resposta. No campo da linha, a falha devolve o valor
+  gravado; no editor, o digitado fica.
+- **Senha errada quase não aparecia.** O bot desativa a conta, a linha cai para 45% de opacidade e, se era a única
+  ativa, o bot vai para "parado" e o motivo sumia com o `summary()`. A faixa resolve fora da tabela, lendo
+  `BotManager.bloqueadas()`. Reprovado: mexer na opacidade ou na cor da linha, porque cada estado já tem o seu canal.
+  O motivo vive na memória: some quando a conta é religada ou no próximo Iniciar.
+- **Remover saiu do topo.** Ali o botão vivia apagado, sem dizer que faltava escolher a conta.
+- **Aba que quebra:** no pacote de produção o Vue entrega só o código da fase, não o nome dela. `LimiteDeErro.vue`
+  aceita os dois e foi conferido nos dois. Erro de clique não troca a tela.
+- **Contraste no tema claro, antes e depois:** cabeçalho 2,94 e 4,93; runs 2,04 e 7,49; "versão dev" 1,86 e 5,22;
+  "?" 2,33 e 4,67. No escuro, "N contas" foi de 4,01 para 4,93.
+
+## Hollow, CWC, Cliente e a lateral do APP sem rolagem (22/12/2026)
+
+Pedido do usuário: a tela não rola. Medido no preview, 1200x760, com todas as
+opções ligadas, conta Fairy, time formado e APP rodando:
+
+| tela | passava antes | agora |
+|---|---|---|
+| macro do APP | 356 px | rola, por escolha |
+| lateral do APP | 21 px | 0 |
+| Hollow | 23 px | 0 |
+| CWC | 10 px | 0 |
+| Cliente e diagnóstico | 172 px (em 800 de altura) | 0 |
+
+"Agora" vale para português, inglês e espanhol em 760 e para o tema claro em 800,
+na conta líder e na seguidora. As outras abas do editor também deram 0.
+
+- **A macro continua rolando, numa coluna de 293 px.** Em duas colunas (0 a 10 e
+  11 a 20, 440 px) ela cabia inteira, mas o usuário viu e não gostou: pediu a
+  rolagem só ali e um terço a menos de largura. A sobra foi para a lateral.
+  Não refaça as duas colunas.
+- **A tecla de cada cura fica na linha da opção que a usa**, em vez de uma linha
+  de resumo no fim do bloco. Clicar nela leva à aba Teclas.
+- **"Pare o APP desta conta para mudar a coordenada fixa" foi para o balão "?"**,
+  que só aparece com o campo travado: a linha solta custava 22 px.
+- **Poções de Hollow e CWC:** uma linha por situação, com o nome à esquerda. O
+  título empilhado por situação era o que fazia as duas passarem da altura.
+- **Cliente:** opções e situação lado a lado, ferramentas embaixo na largura toda.
+  O limite de cinco linhas na descrição das ferramentas saiu, porque cortava texto.
+
+A janela real tem 1184x761 de área útil, e o retrato da conta tira 9 px do corpo:
+nessa condição Hollow, CWC e APP em espanhol ainda passavam 3 a 5 px. A folga do
+cabeçalho do editor caiu 10 px e tudo voltou a 0.
+
+O espanhol é o idioma mais apertado na aba APP: opção nova na lateral tem de ser
+medida nele.
+
+## 22/12/2026 — Abertura, recarga e Iniciar lentos: quem segurava o GIL
+
+**Sintoma (usuário):** *"às vezes demora bastante para abrir o bot, que também
+está pesado"*. Medido com 8 contas farmando, 536 processos no Windows, pelo log
+e pelo `profiling.sampling` do Python 3.15 colado no processo.
+
+| medida | antes | depois |
+|---|---|---|
+| recarga depois de um commit: contas paradas até o processo novo | 9 a 19 s | 2,7 s |
+| "log iniciado" até o Iniciar aceito | 2,09 s | 1,17 s |
+| "log iniciado" até a 8ª janela reconhecida | 5,36 s | 2,60 s |
+| "log iniciado" até a primeira conta pegar alvo NOVO | 7,2 s | 3,9 a 4,9 s (uma rodada com 9,4 s: já tinham alvo) |
+| `client_pids()` isolado | 170 ms | 15 ms |
+| `client_pids()` no arranque, com as contas disputando | não medido | ~270 ms no 1º conserto, ~20 ms no final |
+| Parar -> Iniciar aceito / 8 contas conectadas | não medido | 0,2 s / 0,6 a 0,9 s |
+
+**As causas, todas de quem segura ou disputa o GIL:**
+
+1. `num_threads()` do psutil lista o sistema inteiro a cada chamada. O
+   `client_pids` fazia isso uma vez por cliente (20% das amostras de GIL do bot
+   em regime) e o `relancar_o_bot` ainda pedia para TODO processo: 7,4 s por
+   chamada, duas chamadas por recarga. O conserto de 13/12 só tinha alcançado o
+   `client_pids`. Hoje os dois usam `core/clientes_abertos` (Toolhelp).
+2. O laço do Toolhelp soltava o GIL a cada processo e voltava para a fila: por
+   isso a iteração é `PyDLL`.
+3. `run()` e `_main()` importavam `bot.watchdog` e `core.grade_andavel` antes da
+   janela, trazendo cv2 e numpy de volta (~200 ms com o disco quente). O
+   `test_abertura_leve` agora também executa os imports de dentro dos dois.
+4. Cada supervisor varria a pasta do pacote em `instrumentar_tudo`: agora há
+   trava e a lista de módulos é feita uma vez.
+5. A recarga ao vivo importava o `jurigged` na abertura (~7 s de thread, por
+   causa do terminal `blessed`): agora só na primeira troca a quente.
+6. O aquecimento da automação começa no `shown` da janela, não no `loaded`: ele
+   roda enquanto o WebView2 monta a página.
+
+Em regime, `estado()` (o que a tela consulta) leva 15 ms, máximo de 41.
+
+**Não medido:** a primeira abertura do dia, com o disco frio.

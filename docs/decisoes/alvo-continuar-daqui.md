@@ -103,7 +103,7 @@ reserva).
 .venv\Scripts\python.exe -m ruff check blazesbot/ tests/ main.py
 ```
 
-`tests/test_alvo_pela_tela.py` trava o desenho novo inteiro (29 testes): a régua
+`test_alvo_pela_tela` (removido em 06/10/2026) trava o desenho novo inteiro (29 testes): a régua
 em três resoluções, o zero cravado, o `None` quando não dá para ler, as duas
 barras do boss, o marcador só abaixo de 10%, uma captura por leitura, a morte que
 não sai duas vezes, o log linha a linha, e o `snapshot()` sem tela.

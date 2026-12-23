@@ -63,10 +63,11 @@ from ..core.pet import (
     LIMITE_DE_ATRASO_DA_COMIDA_EM_MINUTOS,
     PetFeeder,
 )
-from ..core.target_hybrid import MorteDoAlvo, TargetHybrid
-from . import hotbar
+from ..core.target_hybrid import MorteDoAlvo
+from . import hotbar, sonda_da_cura
 from .context import BotContext, Disconnected
 from .navegacao import Navigator
+from .zero_na_tela import ZeroNaTela
 
 # Tecla que seleciona o PRÓPRIO personagem. É padrão do cliente e não é
 # configurável de propósito: não é preferência, é como o jogo funciona.
@@ -465,7 +466,7 @@ AVISO_DA_ESPERA_SEM_PRAZO = 10
 #
 # É o contrapeso da ressalva (b). Quatro guardas morrendo um a um dão janelas de
 # não-combate entre eles; sem esta confirmação a fase 1 terminaria no primeiro.
-# Um segundo e meio é maior que qualquer piscada observada entre mobs e muito
+# Dois segundos e meio: maior que a maior piscada medida entre mobs (2,1 s) e muito
 # menor que o intervalo entre as duas fases da run.
 CONFIRMACAO_DE_SAIDA_DE_COMBATE = 2.5
 
@@ -473,7 +474,7 @@ CONFIRMACAO_DE_SAIDA_DE_COMBATE = 2.5
 # NO BOSS, O GOLPE NÃO PARA DURANTE A CONFIRMAÇÃO DE SAÍDA
 # ===========================================================================
 #
-# O DEFEITO, MEDIDO NO LOG DE 19/08/2026, conta 'creubo':
+# O DEFEITO, MEDIDO NO LOG DE 19/08/2026, conta 'conta01':
 #
 #     16:38:39  Em combate (boss) depois de 0.0s esperando
 #     16:39:01  A flag de combate baixou em boss (22s de luta, 98 golpes).
@@ -742,7 +743,7 @@ LIMIAR_CEMETERY_GUARD = 0.85
 # DESTRAVAMENTO: MATAR MOB A MOB PARA SAIR DE BATALHA
 # ===========================================================================
 #
-# MEDIDO EM 31/08/2026, conta `creubo`, run `db7ebdace7`: o bot ficou **24
+# MEDIDO EM 31/08/2026, conta `conta01`, run `db7ebdace7`: o bot ficou **24
 # minutos e 25 segundos** parado no waypoint dos Gun Witch (110,-406) apertando
 # a tecla da montaria sem parar. A fase dos guardas tinha encerrado LIMPA, e
 # mesmo assim o portao da montaria nunca liberou:
@@ -1099,7 +1100,9 @@ class CombatEngine:
         # eram fixados aqui, e depois de um relogin a janela e o processo mudam
         # -- o objeto continuava lendo processo morto e capturando janela que já
         # não existe, em silêncio. Agora cada leitura recebe os atuais.
-        self._target_hybrid = TargetHybrid(logger=ctx.log)
+        # O MESMO do ctx: um `Memory` só, que o `BotContext.close()` fecha. Um
+        # próprio aqui abria um handle por sessão que ninguém fechava (S02-04).
+        self._target_hybrid = ctx.target_hybrid
         # Último alvo cuja morte já foi contada. O cadáver fica selecionável por
         # 7 a 13 s (medido em 20/08/2026); sem esta trava ele gastaria um TAB por
         # leitura enquanto estivesse ali.
@@ -1318,7 +1321,7 @@ class CombatEngine:
         if em_luta:
             if not k.battle_hp_potion:
                 return
-            if bool(state.max_hp) and state.hp_pct <= p.battle_hp_pct:
+            if bool(state.max_hp) and state.hp_pct <= ctx.account.limiar_de_hp_em_batalha():
                 ctx.log.info("Vida %.0f%% em batalha -- poção de batalha",
                              state.hp_pct)
                 ctx.press(k.battle_hp_potion)
@@ -1372,7 +1375,7 @@ class CombatEngine:
         tem_cura = bool(k.heal_skill)
 
         hp_baixo = bool(state.max_hp) and state.hp_pct <= (
-            p.battle_hp_pct if em_luta else p.hp_pct
+            ctx.account.limiar_de_hp_em_batalha() if em_luta else p.hp_pct
         )
 
         curou_com_skill = False
@@ -1537,7 +1540,7 @@ class CombatEngine:
         rotacao = [tecla for tecla in k.attack_skills if tecla]
 
         if (usar_aoe and st.use_aoe and k.aoe_skill
-                and state.mp_pct >= st.bc.aoe_until_mana_pct):
+                and state.mp_pct >= self.ctx.cave.aoe_until_mana_pct):
             rotacao.append(k.aoe_skill)
 
         # A BREAK SOUL SÓ NA FASE 2 DO BOSS. Ver `USAR_BREAK_SOUL_SO_NA_FASE_2`
@@ -2060,7 +2063,8 @@ class CombatEngine:
         diferentes fazem as duas fontes discordarem sobre o mesmo momento -- é a
         lição que o `10-DESCOBRIR-ALVO` já pagou.
         """
-        info = self._target_hybrid.ler(self.ctx.pid, self.ctx.hwnd)
+        info = self._ultima_info_do_alvo = self._target_hybrid.ler(
+            self.ctx.pid, self.ctx.hwnd)
 
         # O LOG DA VIDA SAI AQUI, antes de qualquer decisão -- é o que o usuário
         # pediu para acompanhar na tela do bot, e ele tem de aparecer mesmo
@@ -2092,7 +2096,8 @@ class CombatEngine:
         # curto, mas cair para "não sei" ali gastaria uma volta do laço à toa.
         if info.barra is None:
             self._ultima_leitura_do_alvo = LeituraDoAlvo(
-                morreu=None, fonte="tela", motivo="nao consegui ler a barra")
+                morreu=None, fonte="tela", motivo="a mira sou eu" if info.sou_eu
+                else "nao consegui ler a barra")
             return None
 
         vida = info.barra.vida
@@ -2133,12 +2138,11 @@ class CombatEngine:
                 motivo=f"{detalhe}; morte deste alvo ja foi contada")
             return False
 
-        if SO_A_MEMORIA_DECLARA_MORTE:
-            # A TELA NÃO MATA NINGUÉM. Ver o bloco
-            # `SÓ A MEMÓRIA DECLARA MORTE`, no topo: o marcador tem falso
-            # positivo MEDIDO com o mob vivo, e um TAB gasto à toa larga um mob
-            # com vida para trás. "Não sei" é a resposta honesta -- e no ciclo
-            # seguinte a memória responde.
+        # A TELA SÓ MATA com a memória MUDA para este id há 1 s, barra 0,0% e
+        # marcador (07/11/2026; ver `zero_na_tela`). Fora isso, "não sei".
+        self._zero_na_tela = getattr(self, "_zero_na_tela", None) or ZeroNaTela()
+        if SO_A_MEMORIA_DECLARA_MORTE and not self._zero_na_tela.confirmou(
+                info.target_id, vida, time.monotonic()):
             self._ultima_leitura_do_alvo = LeituraDoAlvo(
                 morreu=None, fonte="imagem",
                 motivo=f"{detalhe}; a tela acha que morreu, mas só a memória "
@@ -2247,19 +2251,20 @@ class CombatEngine:
         # OPT-IN, chamado quando o TAB da morte NAO trocou o alvo. Sem gancho
         # nada muda -- e e assim que a BC nao muda.
         ao_falhar_o_tab: callable | None = None,
+        alvo_parado=None,  # OPT-IN: `bot/alvo_parado.AlvoParado` (HH, mob comum)
     ) -> FimDeCombate:
         """Gira a rotação de skills até a flag de combate DESLIGAR.
 
-        O laço é único e roda no passo da vigia (um décimo de segundo), não no
-        intervalo do ataque. Os dois tempos convivem: a tecla sai a cada
-        `bc.attack_delay`, e a flag é lida dez vezes por segundo. Era o contrário
-        antes -- meio segundo dormindo entre golpes, cego para a mudança de estado.
+        O laço é único e roda no passo da vigia (`PASSO_DA_VIGIA_DE_COMBATE`), não
+        no intervalo do ataque. Os dois tempos convivem: a tecla sai a cada
+        `bc.attack_delay`, e a flag é relida a cada passo (~6/s medido na HH). Era
+        o contrário antes -- meio segundo dormindo entre golpes, cego para a mudança.
 
         A SAÍDA DE COMBATE EXIGE CONFIRMAÇÃO CONTÍNUA. Um único `False` não
         encerra: com quatro guardas caindo um a um, a flag pisca entre eles, e
         encerrar na primeira leitura falsa terminaria a fase com três vivos.
 
-        NÃO aperta TAB em momento nenhum, e não lê ponteiro de alvo nenhum.
+        TAB e leitura de alvo só com `tabs_ao_morrer > 0` (troca quando o alvo cai).
         """
         ctx = self.ctx
         inicio = time.time()
@@ -2279,7 +2284,7 @@ class CombatEngine:
         # O vigia é POR LUTA: o portão "já tive alvo" não pode atravessar de uma
         # luta para a outra, senão a segunda começaria com ele ligado e a
         # ausência do primeiro instante voltaria a valer como morte.
-        self._ultima_leitura_do_alvo = None
+        self._ultima_leitura_do_alvo = self._ultima_info_do_alvo = None
         # Contra o que é esta luta. Só o log e a investigação usam.
         self._luta_atual = o_que
         # POR LUTA: a morte de um alvo contada numa luta não pode barrar o
@@ -2429,23 +2434,23 @@ class CombatEngine:
             else:
                 ilegivel_desde = 0.0
                 if flag:
+                    if falso_desde:     # PISCA: mede quanto a flag ficou baixa
+                        ctx.log.info("PISCA: a flag religou em %s depois de %.2fs "
+                                     "baixa", o_que, agora - falso_desde)
                     falso_desde = 0.0
                 else:
                     if falso_desde == 0.0:
                         falso_desde = agora
                         ctx.log.info(
-                            "A flag de combate baixou em %s (%.0fs de luta, %s "
-                            "golpes). Confirmando por %.1fs antes de encerrar.",
-                            o_que, decorrido, golpes,
-                            CONFIRMACAO_DE_SAIDA_DE_COMBATE,
-                        )
+                            "A flag de combate baixou em %s (%.0fs de luta, %s golpes). "
+                            "Confirmando por %.1fs antes de encerrar.",
+                            o_que, decorrido, golpes, CONFIRMACAO_DE_SAIDA_DE_COMBATE)
                     elif (agora - falso_desde >= CONFIRMACAO_DE_SAIDA_DE_COMBATE
                             and (ja_entrou or not exige_ter_entrado)):
                         ctx.log.info(
-                            "Fora de combate confirmado em %s: %.1fs contínuos "
-                            "com a flag baixa (%.0fs de luta, %s golpes)",
-                            o_que, agora - falso_desde, decorrido, golpes,
-                        )
+                            "Fora de combate confirmado em %s: %.1fs contínuos com a "
+                            "flag baixa (%.0fs de luta, %s golpes)",
+                            o_que, agora - falso_desde, decorrido, golpes)
                         return FimDeCombate(True, "saiu de combate", decorrido,
                                             golpes)
 
@@ -2564,10 +2569,10 @@ class CombatEngine:
                     # existia): isto e reagir a uma falha medida, sem uma
                     # leitura a mais.
                     #
-                    # E POR QUE O F1 RESOLVE: o TAB e ciclico e parte de onde a
-                    # mira esta -- preso no cadaver, ele pode voltar ao cadaver.
-                    # O F1 mira o proprio personagem, um ponto conhecido, e o
-                    # TAB dali nao tem como cair no mesmo lugar.
+                    # REGRA DO JOGO: TAB SEMPRE pega mob vivo, NUNCA cadaver. A
+                    # mira que ficou no cadaver e TAB que NAO funcionou (o id nao
+                    # mudou). O remedio e apertar de novo, a partir do F1. Ver
+                    # `docs/INVARIANTES.md`, "TAB -- regra do JOGO".
                     if ao_falhar_o_tab is not None and not trocou:
                         ao_falhar_o_tab(f"o TAB nao saiu do alvo em {o_que}")
                         proxima_leitura = agora + CADENCIA_DA_LEITURA_DO_ALVO
@@ -2589,6 +2594,10 @@ class CombatEngine:
                             ctx.log.warning(
                                 "Erro no callback pós-TAB em %s: %s", o_que, e
                             )
+                elif (alvo_parado is not None and ao_falhar_o_tab is not None
+                      and flag is True and alvo_parado.parado(
+                          self._ultima_info_do_alvo, agora)):
+                    ao_falhar_o_tab(f"alvo parado em {o_que}")  # bot/alvo_parado.py
                 elif mudou and morreu is None and leitura is not None:
                     # TAB SEGURADO: "não sei" não gasta TAB. Uma linha por
                     # episódio (não por leitura) para não afogar o log.
@@ -2727,8 +2736,8 @@ class CombatEngine:
                         # ninguém para atacar.
                         if sem_ler_desde == 0.0:
                             sem_ler_desde = agora
-                        pode_bater = (agora - sem_ler_desde
-                                      >= CARENCIA_SEM_LER_O_NOME)
+                        pode_bater = pode_bater and (  # não solta a trava do guarda (conta01, 13/12/2026)
+                            agora - sem_ler_desde >= CARENCIA_SEM_LER_O_NOME)
                         if pode_bater and not avisou_sem_ler:
                             # Bater sem saber em quem é decisão consciente (ver
                             # `CARENCIA_SEM_LER_O_NOME`), mas até agora não
@@ -2909,10 +2918,10 @@ class CombatEngine:
         fecha o gesto -- é a diferença entre "F1 e pronto" (a bomba que a regra
         desarmou) e "F1 e TAB" (o que o usuário pediu em 08/09/2026).
 
-        E SÓ NA ABERTURA. Regra do usuário, 08/09/2026: *"o F1 + TAB e apenas
-        para evitar problemas no incio da batalha, mas as batalhas devem ser
-        fluidas"*. Dentro da luta quem troca de alvo é a morte do alvo -- TAB
-        imediato, sem F1 e sem pergunta nenhuma no meio do caminho.
+        ONDE SAI (30/09/2026): na abertura da luta da HH, no TAB que não saiu do
+        cadáver (`ao_falhar_o_tab`) e no alvo parado -- 5 s sem perder vida ou a
+        mira em mim (`bot/alvo_parado.py`, HH, mob comum). Fora disso quem troca
+        de alvo é a morte do alvo: TAB imediato, sem F1.
         """
         ctx = self.ctx
         tecla = (ctx.settings.keys.self_target or "").strip()
@@ -3035,15 +3044,15 @@ class CombatEngine:
                 if baixa_desde == 0.0:
                     baixa_desde = agora
                 elif agora - baixa_desde >= CONFIRMACAO_DE_SAIDA_DE_COMBATE:
-                    ctx.log.info(
-                        "Fora de combate confirmado no destravamento (%s): "
-                        "%.1fs continuos com a flag baixa",
-                        motivo, agora - baixa_desde,
-                    )
+                    ctx.log.info("Fora de combate confirmado no destravamento (%s): "
+                                 "%.1fs continuos com a flag baixa", motivo, agora - baixa_desde)
                     return True
             else:
                 # Alta OU ilegivel: a confirmacao recomeca. "Nao sei" nunca vale
                 # como "saiu" -- ver `_ler_flag_de_combate`.
+                if baixa_desde:
+                    ctx.log.info("PISCA: a flag religou (ou ilegivel) no destravamento (%s) depois "
+                                 "de %.2fs baixa", motivo, agora - baixa_desde)
                 baixa_desde = 0.0
             if agora >= (teto if baixa_desde else limite):
                 return False
@@ -3367,13 +3376,11 @@ class CombatEngine:
 
         Por isso o desenho é um LAÇO com espera parada:
 
-            Super Skill (uma vez, se houver)
-            enquanto faltar vida:
+            Super Skill (insiste até pegar; `sonda_da_cura.insistir_na_super_skill`)
+            enquanto faltar vida (fora de batalha):
                 poção -> ficar parado 15 s -> reler a vida
 
-        A ORDEM: Super Skill primeiro porque ela é instantânea e não é item
-        comprado. Se ela já fechar a diferença, nenhuma poção é gasta. Sem Super
-        Skill configurada, o laço vira só poção -- que é o caso de várias classes.
+        Super Skill primeiro: cura em segundos e não é item. Sem ela, só poção.
         """
         ctx = self.ctx
         k = ctx.settings.keys
@@ -3395,24 +3402,20 @@ class CombatEngine:
         if not self._preparar_para_agir("curar depois de entrar"):
             return False
 
+        # Comida recém-dada engole a tecla seguinte e é cancelada por ela.
+        pet_core.esperar_a_comida(ctx, "curar")
         # F1 antes: a Super Skill e a skill de cura precisam de alvo, e o alvo é
         # o próprio personagem. Sem isso a skill sai no que estiver selecionado.
         self.auto_selecionar()
 
         inicial = estado.hp_pct
-
-        # -- Super Skill, UMA vez ------------------------------------------
-        #
-        # Uma só porque ela tem recarga longa: repetir a cada volta do laço
-        # apertaria uma tecla que não sai. Se ela bastar, o laço abaixo nem roda.
         if k.super_skill:
-            ctx.log.info("Usando a Super Skill de cura")
-            ctx.press(k.super_skill)
-            ctx.tick(SEGUNDOS_DEPOIS_DA_SUPER_SKILL)
+            if sonda_da_cura.insistir_na_super_skill(ctx, k.super_skill):
+                sonda_da_cura.esperar_sondando(ctx, SEGUNDOS_DEPOIS_DA_SUPER_SKILL, self.largar_a_mira)
         elif k.heal_skill and MODO_DE_CURA != "skill_em_laco":
             ctx.log.info("Usando a skill de cura")
             ctx.press(k.heal_skill)
-            ctx.tick(SEGUNDOS_DEPOIS_DA_SUPER_SKILL)
+            sonda_da_cura.esperar_sondando(ctx, SEGUNDOS_DEPOIS_DA_SUPER_SKILL)
 
         # A SKILL DE CURA VIROU UM LAÇO, não um aperto.
         #
@@ -3450,17 +3453,22 @@ class CombatEngine:
                     ctx.settings.potions.max_heal_seconds, atual.hp_pct, alvo,
                 )
                 break
+            # Poção só fora de batalha; na entrada a flag baixa sozinha (usuário).
+            if ctx.memory.in_battle() is True:
+                ctx.log.info("Em batalha: a poção espera a flag baixar")
+                self._esperar_a_flag_baixar(max(0.0, limite - time.time()), "poção da entrada")
+                continue
 
             pocoes += 1
             ctx.log.info(
-                "Poção de HP %s: %.0f%% de %s%%. Vou ficar parado %.0fs -- andar "
+                "Poção de HP %s: %.0f%% de %s%%. Parado até %.0fs ou o mínimo -- andar "
                 "cancela o efeito.",
                 pocoes, atual.hp_pct, alvo, SEGUNDOS_DA_POCAO_DE_VIDA,
             )
             ctx.press(k.hp_potion)
-            # PARADO O TEMPO INTEIRO. É o ponto da mudança: a espera não é
-            # cadência, é a duração do efeito.
-            ctx.tick(SEGUNDOS_DA_POCAO_DE_VIDA)
+            # PARADO ATÉ O MÍNIMO (07/11/2026; antes 100%): buff/montaria não cortam
+            # o efeito, só andar. Interruptor: sonda_da_cura.POCAO_PARA_NO_MINIMO.
+            sonda_da_cura.esperar_sondando(ctx, SEGUNDOS_DA_POCAO_DE_VIDA, parar_em=alvo)
 
         depois = ctx.snapshot()
         ctx.log.info("Vida depois da cura: %.0f%% (era %.0f%%, mínimo %s%%, "
@@ -3545,7 +3553,7 @@ class CombatEngine:
             if skill:
                 ctx.log.info("Tentando a skill de cura antes da poção")
                 ctx.press(skill)
-                ctx.tick(SEGUNDOS_DEPOIS_DA_SUPER_SKILL)
+                sonda_da_cura.esperar_sondando(ctx, SEGUNDOS_DEPOIS_DA_SUPER_SKILL, self.largar_a_mira if k.super_skill else None)
                 depois = ctx.snapshot().hp_pct
                 if depois and depois > antes:
                     ctx.log.info(

@@ -9,6 +9,7 @@ nenhuma chave aqui descreve o jogo -- descreve a interface. Contrato completo em
 
 from __future__ import annotations
 
+import functools
 import json
 from pathlib import Path
 from typing import Any
@@ -78,6 +79,10 @@ def idioma_atual_do_log() -> str:
     return _idioma_do_log
 
 
+# UMA leitura por processo (S13-07 da auditoria, 30/09/2026): sem o cache, com
+# idioma diferente de pt-br, cada linha de log relia e reparseava o arquivo
+# segurando o lock do handler. O catálogo só muda junto com o código.
+@functools.lru_cache(maxsize=1)
 def _tabela_logs() -> dict[str, dict[str, str]]:
     with _ARQUIVO_LOGS.open(encoding="utf-8") as fh:
         return json.load(fh)
@@ -90,7 +95,7 @@ def traduzir_mensagem_de_log(template: str) -> str:
     Sem entrada no catálogo, ou catálogo sem esse idioma -> devolve o próprio
     `template`, sem alteração -- é assim que a maioria das ~775 mensagens
     (ainda não catalogadas) continua saindo em PT-BR sem quebrar nada. Chamado
-    só pelo handler de log da Web (`web_app._LogHandler`); nunca lança.
+    só pelo handler de log da Web (`web_log._LogHandler`); nunca lança.
     """
     if _idioma_do_log == IDIOMA_PADRAO:
         return template

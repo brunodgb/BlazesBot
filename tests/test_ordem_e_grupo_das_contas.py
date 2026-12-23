@@ -12,7 +12,7 @@ defeito real atrás:
    índice, e com a tabela reordenável isso grava senha na conta errada.
 3. **`Account.grupo` É RÓTULO VISUAL.** Nenhum caminho do bot pode ler dele:
    time do APP é `time_logins` (por login, no líder) e party do BC é
-   `accept_team_invites`.
+   `reset_nick`.
 
 Ver `docs/decisoes/interface.md` e `docs/INVARIANTES.md`.
 """
@@ -196,21 +196,22 @@ def test_a_ponte_web_NAO_endereca_conta_por_indice():
 
 
 def test_o_frontend_identifica_a_linha_por_uid():
-    fonte = _ler("web/main.js")
-    assert "tr.dataset.uid = c.uid;" in fonte
-    assert 'closest("tr[data-uid]")' in fonte
+    # A tabela é a Vue desde 29/09/2026 (`TabContas.vue`).
+    from tests.fonte_da_vue import componente
+
+    fonte = componente("TabContas.vue")
+    assert ':data-uid="item.c.uid"' in fonte
+    assert 'querySelectorAll("tr[data-uid]")' in fonte, (
+        "o arraste tem de achar as linhas pelo uid")
+    assert "l.dataset.uid" in fonte
     # O POLL DO ESTADO TAMBÉM, e é o que importa aqui: login é campo livre, e
     # dois iguais faziam a busca acertar a primeira linha, que podia ser de
-    # outra conta. A forma mudou (a busca virou um índice por uid dentro de
-    # `marcarNoAr`), a GARANTIA não: o casamento é por uid e uid sem valor é
+    # outra conta. A GARANTIA continua: o casamento é por uid e uid sem valor é
     # descartado em vez de virar palpite pelo login.
-    assert "function marcarNoAr(est)" in fonte
-    casamento = fonte.split("function marcarNoAr(est)")[1].split("\n}")[0]
-    assert "noAr.set(c.uid, c)" in casamento
-    assert "noAr.get(tr.dataset.uid)" in casamento
-    assert "if (c.uid)" in casamento, "uid vazio não pode virar chave"
-    assert "c.login" not in casamento, (
-        "o poll voltou a casar a linha pelo login")
+    casamento = fonte.split("const noArPorUid = computed(")[1].split("});")[0]
+    assert "if (c.uid) mapa.set(c.uid, c)" in casamento, "uid vazio não pode virar chave"
+    assert "c.login" not in casamento, "o poll voltou a casar a linha pelo login"
+    assert "noArPorUid.value.get(c.uid)" in fonte
     assert "dataset.id" not in fonte
 
 
@@ -227,6 +228,8 @@ def test_NENHUM_caminho_do_bot_le_o_grupo():
     permitidos = {
         Path("blazesbot/config.py"),
         Path("blazesbot/web_app.py"),
+        # A aba "Entrar em cave" só repassa o rótulo para a tela agrupar.
+        Path("blazesbot/web_entrar_em_cave.py"),
     }
     culpados = []
     for py in (RAIZ / "blazesbot").rglob("*.py"):
@@ -235,7 +238,9 @@ def test_NENHUM_caminho_do_bot_le_o_grupo():
             continue
         arvore = ast.parse(py.read_text(encoding="utf-8"))
         for no in ast.walk(arvore):
-            if isinstance(no, ast.Attribute) and no.attr == "grupo":
+            # `self.grupo` é outra coisa: o `CoordenadorDeGrupo` das caves.
+            if (isinstance(no, ast.Attribute) and no.attr == "grupo"
+                    and not (isinstance(no.value, ast.Name) and no.value.id == "self")):
                 culpados.append(f"{rel}:{no.lineno}")
     assert not culpados, (
         "o grupo é RÓTULO VISUAL; nenhum caminho do bot pode decidir por ele: "
@@ -255,7 +260,10 @@ def test_o_nome_do_grupo_tem_teto_nas_duas_pontas():
     """O rótulo entra num cabeçalho que ocupa a tabela toda."""
     assert LIMITE_DO_NOME_DO_GRUPO == 40
     assert "[:LIMITE_DO_NOME_DO_GRUPO]" in _ler("blazesbot/web_app.py")
-    assert f'maxlength="{LIMITE_DO_NOME_DO_GRUPO}"' in _ler("web/index.html")
+    grupo = next(linha for linha in _ler(
+        "web/src-v3/components/modals/editor/AbaPersonagem.vue").splitlines()
+        if 'v-model="form.grupo"' in linha)
+    assert f'maxlength="{LIMITE_DO_NOME_DO_GRUPO}"' in grupo
 
 
 def test_o_grupo_sobrevive_ao_disco():
@@ -272,20 +280,23 @@ def test_o_arraste_grava_SEM_debounce_e_com_rollback():
     fecha. E o rollback recarrega do BACKEND: reconstruir de memória sumia com
     conta que entrou no cache durante a chamada, e podia mostrar uma ordem que o
     disco não tem (achados da revisão)."""
-    fonte = _ler("web/main.js")
-    assert "setTimeout" not in fonte.split("function aoSoltarLinha")[1][:1500]
-    # A mensagem de erro virou chave de i18n (`erro_salvar_ordem`); o que este
-    # teste protege continua o mesmo: falhou -> recarrega do backend.
-    assert "carregarContas();" in fonte.split('t("erro_salvar_ordem")')[1][:200]
+    fonte = _ler("web/src-v3/components/tabs/TabContas.vue")
+    soltar = fonte.split("async function aoSoltarLinha")[1].split("\nfunction ")[0]
+    assert "setTimeout" not in soltar
+    assert "await reordenarContas(" in soltar
+    # A mensagem de erro é chave de i18n (`erro_salvar_ordem`); o que este teste
+    # protege continua o mesmo: falhou -> recarrega do backend.
+    bot = _ler("web/src-v3/composables/useBot.js")
+    assert "await carregarContas();" in bot.split('t("erro_salvar_ordem")')[1][:200]
 
 
 def test_o_arraste_solta_a_captura_e_respeita_o_pointerId():
     """Estado de arraste vazado trava a tabela: sem soltar a captura, cancelar
     por Esc deixava o ponteiro preso na alça."""
-    fonte = _ler("web/main.js")
+    fonte = _ler("web/src-v3/components/tabs/TabContas.vue")
     assert "releasePointerCapture" in fonte
-    assert "e.pointerId !== arraste.pointerId" in fonte
-    assert "if (arraste) return;" in fonte      # um arraste por vez
+    assert "ev.pointerId !== arraste.pointerId" in fonte
+    assert "if (ev.button !== 0 || arraste) return;" in fonte      # um arraste por vez
 
 
 # -- 7. o ícone existe de verdade -----------------------------------------
@@ -329,11 +340,16 @@ def test_a_janela_tem_IDENTIDADE_propria_na_barra_de_tarefas():
             < fonte.index("webview.create_window("))
 
 
+def test_a_janela_abre_a_V3_por_padrao():
+    fonte = _ler("blazesbot/web_app.py")
+    assert '"dist" / "v3.html"' in fonte
+
+
 def test_o_titlebar_mostra_SO_o_nome_do_bot():
     """*"no topo esta escrito 'BlazesBot | Bewitcher cave' nao faz sentido manter
     assim"* — usuário, 06/09/2026. O bot roda BC, HH e APP; anunciar uma das
     caves no topo é errado desde que a HH existe."""
-    html = _ler("web/index.html")
+    html = _ler("web/src-v3/components/layout/TitleBar.vue")
     barra = html.split('class="titlebar')[1].split("</header>")[0]
     assert "Bewitcher Cave" not in barra, barra[:400]
     assert ">BlazesBot</span>" in barra
@@ -347,7 +363,8 @@ def test_a_janela_usa_o_icone_de_um_lugar_so():
 def test_o_titlebar_NAO_referencia_imagem_quebrada():
     # Sem os comentários: o histórico do defeito CITA a tag antiga de propósito,
     # e é o comentário que impede alguém de reintroduzi-la sem saber por quê.
-    html = re.sub(r"<!--.*?-->", "", _ler("web/index.html"), flags=re.S)
+    html = re.sub(r"<!--.*?-->", "", _ler("web/src-v3/components/layout/TitleBar.vue"),
+                  flags=re.S)
     assert '<img src="favicon.ico"' not in html, (
         "o ícone do titlebar é SVG inline; o .ico serve à aba e à taskbar")
     assert 'class="app-icon"' in html and "<svg" in html

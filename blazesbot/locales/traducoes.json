@@ -15,9 +15,14 @@
     "es": "Estadísticas de BC"
   },
   "nav_quedas": {
-    "pt-br": "Histórico de Quedas",
+    "pt-br": "Histórico de quedas",
     "en": "Disconnect History",
-    "es": "Historial de Caídas"
+    "es": "Historial de caídas"
+  },
+  "nav_mortes": {
+    "pt-br": "Histórico de mortes",
+    "en": "Death History",
+    "es": "Historial de muertes"
   },
   "nav_log": {
     "pt-br": "Log",
@@ -75,14 +80,9 @@
     "es": "＋ Agregar cuenta"
   },
   "btn_remover_conta": {
-    "pt-br": "Remover selecionada",
-    "en": "Remove selected",
-    "es": "Quitar seleccionada"
-  },
-  "aviso_senhas": {
-    "pt-br": "Senhas cifradas com o Windows (DPAPI) — nunca saem para esta interface, apenas um indicador.",
-    "en": "Passwords encrypted with Windows (DPAPI) — never leave this interface, only an indicator.",
-    "es": "Contraseñas cifradas con Windows (DPAPI) — nunca salen de esta interfaz, solo un indicador."
+    "pt-br": "Remover conta",
+    "en": "Remove account",
+    "es": "Quitar cuenta"
   },
   "col_ativa": {
     "pt-br": "Ativa",
@@ -125,8 +125,8 @@
     "es": "Editar"
   },
   "diag_dpapi_indisponivel": {
-    "pt-br": "INDISPONÍVEL — senhas não podem ser guardadas",
-    "en": "UNAVAILABLE — passwords cannot be stored"
+    "pt-br": "Indisponível: as senhas não podem ser guardadas neste computador",
+    "en": "Unavailable: passwords can't be saved on this computer"
   },
   "cliente_titulo": {
     "pt-br": "Cliente",
@@ -138,25 +138,65 @@
     "en": "Save",
     "es": "Guardar"
   },
-  "campo_client_bat": {
-    "pt-br": "Caminho do Client.bat",
-    "en": "Client.bat Path",
-    "es": "Ruta del Client.bat"
+  "campo_pasta_do_jogo": {
+    "pt-br": "Pasta do Talisman Online",
+    "en": "Talisman Online Folder",
+    "es": "Carpeta de Talisman Online"
   },
   "btn_procurar": {
     "pt-br": "Procurar",
     "en": "Browse",
     "es": "Buscar"
   },
-  "campo_resolucao": {
-    "pt-br": "Resolução do Jogo",
-    "en": "Game Resolution",
-    "es": "Resolución del Juego"
+  "ck_fps_60": {
+    "pt-br": "Rodar o jogo a 60 fps (todos os clientes)",
+    "en": "Run the game at 60 fps (all clients)",
+    "es": "Ejecutar el juego a 60 fps (todos los clientes)"
   },
-  "campo_delay_lancamento": {
-    "pt-br": "Delay de lançamento (ms)",
-    "en": "Launch Delay (ms)",
-    "es": "Retraso de lanzamiento (ms)"
+  "dica_fps_60": {
+    "pt-br": "Ao salvar com esta opção ligada, ela vale para os clientes abertos e, depois, para cada login e relogin. Para voltar a 30 fps, desligue e reabra o cliente.",
+    "en": "When saved with this on, it applies to the open clients and then to every login and relogin. To go back to 30 fps, turn it off and reopen the client.",
+    "es": "Al guardar con esta opción activada, se aplica a los clientes abiertos y después a cada inicio de sesión y reinicio de sesión. Para volver a 30 fps, desactívala y vuelve a abrir el cliente."
+  },
+  "ck_fps_60_fundo": {
+    "pt-br": "60 fps também em segundo plano",
+    "en": "60 fps in the background too",
+    "es": "60 fps también en segundo plano"
+  },
+  "dica_fps_60_fundo": {
+    "pt-br": "Com a janela do jogo em segundo plano, ele cai para 10 fps por conta própria. Com esta opção, fica entre 50 e 60 fps. O preço: cada cliente usa cerca de 4 vezes mais processador e um pouco mais da placa de vídeo. A memória não muda. Para voltar, desligue e reabra o cliente.",
+    "en": "With the game window in the background, it drops to 10 fps on its own. With this option it stays at 50-60 fps. The cost: each client uses about 4 times more CPU and a little more of the graphics card. Memory does not change. To go back, turn it off and reopen the client.",
+    "es": "Con la ventana del juego en segundo plano, baja a 10 fps por sí solo. Con esta opción se mantiene en 50-60 fps. El costo: cada cliente usa unas 4 veces más procesador y un poco más de la tarjeta de video. La memoria no cambia. Para volver, desactívala y vuelve a abrir el cliente."
+  },
+  "ck_pet_fix_1": {
+    "pt-br": "Pet bug: Fix 1 (recomendado)",
+    "en": "Pet bug: Fix 1 (recommended)",
+    "es": "Pet bug: Fix 1 (recomendado)"
+  },
+  "dica_pet_fix_1": {
+    "pt-br": "Impede o jogo de carregar o visual do pet de outros jogadores, e é isso que evita a queda causada por pet com textura defeituosa. O efeito colateral: os pets dos outros jogadores ficam parados pelo mapa.",
+    "en": "Stops the game from loading the look of other players' pets, which is what prevents the crash caused by a pet with a broken texture. The side effect: other players' pets stand still on the map.",
+    "es": "Impide que el juego cargue el aspecto de las mascotas de otros jugadores, y eso evita la caída causada por una mascota con textura defectuosa. El efecto secundario: las mascotas de los demás quedan quietas en el mapa."
+  },
+  "ck_pet_fix_2": {
+    "pt-br": "Pet bug: Fix 2",
+    "en": "Pet bug: Fix 2",
+    "es": "Pet bug: Fix 2"
+  },
+  "dica_pet_fix_2": {
+    "pt-br": "Quando o pet some, o personagem dono dele não apaga o registro. Efeito colateral que medimos: o bot passa a achar que o pet continua invocado e não o chama de volta sozinho.",
+    "en": "When the pet disappears, its owner doesn't delete its record. Side effect we measured: the bot starts to think the pet is still summoned and doesn't call it back on its own.",
+    "es": "Cuando la mascota desaparece, su dueño no borra el registro. Efecto secundario que medimos: el bot cree que la mascota sigue invocada y no la vuelve a llamar solo."
+  },
+  "ck_pet_fix_3": {
+    "pt-br": "Pet bug: Fix 3 (experimental)",
+    "en": "Pet bug: Fix 3 (experimental)",
+    "es": "Pet bug: Fix 3 (experimental)"
+  },
+  "dica_pet_fix_3": {
+    "pt-br": "Ao sair de cena (teleporte, entrada em cave), a criatura avisa o jogo sem conferir de novo o objeto de cena. Não achamos nenhuma proteção contra isso, e uma vez o cliente caiu durante os testes, sem se repetir. Desligar só vale a partir do próximo cliente.",
+    "en": "When leaving a scene (teleport, entering a cave), the creature notifies the game without checking the scene object again. We found no protection against this, and once the client crashed during testing and it did not happen again. Turning it off only applies from the next client.",
+    "es": "Al salir de escena (teletransporte, entrada a una cueva), la criatura avisa al juego sin volver a comprobar el objeto de escena. No encontramos ninguna protección contra esto, y una vez el cliente se cayó durante las pruebas, sin repetirse. Desactivarlo solo vale desde el próximo cliente."
   },
   "ck_minimizar": {
     "pt-br": "Minimizar clientes do jogo automaticamente",
@@ -168,11 +208,6 @@
     "en": "Reuse clients stopped at the login screen",
     "es": "Reutilizar clientes detenidos en la pantalla de inicio de sesión"
   },
-  "opt_detectar_automaticamente": {
-    "pt-br": "detectar automaticamente",
-    "en": "detect automatically",
-    "es": "detectar automáticamente"
-  },
   "msg_config_cliente_salva": {
     "pt-br": "Configuração do cliente salva.",
     "en": "Client configuration saved.",
@@ -183,25 +218,30 @@
     "en": "Character:",
     "es": "Personaje:"
   },
-  "aviso_sem_runs": {
-    "pt-br": "Nenhuma run registrada ainda para mostrar.",
-    "en": "No run recorded yet to show.",
-    "es": "Todavía no hay ninguna run registrada para mostrar."
+  "stat_tempo_rodando": {
+    "pt-br": "Tempo rodando (hoje)",
+    "en": "Time running (today)",
+    "es": "Tiempo en marcha (hoy)"
+  },
+  "stat_tempo_preparo": {
+    "pt-br": "Preparação (run atual)",
+    "en": "Preparation (current run)",
+    "es": "Preparación (run actual)"
   },
   "stat_tempo_total": {
-    "pt-br": "⏱ Tempo total (run atual)",
-    "en": "⏱ Total time (current run)",
-    "es": "⏱ Tiempo total (run actual)"
+    "pt-br": "Tempo total (run atual)",
+    "en": "Total Time (current run)",
+    "es": "Tiempo total (run actual)"
   },
   "stat_tempo_boss": {
-    "pt-br": "🗺 Tempo até o boss (run atual)",
-    "en": "🗺 Time to boss (current run)",
-    "es": "🗺 Tiempo hasta el boss (run actual)"
+    "pt-br": "Tempo até o boss (run atual)",
+    "en": "Time to Boss (current run)",
+    "es": "Tiempo hasta el boss (run actual)"
   },
   "titulo_historico_dias": {
-    "pt-br": "Histórico de Dias Anteriores",
+    "pt-br": "Histórico de dias anteriores",
     "en": "History of Previous Days",
-    "es": "Historial de Días Anteriores"
+    "es": "Historial de días anteriores"
   },
   "col_dia": {
     "pt-br": "Dia",
@@ -227,6 +267,11 @@
     "pt-br": "Tempo até boss",
     "en": "Time to boss",
     "es": "Tiempo hasta boss"
+  },
+  "col_tempo_rodando": {
+    "pt-br": "Tempo rodando",
+    "en": "Time running",
+    "es": "Tiempo en marcha"
   },
   "col_tempo_medio": {
     "pt-br": "Tempo médio",
@@ -268,6 +313,11 @@
     "en": "Every time the game disconnects, the bot reconnects on its own and notes here what happened.\n          We keep the last",
     "es": "Cada vez que el juego se desconecta, el bot se reconecta solo y anota aquí lo que pasó.\n          Guardamos los últimos"
   },
+  "aviso_mortes_p1": {
+    "pt-br": "Toda vez que um personagem morre, o bot anota aqui quando, onde e o que ele estava fazendo.\n          Guardamos os últimos",
+    "en": "Every time a character dies, the bot notes here when, where and what it was doing.\n          We keep the last",
+    "es": "Cada vez que un personaje muere, el bot anota aquí cuándo, dónde y qué estaba haciendo.\n          Guardamos los últimos"
+  },
   "aviso_quedas_p2": {
     "pt-br": "dias.",
     "en": "days.",
@@ -278,6 +328,11 @@
     "en": "Screenshot at the moment of the disconnect",
     "es": "Captura de pantalla en el momento de la caída"
   },
+  "lupa_print_morte_alt": {
+    "pt-br": "Print da tela no momento da morte",
+    "en": "Screenshot at the moment of death",
+    "es": "Captura de pantalla en el momento de la muerte"
+  },
   "opt_todas_as_contas": {
     "pt-br": "Todas as contas",
     "en": "All accounts",
@@ -287,6 +342,11 @@
     "pt-br": "Nenhuma queda nos últimos {dias} dias.",
     "en": "No disconnects in the last {dias} days.",
     "es": "Ninguna caída en los últimos {dias} días."
+  },
+  "aviso_sem_mortes": {
+    "pt-br": "Nenhuma morte nos últimos {dias} dias.",
+    "en": "No deaths in the last {dias} days.",
+    "es": "Ninguna muerte en los últimos {dias} días."
   },
   "erro_abrir_print": {
     "pt-br": "Não consegui abrir o print.",
@@ -299,9 +359,9 @@
     "es": "Nada para copiar."
   },
   "msg_relatorio_copiado": {
-    "pt-br": "Relatório copiado — pode colar e enviar para o suporte.",
-    "en": "Report copied — you can paste it and send it to support.",
-    "es": "Informe copiado — puede pegarlo y enviarlo al soporte."
+    "pt-br": "Relatório copiado. Pode colar e enviar para o suporte.",
+    "en": "Report copied. You can paste it and send it to support.",
+    "es": "Informe copiado. Puede pegarlo y enviarlo al soporte."
   },
   "queda_rodando_ha": {
     "pt-br": "rodando há {tempo}",
@@ -334,14 +394,39 @@
     "es": "Copiar"
   },
   "btn_abrir_pasta_log": {
-    "pt-br": "Abrir Pasta",
-    "en": "Open Folder",
-    "es": "Abrir Carpeta"
+    "pt-br": "Gerar zip dos logs",
+    "en": "Zip the Logs",
+    "es": "Generar zip de registros"
+  },
+  "btn_gerando_zip_logs": {
+    "pt-br": "Gerando zip…",
+    "en": "Zipping…",
+    "es": "Generando zip…"
+  },
+  "btn_zip_logs_title": {
+    "pt-br": "Junta a pasta logs num arquivo BlazesBot-logs.zip para enviar, sem precisar fechar o bot. Pode levar alguns minutos; ao terminar, abre a pasta com o zip selecionado.",
+    "en": "Packs the logs folder into a BlazesBot-logs.zip file to send, without closing the bot. It may take a few minutes; when done, it opens the folder with the zip selected.",
+    "es": "Junta la carpeta logs en un archivo BlazesBot-logs.zip para enviar, sin cerrar el bot. Puede tardar unos minutos; al terminar, abre la carpeta con el zip seleccionado."
+  },
+  "msg_zip_logs_pronto": {
+    "pt-br": "Zip dos logs pronto ({mb} MB): BlazesBot-logs.zip",
+    "en": "Logs zip ready ({mb} MB): BlazesBot-logs.zip",
+    "es": "Zip de registros listo ({mb} MB): BlazesBot-logs.zip"
+  },
+  "erro_zip_logs_espaco": {
+    "pt-br": "Sem espaço no disco para o zip dos logs: precisa de {precisa_mb} MB livres e há {livre_mb} MB. Libere espaço (ou apague logs antigos) e tente de novo.",
+    "en": "Not enough disk space for the logs zip: it needs {precisa_mb} MB free and there are {livre_mb} MB. Free up space (or delete old logs) and try again.",
+    "es": "Sin espacio en el disco para el zip de registros: necesita {precisa_mb} MB libres y hay {livre_mb} MB. Libere espacio (o borre registros antiguos) e intente de nuevo."
+  },
+  "erro_zip_logs": {
+    "pt-br": "Não foi possível gerar o zip dos logs (detalhe no log).",
+    "en": "Could not create the logs zip (details in the log).",
+    "es": "No se pudo generar el zip de registros (detalle en el registro)."
   },
   "dica_copiar_linha_log": {
-    "pt-br": "Clique direito para copiar esta linha",
-    "en": "Right-click to copy this line",
-    "es": "Clic derecho para copiar esta línea"
+    "pt-br": "Botão direito copia esta linha",
+    "en": "Right-click copies this line",
+    "es": "Clic derecho copia esta línea"
   },
   "msg_linha_copiada": {
     "pt-br": "Linha copiada",
@@ -379,44 +464,44 @@
     "es": "No se pudo copiar el registro."
   },
   "btn_testar_venda": {
-    "pt-br": "Testar Venda (Conta Selecionada)",
+    "pt-br": "Testar venda (conta selecionada)",
     "en": "Test Sale (Selected Account)",
-    "es": "Probar Venta (Cuenta Seleccionada)"
+    "es": "Probar venta (cuenta seleccionada)"
   },
   "btn_testar_venda_title": {
-    "pt-br": "Só a venda: vai até o vendedor e vende. Exige o bot PARADO e o personagem já em Stone City. Enquanto roda, este botão vira o cancelar.",
-    "en": "Only the sale: goes to the vendor and sells. Requires the bot STOPPED and the character already in Stone City. While it runs, this button becomes the cancel.",
-    "es": "Solo la venta: va hasta el vendedor y vende. Requiere el bot DETENIDO y el personaje ya en Stone City. Mientras corre, este botón se convierte en cancelar."
+    "pt-br": "Testa só a venda: o personagem vai até o vendedor e vende. O bot precisa estar parado e o personagem já em Stone City. Enquanto o teste roda, este botão vira o de cancelar.",
+    "en": "Tests only the sale: the character goes to the vendor and sells. The bot must be stopped and the character already in Stone City. While the test runs, this button becomes the cancel button.",
+    "es": "Prueba solo la venta: el personaje va hasta el vendedor y vende. El bot debe estar detenido y el personaje ya en Stone City. Mientras la prueba corre, este botón pasa a ser el de cancelar."
   },
   "btn_amostrar_cliques": {
-    "pt-br": "Amostrar Cliques (Ponto Atual)",
+    "pt-br": "Amostrar cliques (ponto atual)",
     "en": "Sample Clicks (Current Point)",
-    "es": "Muestrear Clics (Punto Actual)"
+    "es": "Muestrear clics (punto actual)"
   },
   "btn_amostrar_cliques_title": {
-    "pt-br": "Varre um grid de coordenadas de clique DIREITO em volta do alvo atual e ranqueia por taxa de abertura do diálogo e latência. Exige o bot PARADO e o personagem parado num ponto de clique direito: vendedor ou Transport Fay (Stone City), entrada da cave (Ghost Din Woods) ou saída da cave (dentro do covil). O Altar Stone fica de fora. Enquanto roda, este botão vira o cancelar.",
-    "en": "Sweeps a grid of RIGHT-click coordinates around the current target and ranks them by dialog-open rate and latency. Requires the bot STOPPED and the character standing at a right-click point: vendor or Transport Fay (Stone City), cave entrance (Ghost Din Woods) or cave exit (inside the lair). The Altar Stone is left out. While it runs, this button becomes the cancel.",
-    "es": "Recorre una cuadrícula de coordenadas de clic DERECHO alrededor del objetivo actual y las clasifica por tasa de apertura del diálogo y latencia. Requiere el bot DETENIDO y el personaje parado en un punto de clic derecho: vendedor o Transport Fay (Stone City), entrada de la cueva (Ghost Din Woods) o salida de la cueva (dentro de la guarida). El Altar Stone queda fuera. Mientras corre, este botón se convierte en cancelar."
+    "pt-br": "Testa vários pontos de clique direito em volta do alvo atual e mostra quais abrem o diálogo com mais frequência e mais rápido. O bot precisa estar parado e o personagem parado num ponto de clique direito: o vendedor ou a Transport Fay (Stone City), a entrada da cave (Ghost Din Woods) ou a saída da cave (dentro do covil). O Altar Stone não entra. Enquanto roda, este botão vira o de cancelar.",
+    "en": "Tests several right-click points around the current target and shows which ones open the dialog most often and fastest. The bot must be stopped and the character standing at a right-click point: the vendor or the Transport Fay (Stone City), the cave entrance (Ghost Din Woods) or the cave exit (inside the lair). The Altar Stone is not included. While it runs, this button becomes the cancel button.",
+    "es": "Prueba varios puntos de clic derecho alrededor del objetivo actual y muestra cuáles abren el diálogo con más frecuencia y más rápido. El bot debe estar detenido y el personaje parado en un punto de clic derecho: el vendedor o la Transport Fay (Stone City), la entrada de la cueva (Ghost Din Woods) o la salida de la cueva (dentro de la guarida). El Altar Stone no entra. Mientras corre, este botón pasa a ser el de cancelar."
   },
   "btn_conferir_exclusao": {
-    "pt-br": "Conferir Modelos de Exclusão",
+    "pt-br": "Conferir modelos de exclusão",
     "en": "Check Deletion Models",
-    "es": "Revisar Modelos de Exclusión"
+    "es": "Revisar modelos de exclusión"
   },
   "btn_conferir_exclusao_title": {
-    "pt-br": "Fotografa a sua bolsa e DESENHA o que os modelos apagariam — sem apagar nada. Use antes de confiar na limpeza automática do modo APP: deletar não tem desfazer.",
-    "en": "Photographs your bag and DRAWS what the models would delete — without deleting anything. Use before trusting the APP mode's automatic cleanup: deleting cannot be undone.",
-    "es": "Fotografía su bolsa y DIBUJA lo que los modelos borrarían — sin borrar nada. Úselo antes de confiar en la limpieza automática del modo APP: borrar no tiene deshacer."
+    "pt-br": "Tira uma foto da sua bolsa e marca o que os modelos apagariam, sem apagar nada. Use antes de confiar na limpeza automática do modo APP, porque o que é apagado não volta.",
+    "en": "Takes a picture of your bag and marks what the models would delete, without deleting anything. Use it before trusting the APP mode's automatic cleanup, because what gets deleted does not come back.",
+    "es": "Toma una foto de su bolsa y marca lo que los modelos borrarían, sin borrar nada. Úselo antes de confiar en la limpieza automática del modo APP, porque lo que se borra no vuelve."
   },
   "btn_abrir_pasta_diag": {
-    "pt-br": "Abrir Pasta de Logs",
-    "en": "Open Logs Folder",
-    "es": "Abrir Carpeta de Registros"
+    "pt-br": "Gerar zip dos logs",
+    "en": "Zip the Logs",
+    "es": "Generar zip de registros"
   },
   "diag_dpapi_label": {
-    "pt-br": "Criptografia de senha (DPAPI)",
-    "en": "Password encryption (DPAPI)",
-    "es": "Cifrado de contraseña (DPAPI)"
+    "pt-br": "Proteção das senhas",
+    "en": "Password protection",
+    "es": "Protección de contraseñas"
   },
   "diag_resolucao_label": {
     "pt-br": "Resolução validada",
@@ -429,39 +514,39 @@
     "es": "Estado del bot"
   },
   "diag_arquivos_titulo": {
-    "pt-br": "🩺 Arquivos de Escrita Contínua",
-    "en": "🩺 Continuously Written Files",
-    "es": "🩺 Archivos de Escritura Continua"
+    "pt-br": "Arquivos para enviar ao suporte",
+    "en": "Files to send to support",
+    "es": "Archivos para enviar a soporte"
   },
   "diag_arquivos_p1": {
-    "pt-br": "<code>logs/localizacao.log</code> — toda mudança e\n                toda <b>FALHA</b> de leitura do nome do lugar.",
-    "en": "<code>logs/localizacao.log</code> — every change and\n                every <b>FAILURE</b> to read the location name.",
-    "es": "<code>logs/localizacao.log</code> — cada cambio y\n                cada <b>FALLO</b> al leer el nombre del lugar."
+    "pt-br": "<code>logs/localizacao.log</code>: por onde o personagem passou e onde o bot não reconheceu o lugar.",
+    "en": "<code>logs/localizacao.log</code>: where the character went and where the bot didn't recognize the place.",
+    "es": "<code>logs/localizacao.log</code>: por dónde pasó el personaje y dónde el bot no reconoció el lugar."
   },
   "diag_arquivos_p2": {
-    "pt-br": "<code>logs/eventos.log</code> — anomalias de jogo\n                (morte, travamento, rollback).",
-    "en": "<code>logs/eventos.log</code> — game anomalies\n                (death, freeze, rollback).",
-    "es": "<code>logs/eventos.log</code> — anomalías del juego\n                (muerte, congelamiento, rollback)."
+    "pt-br": "<code>logs/eventos.log</code>: mortes, travamentos e as vezes em que o jogo voltou o personagem para um lugar anterior.",
+    "en": "<code>logs/eventos.log</code>: deaths, freezes and times the game moved the character back to an earlier spot.",
+    "es": "<code>logs/eventos.log</code>: muertes, congelamientos y las veces que el juego devolvió al personaje a un lugar anterior."
   },
   "diag_arquivos_p3": {
-    "pt-br": "<code>logs/sessao-atual.log</code> — log da execução\n                atual.",
-    "en": "<code>logs/sessao-atual.log</code> — log of the current\n                run.",
-    "es": "<code>logs/sessao-atual.log</code> — registro de la ejecución\n                actual."
+    "pt-br": "<code>logs/sessao-atual.log</code>: tudo o que aconteceu desde o último Iniciar.",
+    "en": "<code>logs/sessao-atual.log</code>: everything since the last Start.",
+    "es": "<code>logs/sessao-atual.log</code>: todo lo que pasó desde el último Iniciar."
   },
   "diag_ponteiro_titulo": {
-    "pt-br": "🔎 Ponteiro de Localização",
-    "en": "🔎 Location Pointer",
-    "es": "🔎 Puntero de Ubicación"
+    "pt-br": "Ponteiro de localização",
+    "en": "Location Pointer",
+    "es": "Puntero de localización"
   },
   "diag_ponteiro_p1": {
-    "pt-br": "O bot decide onde está por duas fontes: nome na\n                memória e <b>COORDENADA</b>. Com o ponteiro quebrado, o bot segue farmando via coordenada.",
-    "en": "The bot decides where it is from two sources: the name in\n                memory and the <b>COORDINATE</b>. With the pointer broken, the bot keeps farming via coordinate.",
-    "es": "El bot decide dónde está a partir de dos fuentes: el nombre en\n                memoria y la <b>COORDENADA</b>. Con el puntero roto, el bot sigue farmeando por coordenada."
+    "pt-br": "O bot descobre onde está por duas fontes: o nome do lugar, lido da memória do jogo, e a <b>coordenada</b>. Com o ponteiro quebrado, ele segue farmando pela coordenada.",
+    "en": "The bot works out where it is from two sources: the place name, read from the game's memory, and the <b>coordinate</b>. With the pointer broken, it keeps farming by coordinate.",
+    "es": "El bot sabe dónde está por dos fuentes: el nombre del lugar, leído de la memoria del juego, y la <b>coordenada</b>. Con el puntero roto, sigue farmeando por la coordenada."
   },
   "diag_ponteiro_p2": {
-    "pt-br": "Para depurar, rode <code>8-VIGIAR-LOCALIZACAO.bat</code>.",
-    "en": "To debug, run <code>8-VIGIAR-LOCALIZACAO.bat</code>.",
-    "es": "Para depurar, ejecute <code>8-VIGIAR-LOCALIZACAO.bat</code>."
+    "pt-br": "Para investigar o problema, rode <code>8-VIGIAR-LOCALIZACAO.bat</code>.",
+    "en": "To investigate the problem, run <code>8-VIGIAR-LOCALIZACAO.bat</code>.",
+    "es": "Para investigar el problema, ejecute <code>8-VIGIAR-LOCALIZACAO.bat</code>."
   },
   "diag_pausado": {
     "pt-br": "Pausado",
@@ -479,9 +564,9 @@
     "es": "Detenido"
   },
   "diag_dpapi_disponivel": {
-    "pt-br": "Disponível (senhas cifradas com o Windows)",
-    "en": "Available (passwords encrypted with Windows)",
-    "es": "Disponible (contraseñas cifradas con Windows)"
+    "pt-br": "Ativa: só funcionam no seu usuário deste computador",
+    "en": "Active: they only work for your user on this computer",
+    "es": "Activa: solo funcionan en su usuario de este equipo"
   },
   "dica_selecione_conta": {
     "pt-br": "Selecione uma conta na aba Contas",
@@ -509,14 +594,14 @@
     "es": "Vendiendo… (clic para detener)"
   },
   "msg_teste_venda_iniciado": {
-    "pt-br": "Teste de venda iniciado — acompanhe pelo log.",
-    "en": "Sale test started — follow it in the log.",
-    "es": "Prueba de venta iniciada — siga por el registro."
+    "pt-br": "Teste de venda iniciado. Acompanhe pelo log.",
+    "en": "Sale test started. Follow it in the log.",
+    "es": "Prueba de venta iniciada. Sígala en el registro."
   },
   "erro_comunicacao": {
-    "pt-br": "Erro de comunicação.",
-    "en": "Communication error.",
-    "es": "Error de comunicación."
+    "pt-br": "O BlazesBot não respondeu. Tente de novo; se repetir, feche e abra o programa.",
+    "en": "BlazesBot didn't respond. Try again; if it repeats, close and reopen the program.",
+    "es": "BlazesBot no respondió. Inténtalo de nuevo; si se repite, cierra y abre el programa."
   },
   "msg_teste_concluido": {
     "pt-br": "Teste concluído: {n} item(ns) vendido(s).",
@@ -524,9 +609,9 @@
     "es": "Prueba completada: {n} artículo(s) vendido(s)."
   },
   "erro_teste": {
-    "pt-br": "Falha no teste",
-    "en": "Test failed",
-    "es": "Fallo en la prueba"
+    "pt-br": "O teste falhou. Tente de novo e confira o Log ao vivo.",
+    "en": "The test failed. Try again and check the Live log.",
+    "es": "La prueba falló. Inténtalo de nuevo y revisa el Registro en vivo."
   },
   "rotulo_amostrando": {
     "pt-br": "Amostrando… (clique para parar)",
@@ -534,14 +619,14 @@
     "es": "Muestreando… (clic para detener)"
   },
   "msg_amostragem_iniciada": {
-    "pt-br": "Amostragem iniciada — acompanhe pelo log.",
-    "en": "Sampling started — follow it in the log.",
-    "es": "Muestreo iniciado — siga por el registro."
+    "pt-br": "Amostragem iniciada. Acompanhe pelo log.",
+    "en": "Sampling started. Follow it in the log.",
+    "es": "Muestreo iniciado. Sígalo en el registro."
   },
   "erro_amostragem": {
-    "pt-br": "Falha na amostragem",
-    "en": "Sampling failed",
-    "es": "Fallo en el muestreo"
+    "pt-br": "A amostra de cliques falhou. Tente de novo e confira o Log ao vivo.",
+    "en": "Click sampling failed. Try again and check the Live log.",
+    "es": "El muestreo de clics falló. Inténtalo de nuevo y revisa el Registro en vivo."
   },
   "msg_amostragem_concluida": {
     "pt-br": "Amostragem concluída.",
@@ -549,24 +634,19 @@
     "es": "Muestreo completado."
   },
   "msg_conferindo_modelos": {
-    "pt-br": "Conferindo os modelos — abrindo o inventário…",
-    "en": "Checking the models — opening the inventory…",
-    "es": "Revisando los modelos — abriendo el inventario…"
+    "pt-br": "Conferindo os modelos. Abrindo o inventário…",
+    "en": "Checking the models. Opening the inventory…",
+    "es": "Revisando los modelos. Abriendo el inventario…"
   },
   "erro_generico": {
-    "pt-br": "Falha",
-    "en": "Failed",
-    "es": "Fallo"
+    "pt-br": "Algo deu errado. Tente de novo e confira o Log ao vivo.",
+    "en": "Something went wrong. Try again and check the Live log.",
+    "es": "Algo salió mal. Inténtalo de nuevo y revisa el Registro en vivo."
   },
   "msg_conferencia_concluida": {
     "pt-br": "Conferência concluída.",
     "en": "Check completed.",
     "es": "Revisión completada."
-  },
-  "modal_editar_conta": {
-    "pt-br": "Editar conta",
-    "en": "Edit account",
-    "es": "Editar cuenta"
   },
   "btn_fechar_title": {
     "pt-br": "Fechar",
@@ -619,14 +699,14 @@
     "es": "En blanco lo mantiene"
   },
   "campo_nick": {
-    "pt-br": "Nick do Personagem (Janela)",
+    "pt-br": "Nick do personagem (janela)",
     "en": "Character Nick (Window)",
-    "es": "Nick del Personaje (Ventana)"
+    "es": "Nick del personaje (ventana)"
   },
   "campo_montaria": {
-    "pt-br": "Velocidade da Montaria",
+    "pt-br": "Velocidade da montaria",
     "en": "Mount Speed",
-    "es": "Velocidad de la Montura"
+    "es": "Velocidad de la montura"
   },
   "campo_grupo": {
     "pt-br": "Grupo",
@@ -634,19 +714,14 @@
     "es": "Grupo"
   },
   "ajuda_grupo": {
-    "pt-br": "Rótulo só para VOCÊ organizar a lista de contas. Contas com o mesmo grupo aparecem juntas na tabela, com um cabeçalho.\n\nNÃO é o time do modo APP nem a party da cave — o bot não muda nada por causa deste campo.\n\nDeixe vazio para a conta ficar fora de qualquer grupo. Você também pode arrastar a conta pela alça (⠿) para dentro de outro grupo.",
-    "en": "A label only for YOU to organize the account list. Accounts with the same group appear together in the table, with a header.\n\nIt is NOT the APP mode team nor the cave party — the bot changes nothing because of this field.\n\nLeave it empty for the account to stay outside any group. You can also drag the account by the handle (⠿) into another group.",
-    "es": "Una etiqueta solo para que USTED organice la lista de cuentas. Las cuentas con el mismo grupo aparecen juntas en la tabla, con un encabezado.\n\nNO es el equipo del modo APP ni la party de la cueva — el bot no cambia nada por este campo.\n\nDéjelo vacío para que la cuenta quede fuera de cualquier grupo. También puede arrastrar la cuenta por el asa (⠿) hacia otro grupo."
+    "pt-br": "Só organiza a lista: contas com o mesmo grupo aparecem juntas. Não muda nada no jogo nem no time; deixe vazio para ficar sem grupo.",
+    "en": "Only organizes the list: accounts with the same group show together. Changes nothing in the game or the team; leave empty for no group.",
+    "es": "Solo organiza la lista: las cuentas con el mismo grupo aparecen juntas. No cambia nada en el juego ni en el equipo; déjalo vacío para no tener grupo."
   },
   "ph_sem_grupo": {
     "pt-br": "sem grupo",
     "en": "no group",
     "es": "sin grupo"
-  },
-  "ck_aceitar_time": {
-    "pt-br": "Aceitar convites de time (conta que reseta cave)",
-    "en": "Accept team invites (account that resets the cave)",
-    "es": "Aceptar invitaciones de equipo (cuenta que reinicia la cueva)"
   },
   "ck_catador": {
     "pt-br": "Catar loot do chão",
@@ -654,14 +729,14 @@
     "es": "Recoger botín del suelo"
   },
   "ajuda_catador": {
-    "pt-br": "Cata o loot do chão depois de matar o boss, para quem tem pet SEM a skill de auto pick. Com o pet certo, deixe desmarcado — ele já pega sozinho.",
-    "en": "Picks up loot from the ground after killing the boss, for those whose pet does NOT have the auto-pick skill. With the right pet, leave it unchecked — it already picks it up on its own.",
-    "es": "Recoge el botín del suelo después de matar al boss, para quien tiene una mascota SIN la skill de auto pick. Con la mascota correcta, déjelo desmarcado — ya lo recoge sola."
+    "pt-br": "Pega o loot que ficou no chão quando o pet falha. No APP e na Fada do APP, abre o corpo de todo mob que morre perto. No BC e na HH, pega o que o boss deixou. Marque só se o seu pet não pega os itens sozinho.",
+    "en": "Picks up loot left on the ground when the pet fails. In APP and the APP Fairy, it opens the corpse of every mob that dies nearby. In BC and HH, it picks up what the boss dropped. Check it only if your pet does not pick up items on its own.",
+    "es": "Recoge el botín que quedó en el suelo cuando la mascota falla. En APP y en el Hada del APP, abre el cuerpo de todo mob que muere cerca. En BC y HH, recoge lo que dejó el jefe. Márquelo solo si su mascota no recoge los objetos sola."
   },
   "grupo_pet": {
-    "pt-br": "Configurações de Pet",
+    "pt-br": "Configurações do pet",
     "en": "Pet Settings",
-    "es": "Configuración de Mascota"
+    "es": "Configuración de mascota"
   },
   "ck_pet_summon": {
     "pt-br": "Invocar ao\n                entrar",
@@ -679,9 +754,9 @@
     "es": "Alimentar cada (min):"
   },
   "grupo_pocoes": {
-    "pt-br": "Regras de Poções e HP",
+    "pt-br": "Regras de poções e HP",
     "en": "Potion and HP Rules",
-    "es": "Reglas de Pociones y HP"
+    "es": "Reglas de pociones y HP"
   },
   "campo_hp_alvo": {
     "pt-br": "HP alvo (%)",
@@ -693,30 +768,25 @@
     "en": "Battle HP (%)",
     "es": "HP de batalla (%)"
   },
+  "ck_cuidar_da_mana": {
+    "pt-br": "Cuidar da mana (senta até encher)",
+    "en": "Watch mana (sit until full)",
+    "es": "Cuidar el maná (sentarse hasta llenar)"
+  },
+  "campo_mana_entre_bosses": {
+    "pt-br": "Mana mínima entre bosses (%)",
+    "en": "Minimum mana between bosses (%)",
+    "es": "Maná mínimo entre jefes (%)"
+  },
   "campo_emergencia": {
     "pt-br": "Emergência (%)",
     "en": "Emergency (%)",
     "es": "Emergencia (%)"
   },
-  "campo_uso_bolsas": {
-    "pt-br": "Uso de Bolsas",
-    "en": "Bag Usage",
-    "es": "Uso de Bolsas"
-  },
-  "aviso_teclas_1": {
-    "pt-br": "Clique no campo e aperte a tecla.",
-    "en": "Click the field and press the key.",
-    "es": "Haga clic en el campo y presione la tecla."
-  },
-  "aviso_teclas_2": {
-    "pt-br": "limpa.",
-    "en": "clears it.",
-    "es": "lo borra."
-  },
   "grupo_combate_base": {
-    "pt-br": "Combate Base",
+    "pt-br": "Combate base",
     "en": "Base Combat",
-    "es": "Combate Base"
+    "es": "Combate base"
   },
   "tecla_atk1": {
     "pt-br": "Ataque 1",
@@ -738,6 +808,16 @@
     "en": "Attack 4",
     "es": "Ataque 4"
   },
+  "tecla_atk_fraco": {
+    "pt-br": "Ataque fraco",
+    "en": "Weak attack",
+    "es": "Ataque débil"
+  },
+  "tecla_atk_forte": {
+    "pt-br": "Ataque forte",
+    "en": "Strong attack",
+    "es": "Ataque fuerte"
+  },
   "tecla_break_soul": {
     "pt-br": "Break Soul",
     "en": "Break Soul",
@@ -748,15 +828,10 @@
     "en": "No key: the bot doesn't use this action",
     "es": "Sin tecla: el bot no usa esta acción"
   },
-  "dica_sem_atalho": {
-    "pt-br": "Sem atalho: o bot não usa esta ação",
-    "en": "No shortcut: the bot doesn't use this action",
-    "es": "Sin atajo: el bot no usa esta acción"
-  },
   "grupo_magias": {
-    "pt-br": "Magias de Suporte",
+    "pt-br": "Magias de suporte",
     "en": "Support Spells",
-    "es": "Hechizos de Soporte"
+    "es": "Hechizos de soporte"
   },
   "tecla_super_skill": {
     "pt-br": "Super Skill",
@@ -764,9 +839,14 @@
     "es": "Super Skill"
   },
   "tecla_cura": {
-    "pt-br": "Cura",
-    "en": "Heal",
-    "es": "Curación"
+    "pt-br": "Healing Spell",
+    "en": "Healing Spell",
+    "es": "Healing Spell"
+  },
+  "tecla_cure_spell": {
+    "pt-br": "Cure Spell",
+    "en": "Cure Spell",
+    "es": "Cure Spell"
   },
   "tecla_reviver": {
     "pt-br": "Reviver",
@@ -794,9 +874,9 @@
     "es": "Buff 4"
   },
   "grupo_consumiveis": {
-    "pt-br": "Consumíveis & Deslocamento",
+    "pt-br": "Consumíveis e deslocamento",
     "en": "Consumables & Movement",
-    "es": "Consumibles y Desplazamiento"
+    "es": "Consumibles y desplazamiento"
   },
   "tecla_pocao_hp": {
     "pt-br": "Poção HP",
@@ -829,9 +909,14 @@
     "es": "Velocidad"
   },
   "grupo_interface_sistema": {
-    "pt-br": "Interface & Sistema",
+    "pt-br": "Interface e sistema",
     "en": "Interface & System",
-    "es": "Interfaz y Sistema"
+    "es": "Interfaz y sistema"
+  },
+  "ajuda_teclas_do_jogo": {
+    "pt-br": "Sentar, seguir, próximo alvo, inventário, amigos, selecionar a si mesmo, página 1 da barra e esconder jogadores não precisam ser cadastrados aqui: o bot usa as teclas que estão no jogo (System > Keys Setting). Para trocar alguma, troque no jogo. O bot também tira do jogo a tecla de trocar o modo PK e as das páginas 2 e 3 da barra, para nada disso mudar sem querer.",
+    "en": "Sit, follow, next target, inventory, friends, target self, hotbar page 1 and hide players don't need to be set here: the bot uses the keys set in the game (System > Keys Setting). To change one, change it in the game. The bot also removes the game's keys for switching PK mode and for hotbar pages 2 and 3, so none of that changes by accident.",
+    "es": "Sentarse, seguir, siguiente objetivo, inventario, amigos, seleccionarse a sí mismo, página 1 de la barra y ocultar jugadores no hace falta configurarlos aquí: el bot usa las teclas del juego (System > Keys Setting). Para cambiar alguna, cámbiala en el juego. El bot también quita del juego la tecla para cambiar el modo PK y las de las páginas 2 y 3 de la barra, para que nada de eso cambie sin querer."
   },
   "tecla_guild_token": {
     "pt-br": "Guild Token",
@@ -843,80 +928,30 @@
     "en": "Pet Summon",
     "es": "Invocar Mascota"
   },
-  "tecla_auto_alvo": {
-    "pt-br": "Auto-alvo",
-    "en": "Self-target",
-    "es": "Autoobjetivo"
-  },
-  "ajuda_auto_alvo": {
-    "pt-br": "A tecla que seleciona o PRÓPRIO personagem (F1 no padrão do jogo).\n\nPara que serve: cada conta aperta essa tecla uma vez ao entrar no time e lê o próprio identificador na memória. É esse número que a Fada compara depois de clicar no retrato, para ter certeza de que selecionou quem pediu cura.\n\nSEM ELA A CONTA NÃO É CURÁVEL pela Fada: sem o identificador não há como confirmar o clique, e curar sem confirmar cura o aliado errado.",
-    "en": "The key that selects the character's OWN self (F1 by the game's default).\n\nWhat it's for: each account presses this key once when joining the team and reads its own identifier from memory. That's the number the Fairy compares after clicking the portrait, to make sure it selected whoever asked for healing.\n\nWITHOUT IT THE ACCOUNT CANNOT BE HEALED by the Fairy: without the identifier there's no way to confirm the click, and healing without confirming heals the wrong ally.",
-    "es": "La tecla que selecciona al PROPIO personaje (F1 por defecto en el juego).\n\nPara qué sirve: cada cuenta presiona esta tecla una vez al entrar al equipo y lee su propio identificador de la memoria. Ese es el número que la Hada compara después de hacer clic en el retrato, para asegurarse de que seleccionó a quien pidió curación.\n\nSIN ELLA LA CUENTA NO ES CURABLE por la Hada: sin el identificador no hay forma de confirmar el clic, y curar sin confirmar cura al aliado equivocado."
-  },
-  "tecla_seguir": {
-    "pt-br": "Seguir",
-    "en": "Follow",
-    "es": "Seguir"
-  },
-  "ajuda_seguir": {
-    "pt-br": "A tecla de SEGUIR o alvo selecionado (o \"follow\" do jogo).\n\nUsada SÓ no modo HH + Fada: a curandeira clica no retrato do líder, aperta esta tecla, e o JOGO caminha por ela — seguir não tem como sair da rota, diferente de refazer os waypoints por conta própria.\n\nSEM ATALHO PADRÃO NO CLIENTE: configure no jogo primeiro e repita aqui. Deixada vazia, a Fada avisa no log e não tenta seguir — chutar uma tecla faria ela apertar algo que faz outra coisa.",
-    "en": "The key to FOLLOW the selected target (the game's \"follow\").\n\nUsed ONLY in HH + Fairy mode: the healer clicks the leader's portrait, presses this key, and the GAME walks for her — following can't drift off the route, unlike redoing the waypoints on its own.\n\nNO DEFAULT SHORTCUT IN THE CLIENT: set it up in the game first and repeat it here. Left empty, the Fairy warns in the log and doesn't try to follow — guessing a key would make her press something that does something else.",
-    "es": "La tecla para SEGUIR el objetivo seleccionado (el \"follow\" del juego).\n\nUsada SOLO en el modo HH + Hada: la curandera hace clic en el retrato del líder, presiona esta tecla, y el JUEGO camina por ella — seguir no puede salirse de la ruta, a diferencia de rehacer los waypoints por cuenta propia.\n\nSIN ATAJO PREDETERMINADO EN EL CLIENTE: configúrelo en el juego primero y repítalo aquí. Dejada vacía, la Hada avisa en el registro y no intenta seguir — adivinar una tecla haría que presione algo que hace otra cosa."
-  },
-  "tecla_sentar": {
-    "pt-br": "Sentar",
-    "en": "Sit",
-    "es": "Sentarse"
-  },
-  "tecla_prox_alvo": {
-    "pt-br": "Prox Alvo",
-    "en": "Next Target",
-    "es": "Sig. Objetivo"
-  },
-  "tecla_inventario": {
-    "pt-br": "Inventário",
-    "en": "Inventory",
-    "es": "Inventario"
-  },
-  "tecla_amigos": {
-    "pt-br": "Amigos",
-    "en": "Friends",
-    "es": "Amigos"
-  },
-  "tecla_hotbar1": {
-    "pt-br": "Hotbar 1",
-    "en": "Hotbar 1",
-    "es": "Hotbar 1"
-  },
-  "ajuda_hotbar1": {
-    "pt-br": "Faz o bot voltar à página 1 da barra de atalhos, que é a usada pelo bot.\n\nComo configurar no jogo:\n1. Aperte ESC\n2. Clique em Keys\n3. Procure “Main Hotkey Page 1” e escolha uma tecla livre\n4. Apague as teclas de Page 2 e Page 3 — sem elas, nada tira a barra da página 1 por acidente\n\nÉ opcional: sem tecla configurada o bot continua clicando no botão, como sempre fez.",
-    "en": "Makes the bot go back to page 1 of the hotkey bar, the one the bot uses.\n\nHow to set it up in the game:\n1. Press ESC\n2. Click Keys\n3. Find “Main Hotkey Page 1” and pick a free key\n4. Clear the keys for Page 2 and Page 3 — without them, nothing accidentally takes the bar off page 1\n\nIt's optional: with no key configured the bot keeps clicking the button, as it always has.",
-    "es": "Hace que el bot vuelva a la página 1 de la barra de atajos, que es la que usa el bot.\n\nCómo configurarlo en el juego:\n1. Presione ESC\n2. Haga clic en Keys\n3. Busque “Main Hotkey Page 1” y elija una tecla libre\n4. Borre las teclas de Page 2 y Page 3 — sin ellas, nada saca la barra de la página 1 por accidente\n\nEs opcional: sin tecla configurada el bot sigue haciendo clic en el botón, como siempre."
-  },
-  "tecla_esconder_pl": {
-    "pt-br": "Esconder pl.",
-    "en": "Hide players",
-    "es": "Ocultar jug."
-  },
-  "ajuda_esconder_pl": {
-    "pt-br": "Esconde os outros jogadores da tela.\n\nComo configurar no jogo:\n1. Aperte ESC\n2. Clique em Keys\n3. Procure a tecla de esconder personagens (F12 costuma ser o padrão)\n\nPara que serve aqui: o catador de loot clica no CHÃO, e outro personagem em cima do cadáver muda o que o clique acerta. O bot usa o truque de segurar esta tecla e abrir o chat, que faz o esconder GRUDAR até o fim da sessão — e refaz isso antes de cada entrada na cave, porque apertar a tecla de novo desfaz.\n\nÉ opcional: sem tecla configurada o bot não mexe nisso.",
-    "en": "Hides other players from the screen.\n\nHow to set it up in the game:\n1. Press ESC\n2. Click Keys\n3. Find the hide-players key (F12 is usually the default)\n\nWhat it's for here: the loot picker clicks the GROUND, and another character standing on the corpse changes what the click hits. The bot uses the trick of holding this key and opening chat, which makes the hide STICK until the end of the session — and redoes it before every cave entry, because pressing the key again undoes it.\n\nIt's optional: with no key configured the bot doesn't touch this.",
-    "es": "Oculta a los demás jugadores de la pantalla.\n\nCómo configurarlo en el juego:\n1. Presione ESC\n2. Haga clic en Keys\n3. Busque la tecla de ocultar personajes (F12 suele ser la predeterminada)\n\nPara qué sirve aquí: el recolector de botín hace clic en el SUELO, y otro personaje sobre el cadáver cambia lo que el clic golpea. El bot usa el truco de mantener presionada esta tecla y abrir el chat, lo que hace que el ocultar SE MANTENGA hasta el final de la sesión — y lo rehace antes de cada entrada a la cueva, porque presionar la tecla de nuevo lo deshace.\n\nEs opcional: sin tecla configurada el bot no toca esto."
-  },
   "grupo_modo_app": {
     "pt-br": "Modo APP",
     "en": "APP Mode",
     "es": "Modo APP"
   },
   "ck_app_ligado": {
-    "pt-br": "Ativar Modo APP (macro independente)",
+    "pt-br": "Ativar o modo APP (macro independente)",
     "en": "Enable APP Mode (independent macro)",
-    "es": "Activar Modo APP (macro independiente)"
+    "es": "Activar modo APP (macro independiente)"
   },
-  "grupo_comportamento": {
-    "pt-br": "Comportamento",
-    "en": "Behavior",
-    "es": "Comportamiento"
+  "grupo_bolsa": {
+    "pt-br": "Bolsa",
+    "en": "Bag",
+    "es": "Bolsa"
+  },
+  "grupo_posicao": {
+    "pt-br": "Posição",
+    "en": "Position",
+    "es": "Posición"
+  },
+  "grupo_ataque_do_time": {
+    "pt-br": "Ataque do time",
+    "en": "Team attack",
+    "es": "Ataque del equipo"
   },
   "campo_limpar_bolsa": {
     "pt-br": "Limpar a bolsa a cada",
@@ -924,19 +959,124 @@
     "es": "Limpiar la bolsa cada"
   },
   "campo_limpar_bolsa_title": {
-    "pt-br": "A cada tantas voltas da sequência, o bot abre o inventário (tecla da aba Teclas) e apaga os itens que reconhecer como lixo. 0 = nunca fazer isso.",
-    "en": "Every so many laps of the sequence, the bot opens the inventory (key from the Keys tab) and deletes the items it recognizes as junk. 0 = never do this.",
-    "es": "Cada tantas vueltas de la secuencia, el bot abre el inventario (tecla de la pestaña Teclas) y borra los objetos que reconoce como basura. 0 = nunca hacer esto."
+    "pt-br": "De quantas em quantas voltas da macro o bot abre a bolsa e apaga os itens marcados em \"Escolher os itens…\". Use 0 para nunca limpar. O bot usa a tecla de Inventário do próprio jogo.",
+    "en": "Every how many macro loops the bot opens the bag and deletes the items checked in \"Choose the items…\". Use 0 to never clean. The bot uses the game's own Inventory key.",
+    "es": "Cada cuántas vueltas de la macro el bot abre la bolsa y borra los objetos marcados en \"Elegir los ítems…\". Usa 0 para no limpiar nunca. El bot usa la tecla de Inventario del propio juego."
   },
   "ck_travar_posicao": {
-    "pt-br": "Travar posição ao iniciar o APP",
-    "en": "Lock position when starting APP",
-    "es": "Bloquear posición al iniciar el APP"
+    "pt-br": "Travar posição",
+    "en": "Lock position",
+    "es": "Bloquear posición"
   },
   "ck_travar_posicao_title": {
-    "pt-br": "Trava o personagem na posição em que o APP foi iniciado. Se ele andar mais de 1 unidade, volta andando (sem montura).",
-    "en": "Locks the character to the position where APP was started. If it walks more than 1 unit, it walks back (without a mount).",
-    "es": "Bloquea al personaje en la posición en la que se inició el APP. Si camina más de 1 unidad, vuelve caminando (sin montura)."
+    "pt-br": "Com coordenada fixa, ela é o ponto; sem, vale onde o personagem estiver ao iniciar o APP. Se ele se afastar, volta andando, sem montaria, fora de combate. Em time, o ponto do líder vale para todos.",
+    "en": "With a fixed coordinate, that is the spot; without one, it is wherever the character is when the APP starts. If it wanders off, it walks back, unmounted, out of combat. In a team, the leader's spot applies to everyone.",
+    "es": "Con coordenada fija, ese es el punto; sin ella, vale donde esté el personaje al iniciar el APP. Si se aleja, vuelve caminando, sin montura, fuera de combate. En equipo, el punto del líder vale para todos."
+  },
+  "campo_lonjura": {
+    "pt-br": "Lonjura (unidades)",
+    "en": "Leash range (units)",
+    "es": "Distancia máxima (unidades)"
+  },
+  "campo_lonjura_title": {
+    "pt-br": "Até onde o personagem pode se afastar do ponto inicial lutando antes de largar tudo e voltar. Padrão 14. No time vale a do líder.",
+    "en": "How far the character may stray from the starting point while fighting before dropping everything and walking back. Default 14. In a team, the leader's applies.",
+    "es": "Hasta dónde puede alejarse el personaje del punto inicial peleando antes de soltar todo y volver. Por defecto 14. En equipo vale la del líder."
+  },
+  "campo_minimo_para_atacar": {
+    "pt-br": "Atacar só com (juntos)",
+    "en": "Attack only with (together)",
+    "es": "Atacar solo con (juntos)"
+  },
+  "campo_minimo_para_atacar_title": {
+    "pt-br": "Quantas contas do time precisam estar juntas no spot (a Fada conta) para procurar mob. Abaixo disso, elas só revidam quando alguém bate nelas. 1 = sempre atacar.",
+    "en": "How many team accounts must be together at the spot (the Fairy counts) to look for mobs. Below that, they only fight back when something hits them. 1 = always attack.",
+    "es": "Cuántas cuentas del equipo deben estar juntas en el spot (el Hada cuenta) para buscar mobs. Por debajo, solo responden cuando algo las golpea. 1 = atacar siempre."
+  },
+  "ck_derrubar_sozinho": {
+    "pt-br": "Derrubar quem ficar sozinho",
+    "en": "Disconnect whoever is left alone",
+    "es": "Desconectar a quien quede solo"
+  },
+  "ck_derrubar_sozinho_title": {
+    "pt-br": "Se só uma conta do time ficar no spot, o bot a desconecta depois de 240 s, ou na hora se a vida cair abaixo de 20%. Quando a Fada fica sozinha, isso acontece sempre.",
+    "en": "If only one team account stays at the spot, the bot disconnects it after 240 s, or immediately if its health falls below 20%. When the Fairy is alone, this always happens.",
+    "es": "Si solo una cuenta del equipo queda en el spot, el bot la desconecta después de 240 s, o de inmediato si su vida baja de 20%. Cuando el Hada queda sola, esto ocurre siempre."
+  },
+  "campo_pegar_emprestado": {
+    "pt-br": "Pegar emprestado do APP",
+    "en": "Borrow from the APP",
+    "es": "Tomar prestado del APP"
+  },
+  "grupo_emprestadas_hollow": {
+    "pt-br": "Emprestadas para a Hollow",
+    "en": "Lent to the Hollow",
+    "es": "Prestadas al Hollow"
+  },
+  "nota_emprestadas_so_hollow": {
+    "pt-br": "Só para a função Hollow. As emprestadas contam nas vagas do time.",
+    "en": "Only for the Hollow role. Lent accounts count toward the team slots.",
+    "es": "Solo para la función Hollow. Las prestadas cuentan en las plazas del equipo."
+  },
+  "ajuda_pegar_emprestado": {
+    "pt-br": "Contas que estão no time do APP de outro líder. Marcada, ela fica EMPRESTADA para a Hollow desta conta: dá para marcar com qualquer função ligada, mas o empréstimo só vale quando a Hollow começa -- aí ela para o APP e sai do time de lá. Ao terminar o que a aba Hollow DELA manda, volta sozinha ao time do APP. Se voltar longe do spot, clique em Devolver no painel da conta.",
+    "en": "Accounts on another leader's APP team. When checked, it is LENT to this account's Hollow: you can check it with any role on, but the loan only takes effect when the Hollow starts -- then it stops the APP and leaves that team. When it finishes what ITS Hollow tab says, it goes back to the APP team by itself. If it comes back far from the spot, click Return in the account panel.",
+    "es": "Cuentas en el equipo del APP de otro líder. Marcada, queda PRESTADA al Hollow de esta cuenta: se puede marcar con cualquier función encendida, pero el préstamo solo vale cuando el Hollow empieza -- entonces detiene el APP y sale de ese equipo. Al terminar lo que manda SU pestaña Hollow, vuelve sola al equipo del APP. Si vuelve lejos del spot, haz clic en Devolver en el panel de la cuenta."
+  },
+  "rotulo_fada": {
+    "pt-br": "Fada",
+    "en": "Fairy",
+    "es": "Hada"
+  },
+  "rotulo_do_time_de": {
+    "pt-br": "do time de {lider}",
+    "en": "from {lider}'s team",
+    "es": "del equipo de {lider}"
+  },
+  "btn_devolver": {
+    "pt-br": "Devolver ao spot",
+    "en": "Return to spot",
+    "es": "Devolver al spot"
+  },
+  "btn_devolver_title": {
+    "pt-br": "A conta voltou da Hollow longe do spot do APP. Leve o personagem para perto do spot e clique aqui: ele anda até lá e volta ao time. Se ainda estiver longe demais, o aviso continua.",
+    "en": "The account came back from the Hollow far from the APP spot. Bring the character near the spot and click here: it walks there and rejoins the team. If it is still too far, the warning stays.",
+    "es": "La cuenta volvió del Hollow lejos del spot del APP. Lleva el personaje cerca del spot y haz clic aquí: camina hasta allí y vuelve al equipo. Si sigue demasiado lejos, el aviso continúa."
+  },
+  "msg_devolver_nada": {
+    "pt-br": "Esta conta não está esperando o Devolver.",
+    "en": "This account is not waiting for Return.",
+    "es": "Esta cuenta no está esperando el Devolver."
+  },
+  "msg_devolver_pedido": {
+    "pt-br": "Devolvendo: a conta tenta voltar ao spot.",
+    "en": "Returning: the account is trying to get back to the spot.",
+    "es": "Devolviendo: la cuenta intenta volver al spot."
+  },
+  "ck_so_revidar_sem_fada": {
+    "pt-br": "Sem a Fada no spot: os damage só revidam",
+    "en": "No Fairy at spot: only fight back",
+    "es": "Sin Hada en el spot: solo contraatacan"
+  },
+  "ck_so_revidar_sem_fada_title": {
+    "pt-br": "Sempre que o time estiver sem a Fada curando no spot (emprestada para a Hollow, caída, fora do time ou ainda voltando), os damage ficam parados e só lutam quando são atacados ou quando um companheiro entra em batalha. Voltam a atacar quando a Fada está no spot curando.",
+    "en": "Whenever the team has no Fairy healing at the spot (lent to the Hollow, disconnected, out of the team or still coming back), the damage accounts stay still and only fight when attacked or when a teammate enters battle. They attack again when the Fairy is healing at the spot.",
+    "es": "Siempre que el equipo esté sin el Hada curando en el spot (prestada al Hollow, caída, fuera del equipo o aún volviendo), los damage se quedan quietos y solo luchan cuando los atacan o cuando un compañero entra en batalla. Vuelven a atacar cuando el Hada está curando en el spot."
+  },
+  "grupo_cura_app": {
+    "pt-br": "Cura",
+    "en": "Healing",
+    "es": "Curación"
+  },
+  "campo_pocao_batalha": {
+    "pt-br": "Poção em luta (%)",
+    "en": "Battle potion (%)",
+    "es": "Poción en combate (%)"
+  },
+  "campo_pocao_batalha_title": {
+    "pt-br": "Lutando com a vida abaixo deste número, o personagem bebe a poção de batalha e continua atacando. É outro item: a poção comum não funciona em batalha. Precisa da tecla \"Poção HP (luta)\" configurada. Coloque 0 para nunca usar.",
+    "en": "While fighting with health below this number, the character drinks the battle potion and keeps attacking. It is a separate item: the regular potion does not work in battle. Needs the \"HP Potion (battle)\" key set. Set 0 to never use it.",
+    "es": "Luchando con la vida por debajo de este número, el personaje bebe la poción de batalla y sigue atacando. Es otro objeto: la poción común no funciona en batalla. Necesita la tecla \"Poción HP (combate)\" configurada. Ponga 0 para no usarla nunca."
   },
   "campo_shuffle": {
     "pt-br": "Shuffle a cada (voltas)",
@@ -944,54 +1084,14 @@
     "es": "Shuffle cada (vueltas)"
   },
   "campo_shuffle_title": {
-    "pt-br": "A cada N voltas SEM MOVIMENTO, dá um passo lateral de 6 pixels e volta — anti-AFK leve.",
-    "en": "Every N laps WITHOUT MOVEMENT, it takes a 6-pixel side step and back — a light anti-AFK.",
-    "es": "Cada N vueltas SIN MOVIMIENTO, da un paso lateral de 6 píxeles y vuelve — un anti-AFK leve."
+    "pt-br": "Depois de tantas voltas parado no mesmo lugar, o personagem dá um passo para o lado e volta, para não ficar parado demais. Só funciona com \"Travar posição ao iniciar o APP\" marcado. Coloque 0 para nunca dar o passo.",
+    "en": "After that many loops standing still, the character steps aside and back so it isn't idle too long. Only works with \"Lock position when starting APP\" checked. Set 0 to never step.",
+    "es": "Tras esas vueltas quieto en el mismo lugar, el personaje da un paso al costado y vuelve, para no quedar quieto demasiado. Solo funciona con \"Bloquear posición al iniciar el APP\" marcado. Ponga 0 para no dar nunca el paso."
   },
   "grupo_time": {
     "pt-br": "Time",
     "en": "Team",
     "es": "Equipo"
-  },
-  "ajuda_time": {
-    "pt-br": "Faz outras contas rodarem ESTA macro junto com esta conta.\n\nQuem monta o time é o LÍDER: as contas escolhidas aqui viram seguidoras e usam a macro desta conta enquanto o time estiver rodando — o config delas não é alterado.\n\nSó a macro é emprestada. Trava de posição, cura e a tecla de próximo alvo continuam sendo as de cada conta.",
-    "en": "Makes other accounts run THIS macro together with this account.\n\nThe LEADER is who assembles the team: the accounts chosen here become followers and use this account's macro while the team is running — their own config is not changed.\n\nOnly the macro is borrowed. Position lock, healing and the next-target key remain each account's own.",
-    "es": "Hace que otras cuentas ejecuten ESTA macro junto con esta cuenta.\n\nQuien arma el equipo es el LÍDER: las cuentas elegidas aquí se convierten en seguidoras y usan la macro de esta cuenta mientras el equipo esté corriendo — su propia configuración no se modifica.\n\nSolo se presta la macro. El bloqueo de posición, la curación y la tecla de siguiente objetivo siguen siendo las de cada cuenta."
-  },
-  "campo_sincronia": {
-    "pt-br": "Sincronia",
-    "en": "Sync",
-    "es": "Sincronía"
-  },
-  "opt_sync_copiar": {
-    "pt-br": "Só copiar a macro",
-    "en": "Just copy the macro",
-    "es": "Solo copiar la macro"
-  },
-  "opt_sync_largada": {
-    "pt-br": "Começar cada volta juntos",
-    "en": "Start each lap together",
-    "es": "Empezar cada vuelta juntos"
-  },
-  "opt_sync_mesmo_alvo": {
-    "pt-br": "Começar juntos e no mesmo alvo",
-    "en": "Start together and on the same target",
-    "es": "Empezar juntos y en el mismo objetivo"
-  },
-  "explica_time_copiar": {
-    "pt-br": "As contas rodam a mesma macro, cada uma no seu ritmo. Ninguém espera ninguém.",
-    "en": "The accounts run the same macro, each at its own pace. No one waits for anyone.",
-    "es": "Las cuentas ejecutan la misma macro, cada una a su ritmo. Nadie espera a nadie."
-  },
-  "explica_time_largada": {
-    "pt-br": "Todas dão o TAB e começam cada volta juntas; cada uma bate no alvo dela. Quem se atrasar continua batendo e entra na largada seguinte.",
-    "en": "They all TAB and start each lap together; each one hits its own target. Whoever falls behind keeps attacking and joins the next start.",
-    "es": "Todas dan TAB y empiezan cada vuelta juntas; cada una golpea su propio objetivo. Quien se atrase sigue golpeando y se une a la siguiente largada."
-  },
-  "explica_time_mesmo_alvo": {
-    "pt-br": "Como a de cima, e ainda dão TAB até ficarem todas no mesmo alvo do líder antes de começar a bater.",
-    "en": "Like the one above, and they also TAB until they're all on the leader's same target before starting to attack.",
-    "es": "Como la de arriba, y además dan TAB hasta quedar todas en el mismo objetivo del líder antes de empezar a golpear."
   },
   "campo_contas_time": {
     "pt-br": "Contas do time",
@@ -1014,19 +1114,39 @@
     "es": "1 cuenta no aparece: está inactiva, tiene otra función o está en otro equipo"
   },
   "nota_n_contas_ocultas": {
-    "pt-br": "{n} contas não aparecem: estão inativas, com outra função ou em outro time",
-    "en": "{n} accounts are not shown: they're inactive, have another role, or are on another team",
-    "es": "{n} cuentas no aparecen: están inactivas, tienen otra función o están en otro equipo"
+    "pt-br": "{n} contas não aparecem: estão inativas, com outra função ou no time de outra líder. Ligue Ativa, apague o selo aceso na coluna Função ou tire-as do outro time.",
+    "en": "{n} accounts are hidden: inactive, with another role or on another leader's team. Turn Active on, turn off the lit badge in the Role column or remove them from the other team.",
+    "es": "{n} cuentas no aparecen: inactivas, con otra función o en el equipo de otra líder. Enciende Activa, apaga el sello encendido en la columna Función o quítalas del otro equipo."
   },
   "ck_fada": {
     "pt-br": "Esta conta é a Fada do time",
     "en": "This account is the team's Fairy",
     "es": "Esta cuenta es el Hada del equipo"
   },
+  "ck_posicao_perfeita": {
+    "pt-br": "Posição perfeita do time",
+    "en": "Perfect team position",
+    "es": "Posición perfecta del equipo"
+  },
+  "ck_posicao_perfeita_title": {
+    "pt-br": "Deixa o time inteiro (líder, seguidores e Fada) na mesma coordenada X e Y do ponto do líder, sem folga de nem uma unidade. Quem sai do ponto volta pelas regras de sempre (fora de batalha) e termina com um ajuste fino. Sem time, vale para a própria conta. Em time, só o líder tem esta caixa.",
+    "en": "Keeps the whole team (leader, followers and Fairy) on the same X and Y as the leader's point, with not even one unit of slack. Whoever leaves the point returns by the usual rules (out of battle) and finishes with a fine adjustment. Without a team it applies to the account itself. In a team, only the leader has this box.",
+    "es": "Deja a todo el equipo (líder, seguidores y Hada) en la misma coordenada X e Y del punto del líder, sin una unidad de holgura. Quien sale del punto vuelve con las reglas de siempre (fuera de batalla) y termina con un ajuste fino. Sin equipo, vale para la propia cuenta. En equipo, solo el líder tiene esta casilla."
+  },
+  "ck_cura_sem_parar": {
+    "pt-br": "Cura contínua (sem parar o ataque)",
+    "en": "Continuous healing (no attack pause)",
+    "es": "Curación continua (sin parar el ataque)"
+  },
+  "ck_cura_sem_parar_title": {
+    "pt-br": "Vale a escolha do líder. Quem fica abaixo de \"Pedir cura abaixo de\" continua atacando, e a Fada lança a Cure Spell nele até chegar em \"Parar de curar em\". Se a vida estiver crítica, ou se a Fada estiver em batalha, vale a Healing Spell, como sempre.",
+    "en": "The leader's choice applies. Anyone below \"Ask for healing below\" keeps attacking, and the Fairy casts Cure Spell on them until \"Stop healing at\". If health is critical, or the Fairy is in battle, Healing Spell is used, as always.",
+    "es": "Vale la elección del líder. Quien queda por debajo de \"Pedir cura por debajo de\" sigue atacando, y el Hada le lanza Cure Spell hasta \"Dejar de curar en\". Si la vida está crítica, o si el Hada está en batalla, se usa Healing Spell, como siempre."
+  },
   "ck_fada_title": {
-    "pt-br": "Esta conta vira a FADA do time: ela não ataca e não roda a macro. Cura os aliados que pedirem, e senta para recuperar mana quando não há ninguém na fila. Fora de um time a marcação não faz nada.",
-    "en": "This account becomes the team's FAIRY: it doesn't attack and doesn't run the macro. It heals allies who ask, and sits to recover mana when no one is in the queue. Outside a team, the checkbox does nothing.",
-    "es": "Esta cuenta se convierte en el HADA del equipo: no ataca y no ejecuta la macro. Cura a los aliados que lo pidan, y se sienta para recuperar maná cuando no hay nadie en la cola. Fuera de un equipo, la marca no hace nada."
+    "pt-br": "Só para time do APP: esta conta não ataca, cura os aliados que pedirem e senta para recuperar mana.",
+    "en": "APP team only: this account doesn't attack, heals allies who ask and sits to recover mana.",
+    "es": "Solo para equipo del APP: esta cuenta no ataca, cura a los aliados que lo pidan y se sienta para recuperar maná."
   },
   "campo_cura_pedir": {
     "pt-br": "Pedir cura abaixo de (%)",
@@ -1044,14 +1164,14 @@
     "es": "Dejar de curar en (%)"
   },
   "campo_cura_parar_title": {
-    "pt-br": "A Fada cura até esta vida e passa para o próximo da fila. Em time, vale a configuração do LÍDER.",
-    "en": "The Fairy heals up to this HP and moves to the next in the queue. On a team, the LEADER's setting applies.",
-    "es": "El Hada cura hasta esta vida y pasa al siguiente de la cola. En equipo, vale la configuración del LÍDER."
+    "pt-br": "A cura (da Fada, da poção ou sentando) vai até esta vida. Em time, vale o número da conta líder.",
+    "en": "Healing (by the Fairy, a potion or sitting) goes up to this health. In a team, the leader's number applies.",
+    "es": "La cura (del Hada, de la poción o sentándose) llega hasta esta vida. En equipo, vale el número de la líder."
   },
   "aviso_app_sem_tecla": {
-    "pt-br": "Nenhuma tecla preenchida — o modo APP não teria o que enviar.",
-    "en": "No key filled in — APP mode would have nothing to send.",
-    "es": "Ninguna tecla completada — el modo APP no tendría nada que enviar."
+    "pt-br": "Nenhuma tecla preenchida. O modo APP não teria o que enviar.",
+    "en": "No key filled in. APP mode would have nothing to send.",
+    "es": "Ninguna tecla completada. El modo APP no tendría nada que enviar."
   },
   "previa_app_sequencia": {
     "pt-br": "Sequência: {exibicao} → recomeça. {n} linha(s), volta completa em {segundos}s.",
@@ -1059,24 +1179,19 @@
     "es": "Secuencia: {exibicao} → reinicia. {n} línea(s), vuelta completa en {segundos}s."
   },
   "dica_espera_tab": {
-    "pt-br": "Quanto esperar entre o TAB e a linha 1. Curto demais, a primeira skill da rotação se perde.",
-    "en": "How long to wait between the TAB and line 1. Too short, and the first skill of the rotation is lost.",
-    "es": "Cuánto esperar entre el TAB y la línea 1. Demasiado corto, se pierde la primera skill de la rotación."
+    "pt-br": "Espera entre pegar o alvo e a linha 1, em milissegundos (1000 = 1 segundo). Curta demais, a primeira skill se perde.",
+    "en": "Wait between targeting and row 1, in milliseconds (1000 = 1 second). Too short and the first skill is lost.",
+    "es": "Espera entre tomar el objetivo y la fila 1, en milisegundos (1000 = 1 segundo). Muy corta, la primera skill se pierde."
   },
   "dica_tab_prox_alvo": {
-    "pt-br": "A tecla de 'Próximo alvo' da aba Teclas. O bot aperta esta tecla sozinho quando o alvo morre — ela não é uma linha da macro e não sai de lugar.",
-    "en": "The 'Next target' key from the Keys tab. The bot presses this key on its own when the target dies — it is not a macro line and doesn't move.",
-    "es": "La tecla de 'Siguiente objetivo' de la pestaña Teclas. El bot presiona esta tecla solo cuando el objetivo muere — no es una línea de la macro y no cambia de lugar."
+    "pt-br": "É a tecla de próximo alvo do jogo (System > Keys Setting). O bot a aperta sozinho no começo de cada volta, fora de combate; esta linha não pode ser apagada nem movida.",
+    "en": "This is the game's Next Target key (System > Keys Setting). The bot presses it at the start of each loop, out of combat; this row can't be deleted or moved.",
+    "es": "Es la tecla de siguiente objetivo del juego (System > Keys Setting). El bot la pulsa sola al inicio de cada vuelta, fuera de combate; esta fila no se puede borrar ni mover."
   },
   "grupo_config_chefe": {
     "pt-br": "Configurações do Chefe",
     "en": "Boss Settings",
     "es": "Configuración del Jefe"
-  },
-  "campo_nome_boss": {
-    "pt-br": "Nome do boss",
-    "en": "Boss name",
-    "es": "Nombre del boss"
   },
   "campo_intervalo_ataque": {
     "pt-br": "Intervalo de ataque (ms)",
@@ -1088,20 +1203,20 @@
     "en": "AoE until mana (%)",
     "es": "AoE hasta maná (%)"
   },
-  "ck_heal_fase2": {
-    "pt-br": "Curar antes da 2ª fase",
-    "en": "Heal before phase 2",
-    "es": "Curar antes de la 2ª fase"
-  },
   "grupo_rota_cave": {
     "pt-br": "Rota na Cave",
     "en": "Cave Route",
     "es": "Ruta en la Cueva"
   },
-  "ck_sk_velocidade": {
-    "pt-br": "Usar skill de\n                velocidade da montaria na cave",
-    "en": "Use the mount's speed\n                skill in the cave",
-    "es": "Usar skill de\n                velocidad de la montura en la cueva"
+  "ck_ir_direto_ao_boss": {
+    "pt-br": "Ir direto ao boss (não parar nos Gun Witch)",
+    "en": "Go straight to the boss (don't stop at the Gun Witches)",
+    "es": "Ir directo al boss (sin parar en las Gun Witch)"
+  },
+  "ajuda_ir_direto_ao_boss": {
+    "pt-br": "O personagem passa montado pelos 4 Gun Witch, eles vêm junto, e no boss o bot dá TAB até mirar no boss e ataca com AoE: os Gun Witch morrem junto. Ganha segundos por run. Use só em classe com dano em área (Wizard, Tamer...). Sem AoE, chegar com 4 mobs batendo é pior.",
+    "en": "The character rides past the 4 Gun Witches, they follow, and at the boss the bot presses TAB until the boss is targeted and attacks with AoE: the Gun Witches die along with it. Saves seconds per run. Use only on classes with area damage (Wizard, Tamer...). Without AoE, arriving with 4 mobs hitting you is worse.",
+    "es": "El personaje pasa montado junto a las 4 Gun Witch, ellas lo siguen, y en el boss el bot presiona TAB hasta apuntar al boss y ataca con AoE: las Gun Witch mueren junto. Gana segundos por run. Úsalo solo en clases con daño en área (Wizard, Tamer...). Sin AoE, llegar con 4 mobs golpeando es peor."
   },
   "campo_conta_reset": {
     "pt-br": "Conta de reset",
@@ -1109,14 +1224,14 @@
     "es": "Cuenta de reinicio"
   },
   "ajuda_conta_reset": {
-    "pt-br": "UMA conta de reset por conta logada, e ela vale para TODAS as caves. Sem trocar de time o boss não renasce, então o bot espera na porta se ela cair.",
-    "en": "ONE reset account per logged account, valid for ALL caves. Without switching teams the boss does not respawn, so the bot waits at the door if it goes offline.",
-    "es": "UNA cuenta de reinicio por cuenta conectada, y vale para TODAS las cuevas. Sin cambiar de equipo el boss no reaparece, así que el bot espera en la puerta si se cae."
+    "pt-br": "Outra conta sua que recebe um convite de time antes de cada entrada: é isso que faz o boss renascer (BC e HH). Para aparecer aqui, ela precisa estar Ativa, sem cave ligada e sem modo APP; ao ser escolhida, ela já passa a aceitar os convites. Esta conta precisa da tecla Amigos. Se ela cair, o bot espera na porta.",
+    "en": "Another account of yours that gets a team invite before each entry: that is what makes the boss respawn (BC and HH). To show here it must be Active, with no cave on and no APP mode; once chosen, it starts accepting the invites. This account needs the Friends key. If it drops, the bot waits at the door.",
+    "es": "Otra cuenta tuya que recibe una invitación de equipo antes de cada entrada: eso hace que el boss reaparezca (BC y HH). Para aparecer aquí debe estar Activa, sin cueva activada y sin modo APP; al elegirla, ya empieza a aceptar las invitaciones. Esta cuenta necesita la tecla Amigos. Si se cae, el bot espera en la puerta."
   },
   "grupo_venda_npc": {
-    "pt-br": "Regras de Venda Automática (NPC)",
+    "pt-br": "Regras de venda automática (NPC)",
     "en": "Automatic Sale Rules (NPC)",
-    "es": "Reglas de Venta Automática (NPC)"
+    "es": "Reglas de venta automática (NPC)"
   },
   "campo_runs_antes_ir": {
     "pt-br": "Runs antes de ir",
@@ -1128,80 +1243,45 @@
     "en": "Starting slot",
     "es": "Slot inicial"
   },
-  "campo_qtd_cliques": {
-    "pt-br": "Quantidade de Cliques",
-    "en": "Number of Clicks",
-    "es": "Cantidad de Clics"
-  },
-  "ajuda_qtd_cliques": {
-    "pt-br": "Total de cliques na visita ao vendedor, dividido pelo bot em passadas de 24 — o limite do jogo por venda. Vale para TODAS as caves.",
-    "en": "Total clicks per vendor visit, split by the bot into passes of 24 — the game's per-sale limit. Applies to ALL caves.",
-    "es": "Total de clics en la visita al vendedor, dividido por el bot en pasadas de 24 — el límite del juego por venta. Vale para TODAS las cuevas."
-  },
   "ck_recomprar_charm": {
     "pt-br": "Recomprar Charm\n                de Retorno",
     "en": "Repurchase Return\n                Charm",
     "es": "Recomprar Charm\n                de Retorno"
-  },
-  "grupo_reset_obrigatorio": {
-    "pt-br": "Reset da cave (obrigatório)",
-    "en": "Cave reset (required)",
-    "es": "Reinicio de la cueva (obligatorio)"
-  },
-  "aviso_hh_reset": {
-    "pt-br": "<b>A cave NÃO renasce sozinha.</b> Sem desfazer e refazer o time, os\n            quatro bosses não voltam e a run seguinte vem vazia — isso é regra do\n            jogo, não do bot. Sem conta de reset o bot roda, mas avisa no log.",
-    "en": "<b>The cave does NOT respawn on its own.</b> Without disbanding and redoing the team, the\n            four bosses don't come back and the next run comes up empty — that's a rule of the\n            game, not the bot. With no reset account the bot still runs, but it warns in the log.",
-    "es": "<b>La cueva NO renace sola.</b> Sin deshacer y rehacer el equipo, los\n            cuatro bosses no vuelven y la siguiente run llega vacía — es una regla del\n            juego, no del bot. Sin cuenta de reinicio el bot igual corre, pero avisa en el registro."
-  },
-  "campo_modo": {
-    "pt-br": "Modo",
-    "en": "Mode",
-    "es": "Modo"
-  },
-  "opt_hh_solo": {
-    "pt-br": "Solo — a conta de reset não entra",
-    "en": "Solo — the reset account doesn't enter",
-    "es": "Solo — la cuenta de reinicio no entra"
-  },
-  "opt_hh_fada": {
-    "pt-br": "Com a Fada — ela entra e cura",
-    "en": "With the Fairy — she enters and heals",
-    "es": "Con el Hada — entra y cura"
-  },
-  "ajuda_hh_modo": {
-    "pt-br": "SOLO: a conta de reset aceita o convite, o personagem entra e o time é desfeito na hora. Ela nunca entra na cave — é o mesmo que a Bewitcher Cave já faz.\n\nCOM A FADA: as duas entram juntas. A Fada acompanha o personagem e cura quando precisa; ao sair, o time é desfeito e refeito, e só então dá para entrar de novo.",
-    "en": "SOLO: the reset account accepts the invite, the character joins and the team is disbanded right away. It never enters the cave — the same as Bewitcher Cave already does.\n\nWITH THE FAIRY: both enter together. The Fairy follows the character and heals when needed; on exit, the team is disbanded and redone, and only then can you enter again.",
-    "es": "SOLO: la cuenta de reinicio acepta la invitación, el personaje entra y el equipo se deshace en el acto. Nunca entra a la cueva — es lo mismo que ya hace Bewitcher Cave.\n\nCON EL HADA: las dos entran juntas. El Hada acompaña al personaje y cura cuando hace falta; al salir, el equipo se deshace y se rehace, y solo entonces se puede entrar de nuevo."
   },
   "grupo_combate": {
     "pt-br": "Combate",
     "en": "Combat",
     "es": "Combate"
   },
-  "aviso_hh_combate": {
-    "pt-br": "São <b>quatro bosses</b> em sequência, um por trecho da cave. O bot\n            desmonta antes de cada luta (montado o jogo recusa as skills) e\n            remonta para andar. Quem encerra cada luta é a flag de combate do\n            jogo, não um cronômetro.",
-    "en": "There are <b>four bosses</b> in sequence, one per stretch of the cave. The bot\n            dismounts before each fight (mounted, the game refuses the skills) and\n            remounts to walk. What ends each fight is the game's combat flag,\n            not a timer.",
-    "es": "Son <b>cuatro bosses</b> en secuencia, uno por tramo de la cueva. El bot\n            desmonta antes de cada pelea (montado el juego rechaza las skills) y\n            remonta para caminar. Quien termina cada pelea es la bandera de combate del\n            juego, no un cronómetro."
-  },
   "ajuda_hh_delay": {
-    "pt-br": "Tempo entre duas teclas da rotação de ataque. O medido no jogo é 500 ms. Não é limite de recarga: skill em recarga não sai e a rotação segue para a próxima.",
-    "en": "Time between two keys of the attack rotation. The measured value in-game is 500 ms. It's not a cooldown limit: a skill on cooldown just doesn't fire and the rotation moves to the next one.",
-    "es": "Tiempo entre dos teclas de la rotación de ataque. Lo medido en el juego es 500 ms. No es un límite de recarga: una skill en recarga no sale y la rotación sigue con la siguiente."
+    "pt-br": "Pausa entre uma tecla de ataque e a próxima. O padrão é 500 ms (meio segundo); skill em recarga é pulada sem travar a sequência.",
+    "en": "Pause between one attack key and the next. Default is 500 ms (half a second); a skill on cooldown is skipped without stalling the sequence.",
+    "es": "Pausa entre una tecla de ataque y la siguiente. Por defecto 500 ms (medio segundo); la skill en recarga se salta sin frenar la secuencia."
   },
-  "ajuda_hh_limpar": {
-    "pt-br": "A pé, o bot para a cada N waypoints e limpa os mobs do caminho. Montado ele não para — e atravessar montado é a forma normal. 0 desliga a limpeza.",
-    "en": "On foot, the bot stops every N waypoints and clears the mobs along the way. Mounted, it doesn't stop — and crossing mounted is the normal way. 0 turns the clearing off.",
-    "es": "A pie, el bot se detiene cada N waypoints y limpia los mobs del camino. Montado no se detiene — y cruzar montado es lo normal. 0 desactiva la limpieza."
+  "grupo_cura_entre_bosses": {
+    "pt-br": "Cura entre os bosses",
+    "en": "Healing between bosses",
+    "es": "Curación entre jefes"
+  },
+  "ajuda_cura_entre_bosses": {
+    "pt-br": "Depois de cada boss, antes de montar: se a vida estiver abaixo do primeiro valor, o bot se cura (Super Skill, skill de cura e por último poção) até o segundo. Não vale depois do último boss. 0 desliga. A cura da entrada da cave continua a da aba do personagem.",
+    "en": "After each boss, before mounting: if HP is below the first value, the bot heals (Super Skill, heal skill, then potion) up to the second. Not used after the last boss. 0 turns it off. The cave-entry heal is still the one in the character tab.",
+    "es": "Después de cada jefe, antes de montar: si la vida está por debajo del primer valor, el bot se cura (Super Skill, skill de curación y por último poción) hasta el segundo. No se usa después del último jefe. 0 lo desactiva. La curación de la entrada sigue siendo la de la pestaña del personaje."
+  },
+  "campo_hh_curar_abaixo": {
+    "pt-br": "Curar quando abaixo de (%)",
+    "en": "Heal when below (%)",
+    "es": "Curarse cuando esté por debajo de (%)"
+  },
+  "campo_hh_curar_ate": {
+    "pt-br": "Curar até (%)",
+    "en": "Heal up to (%)",
+    "es": "Curarse hasta (%)"
   },
   "grupo_venda": {
     "pt-br": "Venda",
     "en": "Sale",
     "es": "Venta"
-  },
-  "aviso_hh_venda": {
-    "pt-br": "O vendedor da HH é o <b>Roaming Apothecary</b>, do lado de FORA da\n            cave — a poucos passos da porta. Não gasta pedra de retorno nem token\n            de guilda. Quem manda ir vender é a <b>bolsa</b> (aba Personagem); o\n            número de runs abaixo é o teto para quando a leitura da bolsa falhar.",
-    "en": "The HH vendor is the <b>Roaming Apothecary</b>, OUTSIDE the\n            cave — a few steps from the door. It doesn't spend a return stone or a guild\n            token. What sends it to sell is the <b>bag</b> (Character tab); the\n            run count below is the ceiling for when reading the bag fails.",
-    "es": "El vendedor de HH es el <b>Roaming Apothecary</b>, FUERA de la\n            cueva — a pocos pasos de la puerta. No gasta piedra de retorno ni token\n            de guild. Quien manda a vender es la <b>bolsa</b> (pestaña Personaje); el\n            número de runs de abajo es el tope para cuando falla la lectura de la bolsa."
   },
   "campo_vender_slot": {
     "pt-br": "Vender a partir do slot",
@@ -1209,14 +1289,44 @@
     "es": "Vender desde el slot"
   },
   "ajuda_hh_vender_slot": {
-    "pt-br": "Os primeiros slots são equipamento e consumível. Vender a partir deles seria vender o que o bot precisa.",
-    "en": "The first slots are equipment and consumables. Selling from them would mean selling what the bot needs.",
-    "es": "Los primeros slots son equipo y consumibles. Vender desde ahí sería vender lo que el bot necesita."
+    "pt-br": "Primeiro espaço da bolsa que pode ser vendido; os anteriores ficam protegidos. Deixe equipamento e poções antes dele e use de 1 a 24.",
+    "en": "First bag slot that can be sold; the ones before it are protected. Keep gear and potions before it and use 1 to 24.",
+    "es": "Primer espacio de la bolsa que se puede vender; los anteriores quedan protegidos. Deja equipo y pociones antes y usa de 1 a 24."
   },
   "campo_vender_max_runs": {
     "pt-br": "Vender no máximo a cada (runs)",
     "en": "Sell at most every (runs)",
     "es": "Vender como máximo cada (runs)"
+  },
+  "ck_repor_pocoes_hh": {
+    "pt-br": "Recomprar poção de HP na HH",
+    "en": "Repurchase HP potion in HH",
+    "es": "Recomprar poción de HP en HH"
+  },
+  "ajuda_repor_pocoes_hh": {
+    "pt-br": "Após a venda, o bot compra lotes de poção de HP para repor o que foi usado. Desligue para não comprar nada.",
+    "en": "After selling, the bot buys HP potion batches to replace what was used. Turn off to buy nothing.",
+    "es": "Después de vender, el bot compra lotes de poción de HP para reponer lo usado. Desactívalo para no comprar nada."
+  },
+  "ck_limpar_entre_bosses_hh": {
+    "pt-br": "Limpar a bolsa entre os bosses",
+    "en": "Clean the bag between bosses",
+    "es": "Limpiar la bolsa entre los jefes"
+  },
+  "ajuda_limpar_entre_bosses_hh": {
+    "pt-br": "Para quem tem pouco espaço na bolsa. Depois de cada boss, antes de seguir para o próximo, o bot apaga os itens que você escolheu acima, para o drop do caminho não se perder. Só apaga: vender continua sendo fora da cave. Desligado, a limpeza só acontece depois de sair.",
+    "en": "For those with little bag space. After each boss, before heading to the next one, the bot deletes the items you chose above, so the drop along the way isn't lost. It only deletes: selling still happens outside the cave. Turned off, cleaning only happens after leaving.",
+    "es": "Para quien tiene poco espacio en la bolsa. Después de cada jefe, antes de ir al siguiente, el bot borra los ítems que elegiste arriba, para que el botín del camino no se pierda. Solo borra: vender sigue siendo fuera de la cueva. Desactivado, la limpieza solo ocurre después de salir."
+  },
+  "campo_pocoes_manter_hh": {
+    "pt-br": "Manter poções",
+    "en": "Keep potions",
+    "es": "Mantener pociones"
+  },
+  "ajuda_pocoes_manter_hh": {
+    "pt-br": "Quantas poções de HP deixar na bolsa. A loja vende de 5 em 5, e o bot nunca passa desse número: com 20 aqui e 16 na bolsa, ele espera chegar a 15 para comprar. Deixe 0 para repor só o que foi usado.",
+    "en": "How many HP potions to keep in the bag. The shop sells 5 at a time and the bot never goes over this number: with 20 here and 16 in the bag, it waits until 15 to buy. Leave 0 to replace only what was used.",
+    "es": "Cuántas pociones de HP dejar en la bolsa. La tienda vende de 5 en 5 y el bot nunca pasa de este número: con 20 aquí y 16 en la bolsa, espera a llegar a 15 para comprar. Deja 0 para reponer solo lo usado."
   },
   "btn_cancelar": {
     "pt-br": "Cancelar",
@@ -1224,9 +1334,9 @@
     "es": "Cancelar"
   },
   "btn_salvar_alteracoes": {
-    "pt-br": "Salvar Alterações",
+    "pt-br": "Salvar alterações",
     "en": "Save Changes",
-    "es": "Guardar Cambios"
+    "es": "Guardar cambios"
   },
   "btn_confirmar": {
     "pt-br": "Confirmar",
@@ -1264,29 +1374,29 @@
     "es": "Una función por cuenta: marcar esta apaga la otra."
   },
   "dica_troca_funcao_2": {
-    "pt-br": "Clique na que está ligada para desligar — a conta fica só no login.",
-    "en": "Click the one that's on to turn it off — the account stays login-only.",
-    "es": "Haga clic en la que está activada para apagarla — la cuenta queda solo en el login."
+    "pt-br": "Clique na que está acesa para desligar: a conta entra no jogo e fica parada.",
+    "en": "Click the lit one to turn it off: the account logs in and stays idle.",
+    "es": "Haz clic en la encendida para apagarla: la cuenta entra al juego y queda quieta."
   },
   "dica_eco_bc": {
-    "pt-br": "Bewitcher Cave — um boss por run.",
-    "en": "Bewitcher Cave — one boss per run.",
-    "es": "Bewitcher Cave — un boss por run."
+    "pt-br": "Bewitcher Cave: o bot vai à cave, derrota o boss e sai. A cada tantas runs, vende sozinho. Um boss por run.",
+    "en": "Bewitcher Cave: the bot goes to the cave, defeats the boss and leaves. Every few runs, it sells on its own. One boss per run.",
+    "es": "Bewitcher Cave: el bot va a la cueva, derrota al boss y sale. Cada tantas runs, vende solo. Un boss por run."
   },
   "dica_eco_hh_1": {
-    "pt-br": "HH (Black Wind Camp Dungeon) — quatro bosses em sequência.",
-    "en": "HH (Black Wind Camp Dungeon) — four bosses in sequence.",
-    "es": "HH (Black Wind Camp Dungeon) — cuatro bosses en secuencia."
+    "pt-br": "HH: quatro bosses em sequência, com venda na porta (e limpeza da bolsa, se você ligar).",
+    "en": "HH: four bosses in a row, with selling at the door (and bag cleanup, if you turn it on).",
+    "es": "HH: cuatro bosses seguidos, con venta en la puerta (y limpieza de la bolsa, si la activas)."
   },
   "dica_eco_hh_2": {
-    "pt-br": "A conta de reset fica em Editar conta > HH.",
-    "en": "The reset account is set in Edit account > HH.",
-    "es": "La cuenta de reinicio está en Editar cuenta > HH."
+    "pt-br": "A conta de reset fica em Editar > Personagem.",
+    "en": "The reset account is in Edit > Character.",
+    "es": "La cuenta de reinicio está en Editar > Personaje."
   },
   "dica_eco_app": {
-    "pt-br": "Modo APP — macro de teclado, sem cave.",
-    "en": "APP Mode — keyboard macro, no cave.",
-    "es": "Modo APP — macro de teclado, sin cueva."
+    "pt-br": "APP: repete uma sequência de teclas no lugar onde o personagem está, sem cave.",
+    "en": "APP: repeats a key sequence right where the character stands, no cave.",
+    "es": "APP: repite una secuencia de teclas donde está el personaje, sin cueva."
   },
   "rotulo_sem_grupo": {
     "pt-br": "sem grupo",
@@ -1304,14 +1414,14 @@
     "es": "cuentas"
   },
   "dica_arraste_reordenar": {
-    "pt-br": "Arraste para reordenar",
-    "en": "Drag to reorder",
-    "es": "Arrastre para reordenar"
+    "pt-br": "Arraste para mudar a ordem; solte sob outro grupo para mudar de grupo.",
+    "en": "Drag to reorder; drop under another group to move it there.",
+    "es": "Arrastra para cambiar el orden; suéltala bajo otro grupo para cambiarla de grupo."
   },
   "dica_conta_ativa": {
-    "pt-br": "Conta ativa: entra no ar quando o bot roda.",
-    "en": "Active account: goes live when the bot runs.",
-    "es": "Cuenta activa: entra en línea cuando el bot corre."
+    "pt-br": "Ligada: entra no jogo quando o bot roda (com o bot rodando, entra na hora). Desligada: fica guardada, mas o bot não a usa.",
+    "en": "On: logs in when the bot runs (if the bot is running, right away). Off: stays saved, but the bot doesn't use it.",
+    "es": "Encendida: entra al juego cuando el bot funciona (con el bot en marcha, al instante). Apagada: queda guardada, pero el bot no la usa."
   },
   "dica_senha_gravada": {
     "pt-br": "Senha gravada. Digite para trocar; vazio mantém.",
@@ -1319,39 +1429,84 @@
     "es": "Contraseña guardada. Escriba para cambiarla; en blanco la mantiene."
   },
   "ph_nova": {
-    "pt-br": "nova",
-    "en": "new",
-    "es": "nueva"
+    "pt-br": "sem senha",
+    "en": "no password",
+    "es": "sin contraseña"
   },
   "dica_sem_senha_gravada": {
-    "pt-br": "Nenhuma senha gravada nesta conta.",
-    "en": "No password saved for this account.",
-    "es": "Ninguna contraseña guardada en esta cuenta."
+    "pt-br": "Sem senha gravada: esta conta não entra no jogo, e se estiver Ativa o bot não inicia.",
+    "en": "No saved password: this account can't log in, and if it is Active the bot won't start.",
+    "es": "Sin contraseña guardada: esta cuenta no entra al juego y, si está Activa, el bot no inicia."
   },
   "rotulo_segue": {
     "pt-br": "segue",
     "en": "follows",
     "es": "sigue"
   },
-  "dica_segue_time": {
-    "pt-br": "Roda a macro do time de \"{lider}\".",
-    "en": "Runs the macro of \"{lider}\"'s team.",
-    "es": "Ejecuta la macro del equipo de \"{lider}\"."
+  "btn_salvar_posicoes": {
+    "pt-br": "Salvar posições",
+    "en": "Save positions",
+    "es": "Guardar posiciones"
   },
-  "dica_segue_time_2": {
-    "pt-br": "Quem liga o modo APP é o líder; a caixa desta conta fica desmarcada de propósito.",
-    "en": "It's the leader who turns APP mode on; this account's checkbox is left unchecked on purpose.",
-    "es": "Quien activa el modo APP es el líder; la casilla de esta cuenta queda desmarcada a propósito."
+  "dica_salvar_posicoes": {
+    "pt-br": "Grava onde está a janela do jogo de cada conta aberta agora (em qualquer monitor). Sempre que o jogo reabrir, a janela volta para esse lugar.",
+    "en": "Saves where each open account's game window is right now (on any monitor). Whenever the game reopens, the window goes back there.",
+    "es": "Guarda dónde está ahora la ventana del juego de cada cuenta abierta (en cualquier monitor). Cada vez que el juego se reabra, la ventana vuelve a ese lugar."
+  },
+  "msg_posicoes_salvas": {
+    "pt-br": "Posição salva de {n} janela(s)",
+    "en": "Saved the position of {n} window(s)",
+    "es": "Posición guardada de {n} ventana(s)"
+  },
+  "msg_posicoes_nenhuma": {
+    "pt-br": "Nenhuma janela do jogo aberta pelo bot agora. Inicie o bot primeiro",
+    "en": "No game window opened by the bot right now. Start the bot first",
+    "es": "Ninguna ventana del juego abierta por el bot ahora. Inicia el bot primero"
+  },
+  "dica_remover_posicoes": {
+    "pt-br": "Remover as posições salvas das janelas",
+    "en": "Remove the saved window positions",
+    "es": "Quitar las posiciones guardadas de las ventanas"
+  },
+  "confirmar_remover_posicoes": {
+    "pt-br": "Esquecer as posições salvas de todas as contas? As janelas abertas não se mexem; da próxima vez o jogo abre onde o Windows colocar.",
+    "en": "Forget the saved positions of all accounts? Open windows won't move; next time the game opens wherever Windows places it.",
+    "es": "¿Olvidar las posiciones guardadas de todas las cuentas? Las ventanas abiertas no se mueven; la próxima vez el juego abre donde Windows lo ponga."
+  },
+  "btn_remover_posicoes": {
+    "pt-br": "Remover posições",
+    "en": "Remove positions",
+    "es": "Quitar posiciones"
+  },
+  "msg_posicoes_removidas": {
+    "pt-br": "Posições salvas removidas",
+    "en": "Saved positions removed",
+    "es": "Posiciones guardadas quitadas"
+  },
+  "dica_seguindo": {
+    "pt-br": "Seguindo {lider}",
+    "en": "Following {lider}",
+    "es": "Siguiendo a {lider}"
   },
   "dica_reconectando": {
-    "pt-br": "Caiu — reconectando (relogin #{n})",
-    "en": "Disconnected — reconnecting (relogin #{n})",
-    "es": "Se desconectó — reconectando (relogin #{n})"
+    "pt-br": "Caiu. O bot está reconectando (tentativa {n})",
+    "en": "Disconnected. The bot is reconnecting (attempt {n})",
+    "es": "Se desconectó. El bot está reconectando (intento {n})"
   },
   "dica_conectando": {
     "pt-br": "Conectando…",
     "en": "Connecting…",
     "es": "Conectando…"
+  },
+  "dica_conta_com_problema": {
+    "pt-br": "Parada por problema. O bot está tentando resolver: {motivo}",
+    "en": "Stopped by a problem. The bot is trying to recover: {motivo}",
+    "es": "Detenida por un problema. El bot está intentando resolverlo: {motivo}"
+  },
+  "dica_contas_com_problema": {
+    "pt-br": "Contas paradas por problema (o motivo está no aviso acima da tabela)",
+    "en": "Accounts stopped by a problem (the reason is in the notice above the table)",
+    "es": "Cuentas detenidas por un problema (el motivo está en el aviso sobre la tabla)"
   },
   "dica_no_ar": {
     "pt-br": "No ar agora",
@@ -1359,9 +1514,9 @@
     "es": "En línea ahora"
   },
   "dica_runs_fechadas": {
-    "pt-br": "{n} run(s) fechada(s) nesta sessão",
-    "en": "{n} run(s) completed this session",
-    "es": "{n} run(s) completada(s) en esta sesión"
+    "pt-br": "{n} run(s) concluída(s) desde o último Iniciar",
+    "en": "{n} run(s) completed since the last Start",
+    "es": "{n} run(s) completada(s) desde el último Iniciar"
   },
   "btn_editar": {
     "pt-br": "Editar",
@@ -1384,14 +1539,14 @@
     "es": "No se pudo cambiar."
   },
   "msg_funcao_ligada": {
-    "pt-br": "{funcao} ligada — as outras saíram",
-    "en": "{funcao} enabled — the others turned off",
-    "es": "{funcao} activada — las otras se apagaron"
+    "pt-br": "{funcao} ligada. As outras foram desligadas",
+    "en": "{funcao} enabled. The others were turned off",
+    "es": "{funcao} activada. Las otras se apagaron"
   },
   "msg_funcao_desligada": {
-    "pt-br": "Função desligada — a conta fica só no login",
-    "en": "Role disabled — the account stays login-only",
-    "es": "Función desactivada — la cuenta queda solo en el login"
+    "pt-br": "Função desligada. A conta fica só no login",
+    "en": "Role disabled. The account stays login-only",
+    "es": "Función desactivada. La cuenta queda solo en el login"
   },
   "erro_desativar": {
     "pt-br": "Não foi possível desativar.",
@@ -1399,9 +1554,9 @@
     "es": "No se pudo desactivar."
   },
   "msg_bot_em_execucao": {
-    "pt-br": "Bot em execução: contas subidas → {contas}",
-    "en": "Bot running: accounts started → {contas}",
-    "es": "Bot en ejecución: cuentas iniciadas → {contas}"
+    "pt-br": "Bot em execução. Contas ligadas: {contas}",
+    "en": "Bot running. Accounts started: {contas}",
+    "es": "Bot en ejecución. Cuentas iniciadas: {contas}"
   },
   "rotulo_posicao": {
     "pt-br": "Posição",
@@ -1419,14 +1574,14 @@
     "es": "Usuario actualizado."
   },
   "msg_senha_gravada": {
-    "pt-br": "Senha gravada (cifrada com o Windows).",
-    "en": "Password saved (encrypted with Windows).",
-    "es": "Contraseña guardada (cifrada con Windows)."
+    "pt-br": "Senha gravada, protegida pelo Windows.",
+    "en": "Password saved, protected by Windows.",
+    "es": "Contraseña guardada, protegida por Windows."
   },
   "msg_conta_adicionada": {
-    "pt-br": "Conta adicionada (inativa). Preencha e marque Ativa.",
-    "en": "Account added (inactive). Fill it in and check Active.",
-    "es": "Cuenta agregada (inactiva). Complétela y marque Activa."
+    "pt-br": "Conta adicionada. Preencha login, senha e servidor na linha nova.",
+    "en": "Account added. Fill in login, password and server on the new row.",
+    "es": "Cuenta agregada. Complete usuario, contraseña y servidor en la fila nueva."
   },
   "rotulo_esta_conta": {
     "pt-br": "esta conta",
@@ -1434,9 +1589,9 @@
     "es": "esta cuenta"
   },
   "confirmar_remover_conta": {
-    "pt-br": "Remover a conta \"{rotulo}\"?",
-    "en": "Remove the account \"{rotulo}\"?",
-    "es": "¿Quitar la cuenta \"{rotulo}\"?"
+    "pt-br": "Remover a conta \"{rotulo}\"? Apagamos a senha e as configurações dela, e isso não pode ser desfeito.",
+    "en": "Remove the account \"{rotulo}\"? We delete its password and settings, and this cannot be undone.",
+    "es": "¿Quitar la cuenta \"{rotulo}\"? Borramos su contraseña y su configuración, y esto no se puede deshacer."
   },
   "erro_remover": {
     "pt-br": "Não foi possível remover.",
@@ -1484,14 +1639,14 @@
     "es": "cuenta nueva"
   },
   "ph_senha_existe": {
-    "pt-br": "senha já existe — digite para trocar, deixe vazio para manter",
-    "en": "password already set — type to change it, leave blank to keep it",
-    "es": "la contraseña ya existe — escriba para cambiarla, déjela vacía para mantenerla"
+    "pt-br": "senha gravada: digite para trocar",
+    "en": "password saved: type to change",
+    "es": "contraseña guardada: escribe para cambiar"
   },
   "ph_digite_senha": {
-    "pt-br": "digite a senha (vazio não salva)",
-    "en": "type the password (blank doesn't save)",
-    "es": "escriba la contraseña (en blanco no guarda)"
+    "pt-br": "digite a senha da conta",
+    "en": "type the account password",
+    "es": "escribe la contraseña de la cuenta"
   },
   "erro_salvar": {
     "pt-br": "Não foi possível salvar.",
@@ -1519,9 +1674,9 @@
     "es": "La tecla {tecla} ya está en \"{nome}\". El juego no acepta la misma tecla en dos funciones."
   },
   "resumo_estado": {
-    "pt-br": "{runs} runs · {ok} ok · {falhas} falhas\n{relogins} relogins · {contas} contas",
-    "en": "{runs} runs · {ok} ok · {falhas} failures\n{relogins} relogins · {contas} accounts",
-    "es": "{runs} runs · {ok} ok · {falhas} fallos\n{relogins} relogins · {contas} cuentas"
+    "pt-br": "{runs} runs · {ok} sucessos · {falhas} falhas\n{relogins} relogins · {contas} contas",
+    "en": "{runs} runs · {ok} successes · {falhas} failures\n{relogins} relogins · {contas} accounts",
+    "es": "{runs} runs · {ok} éxitos · {falhas} fallos\n{relogins} relogins · {contas} cuentas"
   },
   "opt_reset_nenhuma": {
     "pt-br": "Nenhuma (sem reset de time)",
@@ -1529,19 +1684,14 @@
     "es": "Ninguna (sin reinicio de equipo)"
   },
   "opt_reset_sem_nick": {
-    "pt-br": "({login}) — ainda não logou, sem nick",
-    "en": "({login}) — hasn't logged in yet, no nick",
-    "es": "({login}) — todavía no inició sesión, sin nick"
+    "pt-br": "({login}): ainda não entrou, sem nick",
+    "en": "({login}): hasn't logged in yet, no nick",
+    "es": "({login}): todavía no inició sesión, sin nick"
   },
   "opt_reset_nao_e_deste_bot": {
-    "pt-br": "{gravado} — ⚠ não é conta de reset deste bot",
-    "en": "{gravado} — ⚠ not a reset account of this bot",
-    "es": "{gravado} — ⚠ no es cuenta de reinicio de este bot"
-  },
-  "campo_limpar_mobs": {
-    "pt-br": "Limpar mobs a cada (a pé)",
-    "en": "Clear mobs every (on foot)",
-    "es": "Limpiar mobs cada (a pie)"
+    "pt-br": "{gravado}: ⚠ não é conta de reset deste bot",
+    "en": "{gravado}: ⚠ not a reset account of this bot",
+    "es": "{gravado}: ⚠ no es cuenta de reinicio de este bot"
   },
   "col_delay_ms": {
     "pt-br": "Delay (ms)",
@@ -1553,30 +1703,20 @@
     "en": "Key",
     "es": "Tecla"
   },
-  "campo_hh_deletar": {
-    "pt-br": "Jogar o lixo da HH fora antes de vender",
-    "en": "Discard HH trash before selling",
-    "es": "Tirar la basura de HH antes de vender"
-  },
-  "ajuda_hh_deletar": {
-    "pt-br": "APAGA da bolsa todo item com imagem em data/templates/deletar_hh/ — o lixo que o Roaming Apothecary não compra. Apagar é IRREVERSÍVEL, e a lista é só da HH: a global serve o APP e a Bewitcher Cave. Ligue só depois de conferir o que há naquela pasta.",
-    "en": "DELETES from the bag every item with an image in data/templates/deletar_hh/ — the trash the Roaming Apothecary will not buy. Deleting is IRREVERSIBLE, and the list is HH-only: the global one serves APP and Bewitcher Cave. Only turn this on after checking what you put in that folder.",
-    "es": "BORRA de la bolsa todo ítem con imagen en data/templates/deletar_hh/ — la basura que el Roaming Apothecary no compra. Borrar es IRREVERSIBLE, y la lista es solo de HH: la global sirve al APP y a Bewitcher Cave. Actívalo solo después de revisar lo que pusiste en esa carpeta."
-  },
   "btn_itens_do_lixo": {
     "pt-br": "Escolher os itens…",
     "en": "Choose the items…",
     "es": "Elegir los ítems…"
   },
   "btn_itens_do_lixo_title": {
-    "pt-br": "Escolha item a item o que esta conta apaga. A pasta continua valendo para todas as contas; aqui ficam as exceções DESTA.",
-    "en": "Pick item by item what this account deletes. The folder still applies to every account; these are THIS account's exceptions.",
-    "es": "Elige ítem por ítem lo que esta cuenta borra. La carpeta sigue valiendo para todas las cuentas; aquí quedan las excepciones de ESTA."
+    "pt-br": "Marque, um a um, os itens que esta conta pode apagar da bolsa. Sem nenhum marcado, nada é apagado. O que é apagado não volta.",
+    "en": "Check, one by one, the items this account may delete from the bag. With none checked, nothing is deleted. What gets deleted does not come back.",
+    "es": "Marque, uno por uno, los objetos que esta cuenta puede borrar de la bolsa. Sin ninguno marcado, no se borra nada. Lo que se borra no vuelve."
   },
   "ph_lixo_busca": {
-    "pt-br": "Buscar por nome, arquivo ou lvl60…",
-    "en": "Search by name, file or lvl60…",
-    "es": "Buscar por nombre, archivo o lvl60…"
+    "pt-br": "Buscar por nome ou lvl60…",
+    "en": "Search by name or lvl60…",
+    "es": "Buscar por nombre o lvl60…"
   },
   "filtro_lixo_todos": {
     "pt-br": "Todos",
@@ -1609,9 +1749,9 @@
     "es": "Vale en la próxima limpieza, sin reiniciar el bot."
   },
   "lixo_nota_orfaos": {
-    "pt-br": "guardados não estão mais na pasta",
-    "en": "kept items are no longer in the folder",
-    "es": "conservados ya no están en la carpeta"
+    "pt-br": "marcados não estão mais na lista de itens",
+    "en": "checked items are no longer in the item list",
+    "es": "marcados ya no están en la lista de objetos"
   },
   "lixo_titulo": {
     "pt-br": "Itens do deletador",
@@ -1619,19 +1759,49 @@
     "es": "Ítems del borrador"
   },
   "lixo_sub_app": {
-    "pt-br": "Lista do APP — data/templates/deletar",
-    "en": "APP list — data/templates/deletar",
-    "es": "Lista del APP — data/templates/deletar"
+    "pt-br": "Itens que o modo APP pode apagar",
+    "en": "Items APP mode may delete",
+    "es": "Objetos que el modo APP puede borrar"
+  },
+  "lixo_cores_rotulo": {
+    "pt-br": "Apagar só nestas cores",
+    "en": "Delete only these colors",
+    "es": "Borrar solo estos colores"
+  },
+  "lixo_cores_title": {
+    "pt-br": "O item que bate com a imagem só é apagado se a cor dele estiver ligada aqui",
+    "en": "An item that matches the picture is deleted only if its color is turned on here",
+    "es": "El objeto que coincide con la imagen solo se borra si su color está activado aquí"
+  },
+  "lixo_cor_branco": {
+    "pt-br": "Branco",
+    "en": "White",
+    "es": "Blanco"
+  },
+  "lixo_cor_verde": {
+    "pt-br": "Verde",
+    "en": "Green",
+    "es": "Verde"
+  },
+  "lixo_cor_azul": {
+    "pt-br": "Azul",
+    "en": "Blue",
+    "es": "Azul"
+  },
+  "lixo_cores_dourado": {
+    "pt-br": "Dourado nunca: o jogo não deixa apagar",
+    "en": "Gold never: the game won't delete it",
+    "es": "Dorado nunca: el juego no deja borrarlo"
   },
   "lixo_sub_hh": {
-    "pt-br": "Lista da HH — data/templates/deletar_hh",
-    "en": "HH list — data/templates/deletar_hh",
-    "es": "Lista de la HH — data/templates/deletar_hh"
+    "pt-br": "Itens que a HH pode apagar",
+    "en": "Items HH may delete",
+    "es": "Objetos que la HH puede borrar"
   },
   "lixo_indisponivel": {
-    "pt-br": "Não consegui ler a lista de itens.",
-    "en": "Could not read the item list.",
-    "es": "No pude leer la lista de ítems."
+    "pt-br": "Não foi possível carregar a lista de itens. Feche esta janela e abra de novo.",
+    "en": "Could not load the item list. Close this window and open it again.",
+    "es": "No se pudo cargar la lista de objetos. Cierra esta ventana y ábrela de nuevo."
   },
   "lixo_nao_salvou": {
     "pt-br": "Não consegui salvar a seleção.",
@@ -1639,9 +1809,9 @@
     "es": "No pude guardar la selección."
   },
   "lixo_salvo": {
-    "pt-br": "Seleção salva — vale na próxima limpeza.",
-    "en": "Selection saved — effective on the next cleanup.",
-    "es": "Selección guardada — vale en la próxima limpieza."
+    "pt-br": "Seleção salva. Vale na próxima limpeza.",
+    "en": "Selection saved. It applies on the next cleanup.",
+    "es": "Selección guardada. Vale en la próxima limpieza."
   },
   "lixo_descartar": {
     "pt-br": "Você mexeu na seleção e não salvou. Descartar as alterações?",
@@ -1669,9 +1839,9 @@
     "es": "Selección importada ({quantos} ítems). Guarda para aplicar."
   },
   "lixo_confirmar_import": {
-    "pt-br": "O arquivo tem {arquivo} itens preservados e esta conta tem {atual}. A importação SUBSTITUI a seleção atual. Continuar?",
-    "en": "The file has {arquivo} kept items and this account has {atual}. Importing REPLACES the current selection. Continue?",
-    "es": "El archivo tiene {arquivo} ítems conservados y esta cuenta tiene {atual}. La importación SUSTITUYE la selección actual. ¿Continuar?"
+    "pt-br": "O arquivo traz {arquivo} itens marcados para apagar e esta conta tem {atual}. Importar substitui a seleção atual. Continuar?",
+    "en": "The file has {arquivo} items marked for deletion and this account has {atual}. Importing replaces the current selection. Continue?",
+    "es": "El archivo trae {arquivo} objetos marcados para borrar y esta cuenta tiene {atual}. Importar reemplaza la selección actual. ¿Continuar?"
   },
   "lixo_ausentes": {
     "pt-br": "não existem nesta instalação",
@@ -1709,9 +1879,9 @@
     "es": "seleccionados para borrar"
   },
   "lixo_nenhum_selecionado": {
-    "pt-br": "nenhum selecionado — nada será apagado",
-    "en": "none selected — nothing will be deleted",
-    "es": "ninguno seleccionado — no se borrará nada"
+    "pt-br": "nenhum selecionado: nada será apagado",
+    "en": "none selected: nothing will be deleted",
+    "es": "ninguno seleccionado: no se borrará nada"
   },
   "portao_lixo_titulo": {
     "pt-br": "Estas contas vão abrir a bolsa e não apagar nada:",
@@ -1747,5 +1917,1750 @@
     "pt-br": "Cada palavra conta, em qualquer ordem: \"robe 68\" acha os robes lvl68. E lvl60 traz a faixa inteira, do 60 ao 69.",
     "en": "Every word counts, in any order: \"robe 68\" finds the lvl68 robes. And lvl60 brings the whole 60-69 range.",
     "es": "Cada palabra cuenta, en cualquier orden: \"robe 68\" encuentra las robes lvl68. Y lvl60 trae todo el rango 60-69."
+  },
+  "rotulo_versao_2": {
+    "pt-br": "Versão 2",
+    "en": "Version 2",
+    "es": "Versión 2"
+  },
+  "dica_versao_2": {
+    "pt-br": "Prévia da versão 2. O app continua abrindo a versão atual.",
+    "en": "Version 2 preview. The app still opens the current version.",
+    "es": "Vista previa de la versión 2. La app sigue abriendo la versión actual."
+  },
+  "nav_grupo_operacao": {
+    "pt-br": "Operação",
+    "en": "Operation",
+    "es": "Operación"
+  },
+  "nav_grupo_resultados": {
+    "pt-br": "Resultados",
+    "en": "Results",
+    "es": "Resultados"
+  },
+  "nav_grupo_sistema": {
+    "pt-br": "Sistema",
+    "en": "System",
+    "es": "Sistema"
+  },
+  "nav_cliente_do_jogo": {
+    "pt-br": "Cliente do jogo",
+    "en": "Game client",
+    "es": "Cliente del juego"
+  },
+  "nav_estatisticas_curto": {
+    "pt-br": "Estatísticas",
+    "en": "Statistics",
+    "es": "Estadísticas"
+  },
+  "nav_quedas_curto": {
+    "pt-br": "Quedas",
+    "en": "Disconnects",
+    "es": "Caídas"
+  },
+  "nav_mortes_curto": {
+    "pt-br": "Mortes",
+    "en": "Deaths",
+    "es": "Muertes"
+  },
+  "nav_log_ao_vivo": {
+    "pt-br": "Log ao vivo",
+    "en": "Live log",
+    "es": "Log en vivo"
+  },
+  "nav_entrar_em_cave": {
+    "pt-br": "Entrar em cave",
+    "en": "Enter cave",
+    "es": "Entrar a cueva"
+  },
+  "entrar_titulo": {
+    "pt-br": "Entrar em cave",
+    "en": "Enter a cave",
+    "es": "Entrar a una cueva"
+  },
+  "entrar_dica": {
+    "pt-br": "Escolha a cave, marque os personagens e clique em Entrar. Se o NPC da porta estiver por perto, o bot fala com ele. Para assim que o personagem estiver lá dentro.",
+    "en": "Pick the cave, tick the characters and click Enter. If the door NPC is nearby, the bot talks to it. It stops once the character is inside.",
+    "es": "Elige la cueva, marca los personajes y pulsa Entrar. Si el NPC de la puerta está cerca, el bot habla con él. Se detiene cuando el personaje está dentro."
+  },
+  "entrar_campo_cave": {
+    "pt-br": "Cave",
+    "en": "Cave",
+    "es": "Cueva"
+  },
+  "entrar_campo_personagens": {
+    "pt-br": "Personagens",
+    "en": "Characters",
+    "es": "Personajes"
+  },
+  "entrar_jogo_fechado": {
+    "pt-br": "jogo fechado",
+    "en": "game closed",
+    "es": "juego cerrado"
+  },
+  "entrar_sem_personagens": {
+    "pt-br": "Nenhum personagem cadastrado.",
+    "en": "No characters registered.",
+    "es": "Ningún personaje registrado."
+  },
+  "btn_entrar_na_cave": {
+    "pt-br": "Entrar",
+    "en": "Enter",
+    "es": "Entrar"
+  },
+  "btn_parar_entrada": {
+    "pt-br": "Parar",
+    "en": "Stop",
+    "es": "Detener"
+  },
+  "entrar_estado_entrando": {
+    "pt-br": "Entrando…",
+    "en": "Entering…",
+    "es": "Entrando…"
+  },
+  "entrar_estado_dentro": {
+    "pt-br": "Dentro da cave",
+    "en": "Inside",
+    "es": "Dentro de la cueva"
+  },
+  "entrar_estado_parado": {
+    "pt-br": "Parado",
+    "en": "Stopped",
+    "es": "Detenido"
+  },
+  "entrar_estado_falhou": {
+    "pt-br": "Não entrou",
+    "en": "Did not enter",
+    "es": "No entró"
+  },
+  "faixa_titulo_voce": {
+    "pt-br": "Precisam de você",
+    "en": "Need your attention",
+    "es": "Necesitan tu atención"
+  },
+  "faixa_titulo_problema": {
+    "pt-br": "Com problema",
+    "en": "Having trouble",
+    "es": "Con problemas"
+  },
+  "faixa_conta_desligada": {
+    "pt-br": "O bot desligou esta conta: {motivo} Depois de corrigir, ligue Ativa de novo.",
+    "en": "The bot turned this account off: {motivo} After fixing it, turn Active on again.",
+    "es": "El bot apagó esta cuenta: {motivo} Después de corregirlo, enciende Activa de nuevo."
+  },
+  "erro_adicionar_conta": {
+    "pt-br": "Não foi possível adicionar a conta.",
+    "en": "Could not add the account.",
+    "es": "No se pudo agregar la cuenta."
+  },
+  "erro_ativar": {
+    "pt-br": "Não foi possível ativar.",
+    "en": "Could not activate.",
+    "es": "No se pudo activar."
+  },
+  "erro_parar": {
+    "pt-br": "O bot não confirmou a parada. As contas podem continuar rodando.",
+    "en": "The bot did not confirm it stopped. The accounts may still be running.",
+    "es": "El bot no confirmó que se detuvo. Las cuentas pueden seguir en marcha."
+  },
+  "erro_pausar": {
+    "pt-br": "O bot não confirmou a pausa. As contas podem continuar rodando.",
+    "en": "The bot did not confirm the pause. The accounts may still be running.",
+    "es": "El bot no confirmó la pausa. Las cuentas pueden seguir en marcha."
+  },
+  "erro_retomar": {
+    "pt-br": "O bot não confirmou que voltou a rodar.",
+    "en": "The bot did not confirm it resumed.",
+    "es": "El bot no confirmó que volvió a funcionar."
+  },
+  "confirmar_descartar": {
+    "pt-br": "Você mudou alguma coisa e não salvou. Descartar as alterações?",
+    "en": "You changed something and did not save. Discard the changes?",
+    "es": "Cambiaste algo y no lo guardaste. ¿Descartar los cambios?"
+  },
+  "btn_descartar": {
+    "pt-br": "Descartar",
+    "en": "Discard",
+    "es": "Descartar"
+  },
+  "btn_continuar_editando": {
+    "pt-br": "Continuar editando",
+    "en": "Keep editing",
+    "es": "Seguir editando"
+  },
+  "erro_aba_quebrou": {
+    "pt-br": "Esta tela não abriu por um erro. O bot continua rodando, e o menu ao lado funciona.",
+    "en": "This screen failed to open. The bot keeps running, and the menu on the side still works.",
+    "es": "Esta pantalla no se abrió por un error. El bot sigue en marcha y el menú lateral funciona."
+  },
+  "btn_tentar_de_novo": {
+    "pt-br": "Tentar de novo",
+    "en": "Try again",
+    "es": "Intentar de nuevo"
+  },
+  "entrar_resumo": {
+    "pt-br": "{abertos} de {total} com o jogo aberto, {marcados} marcados",
+    "en": "{abertos} of {total} with the game open, {marcados} selected",
+    "es": "{abertos} de {total} con el juego abierto, {marcados} marcados"
+  },
+  "entrar_falta_jogo": {
+    "pt-br": "Nenhum jogo aberto. Inicie o bot primeiro.",
+    "en": "No game open. Start the bot first.",
+    "es": "Ningún juego abierto. Inicia el bot primero."
+  },
+  "entrar_falta_personagem": {
+    "pt-br": "Marque pelo menos um personagem",
+    "en": "Tick at least one character",
+    "es": "Marca al menos un personaje"
+  },
+  "entrar_falta_cave": {
+    "pt-br": "Escolha a cave",
+    "en": "Pick the cave",
+    "es": "Elige la cueva"
+  },
+  "erro_entrar_na_cave": {
+    "pt-br": "Não foi possível mandar entrar na cave.",
+    "en": "Could not send them into the cave.",
+    "es": "No se pudo mandar a entrar en la cueva."
+  },
+  "erro_parar_entrada": {
+    "pt-br": "Não foi possível parar a entrada.",
+    "en": "Could not stop entering.",
+    "es": "No se pudo detener la entrada."
+  },
+  "vazio_contas": {
+    "pt-br": "Nenhuma conta ainda. Clique em Adicionar conta e preencha login, senha e servidor na linha que aparecer.",
+    "en": "No accounts yet. Click Add account and fill in login, password and server on the row that appears.",
+    "es": "Todavía no hay cuentas. Haz clic en Agregar cuenta y completa usuario, contraseña y servidor en la fila que aparece."
+  },
+  "rotulo_so_login": {
+    "pt-br": "só login",
+    "en": "no role",
+    "es": "solo login"
+  },
+  "painel_fora_do_ar": {
+    "pt-br": "Fora do ar: o bot não está rodando esta conta",
+    "en": "Offline: the bot is not running this account",
+    "es": "Desconectada: el bot no está ejecutando esta cuenta"
+  },
+  "painel_funcao": {
+    "pt-br": "Função",
+    "en": "Role",
+    "es": "Función"
+  },
+  "painel_so_login": {
+    "pt-br": "Só login, sem função",
+    "en": "Login only, no role",
+    "es": "Solo login, sin función"
+  },
+  "painel_numeros_da_sessao": {
+    "pt-br": "Nesta sessão do bot",
+    "en": "In this bot session",
+    "es": "En esta sesión del bot"
+  },
+  "painel_runs": {
+    "pt-br": "Runs",
+    "en": "Runs",
+    "es": "Runs"
+  },
+  "painel_sucesso": {
+    "pt-br": "Sucesso",
+    "en": "Success",
+    "es": "Éxito"
+  },
+  "painel_falhas": {
+    "pt-br": "Falhas",
+    "en": "Failures",
+    "es": "Fallos"
+  },
+  "painel_relogins": {
+    "pt-br": "Relogins",
+    "en": "Relogins",
+    "es": "Relogins"
+  },
+  "painel_bolsa_livre": {
+    "pt-br": "Espaços livres",
+    "en": "Free bag slots",
+    "es": "Espacios libres"
+  },
+  "painel_no_ar_ha": {
+    "pt-br": "No ar há",
+    "en": "Online for",
+    "es": "En línea hace"
+  },
+  "painel_ultima_run": {
+    "pt-br": "Última run",
+    "en": "Last run",
+    "es": "Última run"
+  },
+  "painel_tempo_em_runs": {
+    "pt-br": "Tempo em runs",
+    "en": "Time in runs",
+    "es": "Tiempo en runs"
+  },
+  "painel_run_atual": {
+    "pt-br": "Run atual",
+    "en": "Current run",
+    "es": "Run actual"
+  },
+  "painel_ate_o_boss": {
+    "pt-br": "Até o boss",
+    "en": "To the boss",
+    "es": "Hasta el boss"
+  },
+  "painel_ultimas_linhas": {
+    "pt-br": "Últimas linhas desta conta",
+    "en": "Latest lines from this account",
+    "es": "Últimas líneas de esta cuenta"
+  },
+  "painel_sem_linhas": {
+    "pt-br": "Nenhuma linha desta conta ainda.",
+    "en": "No lines from this account yet.",
+    "es": "Aún no hay líneas de esta cuenta."
+  },
+  "btn_ver_log_da_conta": {
+    "pt-br": "Ver tudo no log",
+    "en": "See all in the log",
+    "es": "Ver todo en el registro"
+  },
+  "btn_editar_conta": {
+    "pt-br": "Editar configuração",
+    "en": "Edit settings",
+    "es": "Editar configuración"
+  },
+  "secao_atalhos": {
+    "pt-br": "Atalhos",
+    "en": "Shortcuts",
+    "es": "Atajos"
+  },
+  "secao_atalhos_desc": {
+    "pt-br": "As teclas da barra do jogo que o bot aperta. Esc limpa o campo.",
+    "en": "The game's bar keys the bot presses. Esc clears the field.",
+    "es": "Las teclas de la barra del juego que el bot presiona. Esc limpia el campo."
+  },
+  "secao_pocoes": {
+    "pt-br": "Vida e poções",
+    "en": "Health and potions",
+    "es": "Vida y pociones"
+  },
+  "secao_pet": {
+    "pt-br": "Pet",
+    "en": "Pet",
+    "es": "Mascota"
+  },
+  "secao_movimento": {
+    "pt-br": "Montaria e coleta",
+    "en": "Mount and pickup",
+    "es": "Montura y recolección"
+  },
+  "secao_time": {
+    "pt-br": "Time e reset",
+    "en": "Team and reset",
+    "es": "Equipo y reset"
+  },
+  "secao_bc_desc": {
+    "pt-br": "Como lutar com o boss e percorrer a cave.",
+    "en": "How to fight the boss and go through the cave.",
+    "es": "Cómo pelear con el boss y recorrer la cueva."
+  },
+  "secao_hh": {
+    "pt-br": "HH (Happiness Hall)",
+    "en": "HH (Happiness Hall)",
+    "es": "HH (Happiness Hall)"
+  },
+  "secao_hh_desc": {
+    "pt-br": "Os quatro bosses da HH: o reset, o combate e a limpeza do caminho.",
+    "en": "The four HH bosses: the reset, the fight and clearing the path.",
+    "es": "Los cuatro bosses de HH: el reset, el combate y la limpieza del camino."
+  },
+  "secao_macro": {
+    "pt-br": "Macro (APP)",
+    "en": "Macro (APP)",
+    "es": "Macro (APP)"
+  },
+  "secao_macro_desc": {
+    "pt-br": "A sequência de teclas do modo APP, o comportamento e o time.",
+    "en": "The APP mode key sequence, its behavior and the team.",
+    "es": "La secuencia de teclas del modo APP, su comportamiento y el equipo."
+  },
+  "campo_curar_antes_de_sair": {
+    "pt-br": "Curar até, antes de sair (%)",
+    "en": "Heal up to, before leaving (%)",
+    "es": "Curarse hasta, antes de salir (%)"
+  },
+  "explica_curar_antes_de_sair": {
+    "pt-br": "O bot se cura até esta vida, com a skill de cura ou a poção de HP, e só então começa a travessia.",
+    "en": "The bot heals up to this level, with the heal skill or the HP potion, and only then starts the run.",
+    "es": "El bot se cura hasta este nivel, con la skill de cura o la poción de HP, y solo entonces empieza el recorrido."
+  },
+  "campo_pocao_de_luta_abaixo": {
+    "pt-br": "Poção de luta abaixo de (%)",
+    "en": "Battle potion below (%)",
+    "es": "Poción de combate por debajo de (%)"
+  },
+  "explica_pocao_de_luta": {
+    "pt-br": "Em luta, só esta poção entra, e ela é reserva para o susto, não para manutenção.",
+    "en": "In a fight only this potion is used, and it is a reserve for emergencies, not upkeep.",
+    "es": "En combate solo se usa esta poción, y es reserva para el susto, no para mantenimiento."
+  },
+  "campo_abortar_luta_abaixo": {
+    "pt-br": "Abortar a luta abaixo de (%)",
+    "en": "Abort the fight below (%)",
+    "es": "Abandonar la pelea por debajo de (%)"
+  },
+  "explica_abortar_luta": {
+    "pt-br": "Abaixo disto o bot desiste da luta. Com os valores de fábrica, desistir vem antes da poção de luta.",
+    "en": "Below this the bot gives up the fight. With the default values, giving up comes before the battle potion.",
+    "es": "Por debajo de esto el bot abandona la pelea. Con los valores de fábrica, abandonar viene antes de la poción de combate."
+  },
+  "explica_comida_pet": {
+    "pt-br": "Em minutos, entre 40 e 60.",
+    "en": "In minutes, between 40 and 60.",
+    "es": "En minutos, entre 40 y 60."
+  },
+  "local_toda_cave": {
+    "pt-br": "Em toda cave",
+    "en": "In every cave",
+    "es": "En toda cueva"
+  },
+  "local_bc": {
+    "pt-br": "Na Bewitcher Cave",
+    "en": "In Bewitcher Cave",
+    "es": "En Bewitcher Cave"
+  },
+  "local_hh": {
+    "pt-br": "Na HH",
+    "en": "In HH",
+    "es": "En HH"
+  },
+  "local_app": {
+    "pt-br": "Na macro (APP)",
+    "en": "In the macro (APP)",
+    "es": "En la macro (APP)"
+  },
+  "chip_sem_tecla": {
+    "pt-br": "sem tecla",
+    "en": "no key",
+    "es": "sin tecla"
+  },
+  "btn_trocar_tecla": {
+    "pt-br": "trocar",
+    "en": "change",
+    "es": "cambiar"
+  },
+  "dica_trocar_em_atalhos": {
+    "pt-br": "Abre a aba Teclas, onde você escolhe esta tecla.",
+    "en": "Opens the Keys tab, where you pick this key.",
+    "es": "Abre la pestaña Teclas, donde eliges esta tecla."
+  },
+  "rotulo_usa_as_teclas": {
+    "pt-br": "Usa",
+    "en": "Uses",
+    "es": "Usa"
+  },
+  "btn_copiar_atalhos_de": {
+    "pt-br": "Copiar atalhos de…",
+    "en": "Copy shortcuts from…",
+    "es": "Copiar atajos de…"
+  },
+  "dica_copiar_atalhos": {
+    "pt-br": "Traz as teclas de outra conta para esta. Nada é gravado até você salvar.",
+    "en": "Brings another account's keys into this one. Nothing is saved until you save.",
+    "es": "Trae las teclas de otra cuenta a esta. Nada se guarda hasta que guardes."
+  },
+  "msg_atalhos_copiados": {
+    "pt-br": "Atalhos de {conta} copiados. Confira e salve.",
+    "en": "Shortcuts from {conta} copied. Check and save.",
+    "es": "Atajos de {conta} copiados. Revisa y guarda."
+  },
+  "erro_copiar_atalhos": {
+    "pt-br": "Não consegui ler os atalhos dessa conta.",
+    "en": "Could not read that account's shortcuts.",
+    "es": "No pude leer los atajos de esa cuenta."
+  },
+  "explica_limpar_bolsa_v2": {
+    "pt-br": "A cada tantas voltas da sequência, o bot abre o inventário e apaga os itens que reconhecer como lixo. 0 = nunca fazer isso.",
+    "en": "Every so many laps of the sequence, the bot opens the inventory and deletes the items it recognizes as junk. 0 = never do this.",
+    "es": "Cada tantas vueltas de la secuencia, el bot abre el inventario y borra los objetos que reconoce como basura. 0 = nunca hacer esto."
+  },
+  "aba_pocoes_pet": {
+    "pt-br": "Poções e pet",
+    "en": "Potions and pet",
+    "es": "Pociones y mascota"
+  },
+  "aba_venda_lixo": {
+    "pt-br": "Venda e lixo",
+    "en": "Selling and junk",
+    "es": "Venta y basura"
+  },
+  "bloco_acesso": {
+    "pt-br": "Acesso",
+    "en": "Access",
+    "es": "Acceso"
+  },
+  "desc_aba_personagem": {
+    "pt-br": "Como a conta entra no jogo, quem reseta as caves e como ela se move.",
+    "en": "How the account logs in, who resets the caves and how it moves.",
+    "es": "Cómo entra la cuenta al juego, quién resetea las cuevas y cómo se mueve."
+  },
+  "desc_aba_pocoes_pet": {
+    "pt-br": "O que mantém o personagem de pé: quando curar, a poção de luta e o pet.",
+    "en": "What keeps the character alive: when to heal, the battle potion and the pet.",
+    "es": "Lo que mantiene al personaje en pie: cuándo curarse, la poción de combate y la mascota."
+  },
+  "desc_aba_venda_lixo": {
+    "pt-br": "Tudo o que acontece com a bolsa, lugar por lugar: quando vender e o que jogar fora.",
+    "en": "Everything that happens to the bag, place by place: when to sell and what to throw out.",
+    "es": "Todo lo que pasa con la bolsa, lugar por lugar: cuándo vender y qué tirar."
+  },
+  "rotulo_em_uso": {
+    "pt-br": "em uso",
+    "en": "in use",
+    "es": "en uso"
+  },
+  "dica_funcao_em_uso": {
+    "pt-br": "É a função ligada nesta conta: é esta aba que vale agora.",
+    "en": "It's the role enabled on this account: this tab is the one that applies now.",
+    "es": "Es la función activada en esta cuenta: esta pestaña es la que vale ahora."
+  },
+  "dica_trocar_de_versao": {
+    "pt-br": "Troca só a tela: o bot continua rodando as contas. Com o editor aberto, salve ou cancele antes.",
+    "en": "Switches only the screen: the bot keeps running the accounts. With the editor open, save or cancel first.",
+    "es": "Cambia solo la pantalla: el bot sigue ejecutando las cuentas. Con el editor abierto, guarda o cancela antes."
+  },
+  "nav_cliente_e_diagnostico": {
+    "pt-br": "Cliente e diagnóstico",
+    "en": "Client and diagnostics",
+    "es": "Cliente y diagnóstico"
+  },
+  "nav_cliente_e_diagnostico_curto": {
+    "pt-br": "Cliente e diag.",
+    "en": "Client & diag.",
+    "es": "Cliente y diag."
+  },
+  "desc_aba_personagem_v3": {
+    "pt-br": "Vale para todas as caves: acesso, time e reset, pet, bolsa e poções.",
+    "en": "Applies to every cave: access, team and reset, pet, bag and potions.",
+    "es": "Vale para todas las cuevas: acceso, equipo y reset, mascota, bolsa y pociones."
+  },
+  "desc_aba_bc_v3": {
+    "pt-br": "O boss, o caminho e a venda da Bewitcher Cave.",
+    "en": "The boss, the path and the selling in Bewitcher Cave.",
+    "es": "El boss, el camino y la venta de Bewitcher Cave."
+  },
+  "desc_aba_hh_v3": {
+    "pt-br": "O combate, o lixo e a venda da HH.",
+    "en": "The fight, the junk and the selling in HH.",
+    "es": "El combate, la basura y la venta de HH."
+  },
+  "tut_selo": {
+    "pt-br": "Primeiros passos",
+    "en": "First steps",
+    "es": "Primeros pasos"
+  },
+  "tut_hero_titulo": {
+    "pt-br": "Seu bot rodando",
+    "en": "Your bot running",
+    "es": "Tu bot funcionando"
+  },
+  "tut_hero_destaque": {
+    "pt-br": "em 5 passos.",
+    "en": "in 5 steps.",
+    "es": "en 5 pasos."
+  },
+  "tut_hero_texto": {
+    "pt-br": "Aponte o jogo, cadastre a conta, escolha a função, ajuste as teclas e clique em Iniciar. Os números na imagem mostram onde clicar.",
+    "en": "Point to the game, add the account, choose the role, adjust the keys and click Start. The numbers in the picture show where to click.",
+    "es": "Indica el juego, agrega la cuenta, elige la función, ajusta las teclas y haz clic en Iniciar. Los números de la imagen muestran dónde hacer clic."
+  },
+  "tut_abrir_guia": {
+    "pt-br": "Abrir guia completo",
+    "en": "Open full guide",
+    "es": "Abrir guía completa"
+  },
+  "tut_abrindo_guia": {
+    "pt-br": "Abrindo o guia…",
+    "en": "Opening the guide…",
+    "es": "Abriendo la guía…"
+  },
+  "tut_nota_offline": {
+    "pt-br": "Abre no navegador padrão e funciona sem internet.",
+    "en": "Opens in your default browser and works offline.",
+    "es": "Se abre en el navegador predeterminado y funciona sin internet."
+  },
+  "tut_erro_abrir": {
+    "pt-br": "Não foi possível abrir o guia. Tente de novo.",
+    "en": "Could not open the guide. Try again.",
+    "es": "No se pudo abrir la guía. Inténtalo de nuevo."
+  },
+  "tut_capa_grupo": {
+    "pt-br": "Meu grupo",
+    "en": "My group",
+    "es": "Mi grupo"
+  },
+  "tut_capa_legenda": {
+    "pt-br": "Os números seguem os passos abaixo.",
+    "en": "The numbers match the steps below.",
+    "es": "Los números siguen los pasos de abajo."
+  },
+  "tut_trilha_titulo": {
+    "pt-br": "Por onde começar",
+    "en": "Where to start",
+    "es": "Por dónde empezar"
+  },
+  "tut_trilha_contagem": {
+    "pt-br": "5 passos",
+    "en": "5 steps",
+    "es": "5 pasos"
+  },
+  "tut_passo1_titulo": {
+    "pt-br": "Aponte o jogo",
+    "en": "Point to the game",
+    "es": "Indica el juego"
+  },
+  "tut_passo1_desc": {
+    "pt-br": "Abra como administrador. Em Cliente e diagnóstico, clique em Procurar, escolha a pasta do Talisman Online e Salvar.",
+    "en": "Open it as administrator. In Client and diagnostics, click Browse, pick the Talisman Online folder and Save.",
+    "es": "Ábralo como administrador. En Cliente y diagnóstico, haga clic en Buscar, elija la carpeta de Talisman Online y Guardar."
+  },
+  "tut_passo2_titulo": {
+    "pt-br": "Cadastre a conta",
+    "en": "Add the account",
+    "es": "Agrega la cuenta"
+  },
+  "tut_passo2_desc": {
+    "pt-br": "Clique em Adicionar conta. Na linha nova, digite Login e Senha (Enter grava) e escolha o Servidor.",
+    "en": "Click Add account. On the new row, type Login and Password (Enter saves) and pick the Server.",
+    "es": "Haz clic en Agregar cuenta. En la fila nueva, escribe Usuario y Contraseña (Enter guarda) y elige el Servidor."
+  },
+  "tut_passo3_titulo": {
+    "pt-br": "Escolha a função",
+    "en": "Choose the role",
+    "es": "Elige la función"
+  },
+  "tut_passo3_desc": {
+    "pt-br": "Clique em BC, HH ou APP na coluna Função.",
+    "en": "Click BC, HH or APP in the Role column.",
+    "es": "Haz clic en BC, HH o APP en la columna Función."
+  },
+  "tut_passo4_titulo": {
+    "pt-br": "Ajuste as teclas",
+    "en": "Adjust the keys",
+    "es": "Ajusta las teclas"
+  },
+  "tut_passo4_desc": {
+    "pt-br": "Em Editar › Teclas, preencha Montaria, um Ataque e Poção HP ou Healing Spell. Salve.",
+    "en": "In Edit › Keys, fill in Mount, one Attack and HP Potion or Healing Spell. Save.",
+    "es": "En Editar › Teclas, complete Montura, un Ataque y Poción HP o Healing Spell. Guarde."
+  },
+  "tut_passo5_titulo": {
+    "pt-br": "Clique em Iniciar",
+    "en": "Click Start",
+    "es": "Haz clic en Iniciar"
+  },
+  "tut_passo5_desc": {
+    "pt-br": "O botão fica no menu à esquerda. Quando a conta entra no jogo, aparece uma bolinha verde ao lado do login.",
+    "en": "The button is in the left menu. Once the account is in the game, a green dot shows next to the login.",
+    "es": "El botón está en el menú de la izquierda. Cuando la cuenta entra al juego, aparece un punto verde junto al usuario."
+  },
+  "tut_capa_so_login": {
+    "pt-br": "só login",
+    "en": "login only",
+    "es": "solo login"
+  },
+  "nav_tutorial": {
+    "pt-br": "Tutorial",
+    "en": "Tutorial",
+    "es": "Tutorial"
+  },
+  "nav_grupo_ajuda": {
+    "pt-br": "Ajuda",
+    "en": "Help",
+    "es": "Ayuda"
+  },
+  "titulo_tutorial": {
+    "pt-br": "Tutorial",
+    "en": "Tutorial",
+    "es": "Tutorial"
+  },
+  "subtitulo_tutorial": {
+    "pt-br": "Os primeiros passos em poucos minutos. Cada opção, explicada, está no guia completo.",
+    "en": "The first steps in a few minutes. Every option, explained, is in the full guide.",
+    "es": "Los primeros pasos en pocos minutos. Cada opción, explicada, está en la guía completa."
+  },
+  "btn_macro_exportar": {
+    "pt-br": "Exportar macro",
+    "en": "Export macro",
+    "es": "Exportar macro"
+  },
+  "btn_macro_importar": {
+    "pt-br": "Importar macro",
+    "en": "Import macro",
+    "es": "Importar macro"
+  },
+  "msg_macro_exportada": {
+    "pt-br": "Macro exportada.",
+    "en": "Macro exported.",
+    "es": "Macro exportada."
+  },
+  "msg_macro_importada": {
+    "pt-br": "Macro importada no formulário. Salve a conta para aplicar.",
+    "en": "Macro imported into the form. Save the account to apply it.",
+    "es": "Macro importada en el formulario. Guarda la cuenta para aplicarla."
+  },
+  "confirmar_importar_macro": {
+    "pt-br": "Substituir a macro atual pela macro exportada de {conta}? A alteração fica no formulário até você salvar.",
+    "en": "Replace the current macro with the one exported from {conta}? The change stays in the form until you save.",
+    "es": "¿Reemplazar la macro actual por la exportada de {conta}? El cambio queda en el formulario hasta que guardes."
+  },
+  "campo_modo_macro_time": {
+    "pt-br": "Macro do time",
+    "en": "Team macro",
+    "es": "Macro del equipo"
+  },
+  "opt_time_copiar_macro": {
+    "pt-br": "Copiar macro do líder",
+    "en": "Copy leader's macro",
+    "es": "Copiar macro del líder"
+  },
+  "opt_time_macro_individual": {
+    "pt-br": "Cada conta usa sua própria macro",
+    "en": "Each account uses its own macro",
+    "es": "Cada cuenta usa su propia macro"
+  },
+  "dica_time_macro_individual": {
+    "pt-br": "Configure e salve uma macro em cada conta do time. Use Exportar e Importar macro para reaproveitar uma sequência.",
+    "en": "Configure and save a macro for every team account. Use Export and Import Macro to reuse a sequence.",
+    "es": "Configura y guarda una macro en cada cuenta del equipo. Usa Exportar e Importar macro para reutilizar una secuencia."
+  },
+  "painel_alvo": {
+    "pt-br": "Alvo",
+    "en": "Target",
+    "es": "Objetivo"
+  },
+  "lixo_itens_para_apagar": {
+    "pt-br": "itens para apagar",
+    "en": "items to delete",
+    "es": "objetos para borrar"
+  },
+  "msg_conta_adicionada_inativa": {
+    "pt-br": "Conta adicionada desligada, porque o bot está rodando. Preencha e ligue Ativa quando estiver pronta.",
+    "en": "Account added switched off, because the bot is running. Fill it in and turn on Active when ready.",
+    "es": "Cuenta agregada desactivada, porque el bot está en marcha. Complétela y active Activa cuando esté lista."
+  },
+  "selo_parada": {
+    "pt-br": "Parada",
+    "en": "Stopped",
+    "es": "Detenida"
+  },
+  "dica_conta_parada": {
+    "pt-br": "PARADA até você agir: {motivo}",
+    "en": "STOPPED until you act: {motivo}",
+    "es": "DETENIDA hasta que actúes: {motivo}"
+  },
+  "aba_pcp": {
+    "pt-br": "PCP",
+    "en": "PCP",
+    "es": "PCP"
+  },
+  "desc_aba_pcp": {
+    "pt-br": "O que é só do PCP: fases, dado, extras, correio e poção de mana. O resto é da conta.",
+    "en": "What is specific to PCP: phases, dice, extras, mail and mana potion. The rest comes from the account.",
+    "es": "Lo propio del PCP: fases, dado, extras, correo y poción de maná. Lo demás es de la cuenta."
+  },
+  "dica_eco_pcp": {
+    "pt-br": "PCP: Purple Cloud Palace em time de 5, com o líder tanker e a Fada seguindo.",
+    "en": "PCP: Purple Cloud Palace with a 5-account team, tanker leader and the Fairy following.",
+    "es": "PCP: Purple Cloud Palace con equipo de 5, líder tanque y el Hada siguiendo."
+  },
+  "grupo_pcp_fases": {
+    "pt-br": "Tempo das fases",
+    "en": "Phase time",
+    "es": "Tiempo de las fases"
+  },
+  "campo_pcp_fase1": {
+    "pt-br": "Fase 1 (segundos)",
+    "en": "Phase 1 (seconds)",
+    "es": "Fase 1 (segundos)"
+  },
+  "campo_pcp_fase2": {
+    "pt-br": "Fase 2 (segundos)",
+    "en": "Phase 2 (seconds)",
+    "es": "Fase 2 (segundos)"
+  },
+  "ajuda_pcp_fase": {
+    "pt-br": "Tempo máximo para limpar a fase. Passou disso, o grupo segue para o boss. Os valores vêm do RaaskiBot e precisam ser ajustados no jogo.",
+    "en": "Maximum time to clear the phase. Past that, the group moves on to the boss. The values come from RaaskiBot and need tuning in the game.",
+    "es": "Tiempo máximo para limpiar la fase. Pasado eso, el grupo sigue hacia el boss. Los valores vienen de RaaskiBot y hay que ajustarlos en el juego."
+  },
+  "dica_pcp_combate_do_bc": {
+    "pt-br": "Intervalo de ataque, AoE e venda são os da aba BC.",
+    "en": "Attack interval, AoE and selling are the ones from the BC tab.",
+    "es": "Intervalo de ataque, AoE y venta son los de la pestaña BC."
+  },
+  "grupo_pcp_extras": {
+    "pt-br": "Extras",
+    "en": "Extras",
+    "es": "Extras"
+  },
+  "ck_pcp_golden": {
+    "pt-br": "Ligar a distribuição Golden (dados) antes de entrar",
+    "en": "Turn on Golden distribution (dice) before entering",
+    "es": "Activar la distribución Golden (dados) antes de entrar"
+  },
+  "ajuda_pcp_golden": {
+    "pt-br": "Só o líder usa. Com ela, o loot vai para o dado em vez de cair para quem estiver perto.",
+    "en": "Only the leader uses it. With it, loot goes to a dice roll instead of whoever is closest.",
+    "es": "Solo lo usa el líder. Con ella, el botín va al dado en vez de a quien esté cerca."
+  },
+  "ck_pcp_coragem": {
+    "pt-br": "Usar o pacote de Courage",
+    "en": "Use the Courage pack",
+    "es": "Usar el paquete de Courage"
+  },
+  "ajuda_pcp_coragem": {
+    "pt-br": "Usa (clique direito) todo pacote de Courage que houver na bolsa: ao entrar na cave, depois de cada dado e no fim da run. Desmarcada, o pacote só fica na bolsa. Ligada, o pacote nunca vai por correio.",
+    "en": "Uses (right click) every Courage pack in the bag: on entering the cave, after each dice roll and at the end of the run. Unchecked, the pack just stays in the bag. Checked, the pack is never mailed.",
+    "es": "Usa (clic derecho) todo paquete de Courage de la bolsa: al entrar en la cueva, tras cada dado y al final de la run. Desmarcada, el paquete solo queda en la bolsa. Marcada, el paquete nunca va por correo."
+  },
+  "ck_pcp_pedra": {
+    "pt-br": "Usar a Teleport Stone (correio)",
+    "en": "Use the Teleport Stone (mail)",
+    "es": "Usar la Teleport Stone (correo)"
+  },
+  "ajuda_pcp_pedra": {
+    "pt-br": "Vai ao correio com a Teleport Stone em vez de andar.",
+    "en": "Goes to the mail with the Teleport Stone instead of walking.",
+    "es": "Va al correo con la Teleport Stone en vez de caminar."
+  },
+  "grupo_pcp_dado": {
+    "pt-br": "Dado e abandono",
+    "en": "Roll and pass",
+    "es": "Dado y abandono"
+  },
+  "grupo_pcp_correio": {
+    "pt-br": "Correio",
+    "en": "Mail",
+    "es": "Correo"
+  },
+  "ck_pcp_correio": {
+    "pt-br": "Mandar itens pelo correio",
+    "en": "Send items by mail",
+    "es": "Enviar objetos por correo"
+  },
+  "ajuda_pcp_correio": {
+    "pt-br": "Manda os itens da lista ao destinatário quando juntar o limite, no máximo uma vez por intervalo.",
+    "en": "Sends the listed items to the recipient once the limit is reached, at most once per interval.",
+    "es": "Envía los objetos de la lista al destinatario al juntar el límite, como máximo una vez por intervalo."
+  },
+  "campo_pcp_destinatario": {
+    "pt-br": "Destinatário",
+    "en": "Recipient",
+    "es": "Destinatario"
+  },
+  "campo_pcp_correio_limite": {
+    "pt-br": "Mandar a partir de (itens)",
+    "en": "Send from (items)",
+    "es": "Enviar desde (objetos)"
+  },
+  "campo_pcp_correio_cada": {
+    "pt-br": "No máximo a cada (min)",
+    "en": "At most every (min)",
+    "es": "Como máximo cada (min)"
+  },
+  "grupo_pcp_hp": {
+    "pt-br": "Poção de vida em batalha",
+    "en": "Battle HP potion",
+    "es": "Poción de vida en batalla"
+  },
+  "campo_pcp_hp_pct": {
+    "pt-br": "Beber abaixo de (vida)",
+    "en": "Drink below (HP)",
+    "es": "Beber por debajo de (vida)"
+  },
+  "grupo_pcp_mana": {
+    "pt-br": "Poção de mana",
+    "en": "Mana potion",
+    "es": "Poción de maná"
+  },
+  "campo_pcp_tecla_mana": {
+    "pt-br": "Tecla da poção de mana",
+    "en": "Mana potion key",
+    "es": "Tecla de la poción de maná"
+  },
+  "ajuda_pcp_mana": {
+    "pt-br": "Deixe vazia para não usar. Vale só no PCP: a BC e a HH não bebem poção de mana em batalha.",
+    "en": "Leave empty to not use it. It applies only in PCP: BC and HH do not drink mana potions in battle.",
+    "es": "Déjela vacía para no usarla. Vale solo en el PCP: la BC y la HH no beben poción de maná en batalla."
+  },
+  "campo_pcp_mana_pct": {
+    "pt-br": "Beber abaixo de",
+    "en": "Drink below",
+    "es": "Beber por debajo de"
+  },
+  "campo_posicao_fixa": {
+    "pt-br": "Coordenada fixa",
+    "en": "Fixed coordinate",
+    "es": "Coordenada fija"
+  },
+  "rotulo_sem_posicao_fixa": {
+    "pt-br": "sem coordenada fixa",
+    "en": "no fixed coordinate",
+    "es": "sin coordenada fija"
+  },
+  "dica_posicao_fixa": {
+    "pt-br": "Se você salvar com X e Y como estão, o bot lê a posição do personagem no jogo. Se digitar X e Y, ele grava o que você digitou (vale em qualquer mapa). Quem é membro de time usa a coordenada do líder.",
+    "en": "If you save with X and Y as they are, the bot reads the character's position in the game. If you type X and Y, it saves what you typed (works on any map). Team members use the leader's coordinate.",
+    "es": "Si guarda con X e Y como están, el bot lee la posición del personaje en el juego. Si escribe X e Y, guarda lo que escribió (vale en cualquier mapa). Los miembros de un equipo usan la coordenada del líder."
+  },
+  "dica_posicao_fixa_travada": {
+    "pt-br": "Pare o APP desta conta para mudar a coordenada fixa.",
+    "en": "Stop this account's APP to change the fixed coordinate.",
+    "es": "Detenga el APP de esta cuenta para cambiar la coordenada fija."
+  },
+  "btn_apagar": {
+    "pt-br": "Apagar",
+    "en": "Delete",
+    "es": "Borrar"
+  },
+  "msg_posicao_fixa_salva": {
+    "pt-br": "Coordenada fixa salva.",
+    "en": "Fixed coordinate saved.",
+    "es": "Coordenada fija guardada."
+  },
+  "msg_posicao_fixa_apagada": {
+    "pt-br": "Coordenada fixa apagada.",
+    "en": "Fixed coordinate deleted.",
+    "es": "Coordenada fija borrada."
+  },
+  "campo_mortes_para_parar": {
+    "pt-br": "Parar após (mortes)",
+    "en": "Stop after (deaths)",
+    "es": "Detener tras (muertes)"
+  },
+  "campo_mortes_para_parar_title": {
+    "pt-br": "Quantas mortes seguidas fazem o APP desta conta parar. A morte só conta quando o personagem revive; até lá ele volta ao ponto (montado, se a tecla da montaria estiver cadastrada). Reviver pela Fada não conta. A contagem zera depois de 2 h sem morrer.",
+    "en": "How many deaths in a row make this account's APP stop. A death only counts once the character revives; until then it returns to the spot (mounted, if the mount key is set). Being revived by the Fairy does not count. The count resets after 2 h without dying.",
+    "es": "Cuántas muertes seguidas hacen que el APP de esta cuenta se detenga. La muerte solo cuenta cuando el personaje revive; hasta entonces vuelve al punto (montado, si la tecla de la montura está registrada). Revivir con el Hada no cuenta. La cuenta se reinicia tras 2 h sin morir."
+  },
+  "confirmar_trocar_funcao": {
+    "pt-br": "A conta \"{conta}\" está fazendo {de} agora.\nTrocar para {para}? Ela vai parar o que está fazendo (uma run da cave em andamento se perde).",
+    "en": "The account \"{conta}\" is doing {de} right now.\nSwitch to {para}? It will stop what it is doing (a cave run in progress is lost).",
+    "es": "La cuenta \"{conta}\" está haciendo {de} ahora.\n¿Cambiar a {para}? Dejará de hacer lo que está haciendo (una run de cueva en curso se pierde)."
+  },
+  "btn_trocar_funcao": {
+    "pt-br": "Trocar para {para}",
+    "en": "Switch to {para}",
+    "es": "Cambiar a {para}"
+  },
+  "btn_manter_funcao": {
+    "pt-br": "Manter {de}",
+    "en": "Keep {de}",
+    "es": "Mantener {de}"
+  },
+  "lixo_titulo_pcp": {
+    "pt-br": "Itens do dado do PCP",
+    "en": "PCP dice items",
+    "es": "Objetos del dado del PCP"
+  },
+  "lixo_sub_pcp": {
+    "pt-br": "Marcado rola o dado; o resto é abandonado",
+    "en": "Checked items are rolled for; the rest are passed",
+    "es": "Marcado tira el dado; el resto se abandona"
+  },
+  "lixo_para_dado": {
+    "pt-br": "no dado",
+    "en": "rolled for",
+    "es": "al dado"
+  },
+  "lixo_nenhum_dado": {
+    "pt-br": "nenhum marcado: o bot não mexe na janela de dado",
+    "en": "none checked: the bot leaves the dice window alone",
+    "es": "ninguno marcado: el bot no toca la ventana de dado"
+  },
+  "filtro_lixo_dado": {
+    "pt-br": "Dado",
+    "en": "Roll",
+    "es": "Dado"
+  },
+  "filtro_lixo_abandona": {
+    "pt-br": "Abandona",
+    "en": "Passes",
+    "es": "Abandona"
+  },
+  "btn_lixo_dado": {
+    "pt-br": "Dado nos visíveis",
+    "en": "Roll for the visible ones",
+    "es": "Dado en los visibles"
+  },
+  "btn_lixo_abandonar": {
+    "pt-br": "Abandonar os visíveis",
+    "en": "Pass on the visible ones",
+    "es": "Abandonar los visibles"
+  },
+  "selo_lixo_dado": {
+    "pt-br": "dado",
+    "en": "roll",
+    "es": "dado"
+  },
+  "lixo_nota_pcp": {
+    "pt-br": "Vale na próxima janela de dado, sem religar o bot. Item fora da pasta é abandonado. O envelope marca o que vai por correio.",
+    "en": "Takes effect on the next dice window, without restarting the bot. An item outside the folder is passed. The envelope marks what goes by mail.",
+    "es": "Vale en la próxima ventana de dado, sin reiniciar el bot. Un objeto fuera de la carpeta se abandona. El sobre marca lo que va por correo."
+  },
+  "btn_itens_do_dado": {
+    "pt-br": "Escolher os itens do dado…",
+    "en": "Choose the dice items…",
+    "es": "Elegir los objetos del dado…"
+  },
+  "btn_itens_do_dado_title": {
+    "pt-br": "Marque item a item o que esta conta rola no dado. O resto é abandonado, e o que não está na pasta data/templates/loot_pcp também. Sem nenhum marcado, a conta não mexe na janela de dado. Item novo: ponha o PNG do ícone nessa pasta.",
+    "en": "Check, item by item, what this account rolls for. The rest is passed, and so is anything not in the data/templates/loot_pcp folder. With nothing checked, the account leaves the dice window alone. New item: drop the icon PNG into that folder.",
+    "es": "Marca objeto por objeto lo que esta cuenta tira al dado. El resto se abandona, y también lo que no está en la carpeta data/templates/loot_pcp. Sin nada marcado, la cuenta no toca la ventana de dado. Objeto nuevo: pon el PNG del icono en esa carpeta."
+  },
+  "cartao_pacotes_hoje": {
+    "pt-br": "Pacotes de Courage hoje",
+    "en": "Courage packs opened today",
+    "es": "Paquetes de Courage hoy"
+  },
+  "cartao_dado_hoje": {
+    "pt-br": "Itens ganhos no dado hoje",
+    "en": "Items won on the dice today",
+    "es": "Objetos ganados en el dado hoy"
+  },
+  "cartao_falhas_motivo_hoje": {
+    "pt-br": "Falhas por motivo hoje",
+    "en": "Failures by reason today",
+    "es": "Fallos por motivo hoy"
+  },
+  "nota_pcp_correio_lista": {
+    "pt-br": "Os itens que vão por correio se marcam na janela de itens do dado (botão do envelope no item de Dado).",
+    "en": "Pick the mail items in the dice items window (envelope button on a rolled item).",
+    "es": "Los objetos del correo se marcan en la ventana de objetos del dado (botón del sobre en un objeto de dado)."
+  },
+  "lixo_para_correio": {
+    "pt-br": "por correio",
+    "en": "by mail",
+    "es": "por correo"
+  },
+  "btn_lixo_correio_title": {
+    "pt-br": "Mandar este item pelo correio (só item de Dado)",
+    "en": "Send this item by mail (rolled items only)",
+    "es": "Enviar este objeto por correo (solo objetos de dado)"
+  },
+  "btn_lixo_correio_travado": {
+    "pt-br": "Indisponível para correio: com \"usar pacote de Courage\" ligado o pacote é aberto, não enviado",
+    "en": "Unavailable for mail: with \"use Courage package\" on, the package is opened, not mailed",
+    "es": "No disponible para correo: con \"usar paquete de Courage\" activado el paquete se abre, no se envía"
+  },
+  "btn_atualizar_title": {
+    "pt-br": "Atualizar para a versão {versao}",
+    "en": "Update to version {versao}",
+    "es": "Actualizar a la versión {versao}"
+  },
+  "msg_atualizacao_disponivel": {
+    "pt-br": "Nova versão do BlazesBot disponível ({versao}). O bot continua rodando normalmente.",
+    "en": "A new BlazesBot version is available ({versao}). The bot keeps running normally.",
+    "es": "Nueva versión de BlazesBot disponible ({versao}). El bot sigue funcionando normalmente."
+  },
+  "confirmar_atualizar": {
+    "pt-br": "Atualizar para a versão {versao}? As contas param, o BlazesBot fecha e abre de novo sozinho. Suas contas e configurações ficam.",
+    "en": "Update to version {versao}? Accounts stop, BlazesBot closes and reopens by itself. Your accounts and settings are kept.",
+    "es": "¿Actualizar a la versión {versao}? Las cuentas se detienen, BlazesBot se cierra y se vuelve a abrir solo. Tus cuentas y ajustes se conservan."
+  },
+  "msg_atualizando": {
+    "pt-br": "Baixando a atualização...",
+    "en": "Downloading the update...",
+    "es": "Descargando la actualización..."
+  },
+  "msg_atualizacao_falhou": {
+    "pt-br": "A atualização falhou: {erro}",
+    "en": "The update failed: {erro}",
+    "es": "La actualización falló: {erro}"
+  },
+  "btn_atualizar_agora": {
+    "pt-br": "Atualizar agora",
+    "en": "Update now",
+    "es": "Actualizar ahora"
+  },
+  "btn_atualizar_depois": {
+    "pt-br": "Atualizar depois",
+    "en": "Update later",
+    "es": "Actualizar después"
+  },
+  "versao_dev": {
+    "pt-br": "versão dev",
+    "en": "dev build",
+    "es": "versión dev"
+  },
+  "aba_hollow": {
+    "pt-br": "Hollow",
+    "en": "Hollow",
+    "es": "Hollow"
+  },
+  "desc_aba_hollow": {
+    "pt-br": "O que é só do Hollow, do LW e da quest de Super Skill. O time, as teclas e os números de combate são da conta.",
+    "en": "What is specific to Hollow, LW and the Super Skill quest. Team, keys and combat numbers come from the account.",
+    "es": "Lo propio del Hollow, el LW y la misión de Super Skill. El equipo, las teclas y los números de combate son de la cuenta."
+  },
+  "dica_eco_hollow": {
+    "pt-br": "Hollow: Hollow Demon Ghost em grupo, LW e quest de Super Skill.",
+    "en": "Hollow: Hollow Demon Ghost in a group, LW and the Super Skill quest.",
+    "es": "Hollow: Hollow Demon Ghost en grupo, LW y la misión de Super Skill."
+  },
+  "grupo_hollow_time": {
+    "pt-br": "Time",
+    "en": "Team",
+    "es": "Equipo"
+  },
+  "ajuda_hollow_time": {
+    "pt-br": "O time é a lista da aba Time. Quem tem a lista é a líder; ao iniciar, ela coloca a função Hollow em cada conta da lista. Sem lista e fora de lista, a conta roda sozinha.",
+    "en": "The team is the list on the Team tab. The account holding the list is the leader; on start, she sets the Hollow function on each account listed. With no list and on no list, the account runs alone.",
+    "es": "El equipo es la lista de la pestaña Equipo. Quien tiene la lista es la líder; al iniciar, pone la función Hollow en cada cuenta de la lista. Sin lista y fuera de lista, la cuenta juega sola."
+  },
+  "dica_hollow_lider": {
+    "pt-br": "Líder, com {n} conta(s) na lista do time.",
+    "en": "Leader, with {n} account(s) on the team list.",
+    "es": "Líder, con {n} cuenta(s) en la lista del equipo."
+  },
+  "dica_hollow_membro": {
+    "pt-br": "Membro: esta conta está na lista de outra conta com a função Hollow.",
+    "en": "Member: this account is on the list of another account with the Hollow function.",
+    "es": "Miembro: esta cuenta está en la lista de otra con la función Hollow."
+  },
+  "btn_hollow_editar_time": {
+    "pt-br": "Editar o time",
+    "en": "Edit team",
+    "es": "Editar el equipo"
+  },
+  "btn_hollow_reset": {
+    "pt-br": "Reset State",
+    "en": "Reset State",
+    "es": "Reset State"
+  },
+  "dica_hollow_reset": {
+    "pt-br": "Volta a etapa e a run ao começo, nesta conta e no grupo dela. Vale na hora.",
+    "en": "Sets the stage and run back to the start, on this account and its group. Applies at once.",
+    "es": "Vuelve la etapa y la run al principio, en esta cuenta y en su grupo. Se aplica al momento."
+  },
+  "msg_hollow_resetado": {
+    "pt-br": "Hollow State zerado.",
+    "en": "Hollow State reset.",
+    "es": "Hollow State reiniciado."
+  },
+  "erro_hollow_reset": {
+    "pt-br": "Não consegui zerar o Hollow State.",
+    "en": "Could not reset the Hollow State.",
+    "es": "No se pudo reiniciar el Hollow State."
+  },
+  "grupo_hollow_config": {
+    "pt-br": "Rotina",
+    "en": "Routine",
+    "es": "Rutina"
+  },
+  "ck_hollow_run": {
+    "pt-br": "Hollow",
+    "en": "Hollow",
+    "es": "Hollow"
+  },
+  "ck_hollow_kite": {
+    "pt-br": "Kite (ataque à distância com segurança)",
+    "en": "Kite Mode (safe ranged attack)",
+    "es": "Kite (ataque a distancia seguro)"
+  },
+  "ck_hollow_weak": {
+    "pt-br": "Ficar seguro (não ataca o chefe)",
+    "en": "Stay Safe (doesn't attack the boss)",
+    "es": "Quedarse seguro (no ataca al jefe)"
+  },
+  "ck_hollow_conta_fraca": {
+    "pt-br": "Conta fraca (anda atrás das fortes)",
+    "en": "Weak account (walks behind the strong ones)",
+    "es": "Cuenta débil (camina detrás de las fuertes)"
+  },
+  "ajuda_hollow_conta_fraca": {
+    "pt-br": "Só no Hollow. Na rota dentro do SSC, esta conta nunca vai na frente: espera uma conta forte abrir caminho, e a forte para e espera se esta ficar para trás. Na limpeza dos mobs antes do chefe ela não faz nada; se for fada, cura o time só depois da limpeza, para todos chegarem cheios ao chefe.",
+    "en": "Hollow only. On the route inside the SSC, this account never goes first: it waits for a strong account to clear the way, and the strong one stops and waits if this one falls behind. During the mob clearing before the boss it does nothing; if it is a fairy, it heals the team only after the clearing, so everyone reaches the boss at full health.",
+    "es": "Solo en el Hollow. En la ruta dentro del SSC, esta cuenta nunca va delante: espera a que una cuenta fuerte abra camino, y la fuerte se detiene y espera si esta se queda atrás. En la limpieza de mobs antes del jefe no hace nada; si es hada, cura al equipo solo después de la limpieza, para que todos lleguen llenos al jefe."
+  },
+  "ck_hollow_lw": {
+    "pt-br": "LW",
+    "en": "LW",
+    "es": "LW"
+  },
+  "ck_hollow_exchange": {
+    "pt-br": "Trocar Courage por Soul Bell",
+    "en": "Exchange Courage for Soul Bell",
+    "es": "Cambiar Courage por Soul Bell"
+  },
+  "ck_hollow_super": {
+    "pt-br": "Quest de Super Skill depois das runs",
+    "en": "Super Skill quest after finishing runs",
+    "es": "Misión de Super Skill tras las runs"
+  },
+  "ck_hollow_start_bc": {
+    "pt-br": "Iniciar a BC ao terminar",
+    "en": "Start BC automatically when finished",
+    "es": "Iniciar la BC al terminar"
+  },
+  "grupo_hollow_fada": {
+    "pt-br": "Fada",
+    "en": "Fairy",
+    "es": "Hada"
+  },
+  "ajuda_hollow_fada": {
+    "pt-br": "Só vale para personagem da classe Fada.",
+    "en": "Only applies to Fairy class characters.",
+    "es": "Solo vale para personajes de clase Hada."
+  },
+  "opt_hollow_fada_dano": {
+    "pt-br": "Dano",
+    "en": "Damage",
+    "es": "Daño"
+  },
+  "opt_hollow_fada_cura": {
+    "pt-br": "Só cura",
+    "en": "Heal Only",
+    "es": "Solo cura"
+  },
+  "opt_hollow_fada_hibrido": {
+    "pt-br": "Híbrido",
+    "en": "Hybrid",
+    "es": "Híbrido"
+  },
+  "ajuda_hollow_fada_hibrido": {
+    "pt-br": "A fada ataca o Hollow. Quando alguém do time fica com a vida abaixo da barra, ela para, cura essa pessoa até encher e volta a atacar.",
+    "en": "The fairy attacks Hollow. When someone in the team drops below the bar, she stops, heals that person to full and goes back to attacking.",
+    "es": "El hada ataca al Hollow. Cuando alguien del equipo baja de la barra, se detiene, cura a esa persona hasta llenarla y vuelve a atacar."
+  },
+  "campo_hollow_fada_curar_abaixo": {
+    "pt-br": "Começar a curar",
+    "en": "Start healing",
+    "es": "Empezar a curar"
+  },
+  "grupo_hollow_ataques": {
+    "pt-br": "Ataques do Hollow",
+    "en": "Hollow attacks",
+    "es": "Ataques del Hollow"
+  },
+  "ajuda_hollow_ataques": {
+    "pt-br": "Com alguma tecla preenchida, esta lista substitui inteira os ataques da aba Teclas no Hollow. Toda vazia, valem os da aba Teclas. Assassin: o ataque forte sai na skill com buff da passiva (3ª, 6ª e 9ª); se ele não contar para a passiva (Break Soul, recarga, vazio), sai a próxima tecla.",
+    "en": "With any key set, this list fully replaces the Keys tab attacks in Hollow. All empty, the Keys tab attacks apply. Assassin: the strong attack goes on the passive's buffed skill (3rd, 6th and 9th); if it doesn't count for the passive (Break Soul, cooldown, empty), the next key goes.",
+    "es": "Con alguna tecla, esta lista sustituye por completo los ataques de la pestaña Teclas en el Hollow. Toda vacía, valen los de Teclas. Assassin: el ataque fuerte sale en la skill con buff de la pasiva (3ª, 6ª y 9ª); si no cuenta para la pasiva (Break Soul, recarga, vacío), sale la siguiente tecla."
+  },
+  "ck_hollow_aoe": {
+    "pt-br": "Usar o AoE",
+    "en": "Use AoE",
+    "es": "Usar el AoE"
+  },
+  "ajuda_hollow_aoe": {
+    "pt-br": "Marcado, o AoE entra em toda volta de ataque, inclusive no chefe e em qualquer classe.",
+    "en": "Checked, AoE goes into every attack round, including the boss and on any class.",
+    "es": "Marcado, el AoE entra en cada vuelta de ataque, también en el jefe y en cualquier clase."
+  },
+  "grupo_hollow_pocoes": {
+    "pt-br": "Poções",
+    "en": "Potions",
+    "es": "Pociones"
+  },
+  "grupo_hollow_antes_depois": {
+    "pt-br": "Antes e depois das runs",
+    "en": "Before and after the runs",
+    "es": "Antes y después de las runs"
+  },
+  "sub_fora_da_luta": {
+    "pt-br": "Fora da luta",
+    "en": "Out of combat",
+    "es": "Fuera de combate"
+  },
+  "sub_na_luta": {
+    "pt-br": "Na luta",
+    "en": "In combat",
+    "es": "En combate"
+  },
+  "campo_hollow_tecla_mana": {
+    "pt-br": "Tecla MP",
+    "en": "MP key",
+    "es": "Tecla MP"
+  },
+  "campo_hollow_tecla_mana_batalha": {
+    "pt-br": "Tecla MP (luta)",
+    "en": "MP key (battle)",
+    "es": "Tecla MP (lucha)"
+  },
+  "grupo_hollow_hp_seguro": {
+    "pt-br": "HP % seguro para lutar com o Hollow",
+    "en": "Safe HP % to fight Hollow",
+    "es": "HP % seguro para luchar con el Hollow"
+  },
+  "aba_time": {
+    "pt-br": "Time",
+    "en": "Team",
+    "es": "Equipo"
+  },
+  "desc_aba_time": {
+    "pt-br": "Quem joga junto com esta conta. Vale para o APP, o Hollow e o PCP: a função ligada nesta conta usa este time.",
+    "en": "Who plays together with this account. It applies to APP, Hollow and PCP: the function enabled on this account uses this team.",
+    "es": "Quién juega junto con esta cuenta. Vale para el APP, el Hollow y el PCP: la función activada en esta cuenta usa este equipo."
+  },
+  "ajuda_time_unico": {
+    "pt-br": "Até 4 contas jogam junto com esta, que vira a líder. É o mesmo time para o APP, o Hollow e o PCP. Marque contas Ativas e sem função; a líder as convida para o time pela tecla Amigos.",
+    "en": "Up to 4 accounts play together with this one, which becomes the leader. It is the same team for APP, Hollow and PCP. Check Active accounts with no role; the leader invites them to the team with the Friends key.",
+    "es": "Hasta 4 cuentas juegan junto con esta, que pasa a ser la líder. Es el mismo equipo para el APP, el Hollow y el PCP. Marca cuentas Activas y sin función; la líder las invita al equipo con la tecla Amigos."
+  },
+  "btn_editar_time": {
+    "pt-br": "Editar o time",
+    "en": "Edit team",
+    "es": "Editar el equipo"
+  },
+  "dica_config_do_lider": {
+    "pt-br": "Esta conta faz parte do time de {lider}. O modo da macro, a lista do time e as curas são definidos na conta do líder e valem para o time inteiro. Para mudar, edite a conta de {lider}.",
+    "en": "This account is on {lider}'s team. The macro mode, the team list and the healing settings are set on the leader's account and apply to the whole team. To change them, edit {lider}'s account.",
+    "es": "Esta cuenta forma parte del equipo de {lider}. El modo de la macro, la lista del equipo y las curaciones se definen en la cuenta del líder y valen para todo el equipo. Para cambiarlos, edita la cuenta de {lider}."
+  },
+  "dica_time_na_aba": {
+    "pt-br": "{n} conta(s) no time. A lista fica na aba Time.",
+    "en": "{n} account(s) on the team. The list is on the Team tab.",
+    "es": "{n} cuenta(s) en el equipo. La lista está en la pestaña Equipo."
+  },
+  "ck_fps_30_horario": {
+    "pt-br": "Horário de 30 FPS",
+    "en": "30 FPS schedule",
+    "es": "Horario de 30 FPS"
+  },
+  "dica_fps_30_horario": {
+    "pt-br": "Entre as duas horas, todas as janelas do jogo rodam a 30 FPS; fora delas, voltam ao de sempre (60 FPS se a opção acima estiver ligada). Pode atravessar a meia-noite, como 22:00 às 08:00. A troca acontece sozinha, em até 1 minuto.",
+    "en": "Between the two times, every game window runs at 30 FPS; outside them, they go back to normal (60 FPS if the option above is on). It can cross midnight, like 22:00 to 08:00. The switch happens on its own within 1 minute.",
+    "es": "Entre las dos horas, todas las ventanas del juego van a 30 FPS; fuera de ellas, vuelven a lo de siempre (60 FPS si la opción de arriba está activada). Puede cruzar la medianoche, como de 22:00 a 08:00. El cambio ocurre solo, en hasta 1 minuto."
+  },
+  "campo_fps_30_inicio": {
+    "pt-br": "Das",
+    "en": "From",
+    "es": "De"
+  },
+  "hollow_sem_return_charm": {
+    "pt-br": "O Hollow não começa: {contas} sem a tecla do Return Charm. O Guild Token tem recarga de 10 min e não cobre o retorno depois de cada chefe.",
+    "en": "Hollow will not start: {contas} without the Return Charm key. The Guild Token has a 10 min cooldown and does not cover the return after each boss.",
+    "es": "El Hollow no empieza: {contas} sin la tecla del Return Charm. El Guild Token tiene recarga de 10 min y no cubre el regreso después de cada jefe."
+  },
+  "campo_fps_30_fim": {
+    "pt-br": "às",
+    "en": "to",
+    "es": "a"
+  },
+  "ck_hollow_pegar_quests": {
+    "pt-br": "Pegar as quests (Hollow, LW, Super Skill)",
+    "en": "Take the quests (Hollow, LW, Super Skill)",
+    "es": "Tomar las misiones (Hollow, LW, Super Skill)"
+  },
+  "ajuda_hollow_pegar_quests": {
+    "pt-br": "Desmarcado, a conta vai só como ajudante: não vai ao MDV e não pega nem entrega quest nenhuma, mas faz as runs do Hollow e a cave do LW com o time. No Iniciar aparece um aviso para confirmar.",
+    "en": "Unchecked, the account only goes as a helper: it does not go to MDV and neither takes nor turns in any quest, but it does the Hollow runs and the LW cave with the team. A warning to confirm appears on Start.",
+    "es": "Desmarcado, la cuenta va solo como ayudante: no va a MDV y no toma ni entrega ninguna misión, pero hace las runs del Hollow y la cueva del LW con el equipo. Al Iniciar aparece un aviso para confirmar."
+  },
+  "hollow_so_ajudante": {
+    "pt-br": "{conta} está só como ajudante: não vai pegar quests. Confirma?",
+    "en": "{conta} is set as helper only: it will not take quests. Confirm?",
+    "es": "{conta} está solo como ayudante: no tomará misiones. ¿Confirmas?"
+  },
+  "btn_ativar_quests": {
+    "pt-br": "Ativar quests",
+    "en": "Enable quests",
+    "es": "Activar misiones"
+  },
+  "aba_fada": {
+    "pt-br": "Fada",
+    "en": "Fairy",
+    "es": "Hada"
+  },
+  "desc_aba_fada": {
+    "pt-br": "A Fairy que cura e revive todo o time pelo painel do jogo, sozinha. Aliado que não é conta do bot também conta.",
+    "en": "The Fairy that heals and revives the whole team from the game's team panel, on its own. Allies that aren't bot accounts count too.",
+    "es": "La Fairy que cura y revive a todo el equipo desde el panel del juego, sola. Los aliados que no son cuentas del bot también cuentan."
+  },
+  "grupo_fada_funcao": {
+    "pt-br": "Função Fada",
+    "en": "Fairy function",
+    "es": "Función Hada"
+  },
+  "dica_fada_funcao": {
+    "pt-br": "Ligada, esta conta só faz isto: nenhuma outra função roda junto. Ela fica onde você deixar e anda até quem precisa.",
+    "en": "When on, this account does only this: no other function runs with it. It stays where you leave it and walks to whoever needs help.",
+    "es": "Activada, esta cuenta solo hace esto: ninguna otra función corre a la vez. Se queda donde la dejes y camina hasta quien lo necesite."
+  },
+  "btn_fada_ligar": {
+    "pt-br": "Ligar a Fada",
+    "en": "Turn the Fairy on",
+    "es": "Activar la Hada"
+  },
+  "btn_fada_desligar": {
+    "pt-br": "Desligar a Fada",
+    "en": "Turn the Fairy off",
+    "es": "Desactivar la Hada"
+  },
+  "dica_fada_teclas": {
+    "pt-br": "As teclas da cura, da Cure Spell, do reviver e do pet ficam na aba Teclas.",
+    "en": "The heal, Cure Spell, revive and pet keys are set in the Keys tab.",
+    "es": "Las teclas de curación, Cure Spell, revivir y mascota están en la pestaña Teclas."
+  },
+  "btn_fada_ir_teclas": {
+    "pt-br": "Ir para Teclas",
+    "en": "Go to Keys",
+    "es": "Ir a Teclas"
+  },
+  "grupo_fada_extras": {
+    "pt-br": "Como ela age",
+    "en": "How she acts",
+    "es": "Cómo actúa"
+  },
+  "ck_fada_foco_reviver": {
+    "pt-br": "Dar foco em reviver",
+    "en": "Focus on reviving",
+    "es": "Priorizar revivir"
+  },
+  "ajuda_fada_foco_reviver": {
+    "pt-br": "Ligado, quem morreu passa na frente de qualquer ferido. Desligado, ela cura todos os feridos primeiro e só revive quando ninguém está abaixo do limite.",
+    "en": "On: whoever died goes ahead of any wounded ally. Off: she heals every wounded ally first and only revives when nobody is below the limit.",
+    "es": "Activado, quien murió pasa delante de cualquier herido. Desactivado, cura primero a todos los heridos y solo revive cuando nadie está por debajo del límite."
+  },
+  "ck_fada_somente_reviver": {
+    "pt-br": "Só reviver",
+    "en": "Revive only",
+    "es": "Solo revivir"
+  },
+  "ajuda_fada_somente_reviver": {
+    "pt-br": "Ligado, ela não cura os outros, só revive quem morrer. Ela continua se curando quando perde vida.",
+    "en": "On: she doesn't heal the others, she only revives whoever dies. She still heals herself when she loses health.",
+    "es": "Activado, no cura a los demás, solo revive a quien muera. Sigue curándose cuando pierde vida."
+  },
+  "ck_fada_cure_spell": {
+    "pt-br": "Intercalar a Cure Spell",
+    "en": "Mix in the Cure Spell",
+    "es": "Intercalar la Cure Spell"
+  },
+  "ajuda_fada_cure_spell": {
+    "pt-br": "A Healing Spell é sempre o foco. A Cure Spell entra no mesmo aliado a cada 8 s, quando dá, e nunca faz ela trocar de alvo.",
+    "en": "The Healing Spell is always the focus. The Cure Spell goes on the same ally every 8 s when possible, and never makes her switch targets.",
+    "es": "La Healing Spell es siempre el foco. La Cure Spell entra en el mismo aliado cada 8 s cuando se puede, y nunca la hace cambiar de objetivo."
+  },
+  "grupo_fada_cura": {
+    "pt-br": "Quando curar",
+    "en": "When to heal",
+    "es": "Cuándo curar"
+  },
+  "campo_fada_abaixo": {
+    "pt-br": "Curar aliados abaixo de",
+    "en": "Heal allies below",
+    "es": "Curar aliados por debajo de"
+  },
+  "campo_fada_ate": {
+    "pt-br": "Curar até",
+    "en": "Heal up to",
+    "es": "Curar hasta"
+  },
+  "campo_fada_critico": {
+    "pt-br": "Crítico (passa na frente)",
+    "en": "Critical (goes first)",
+    "es": "Crítico (pasa primero)"
+  },
+  "dica_fada_cura": {
+    "pt-br": "Ela cura primeiro quem tem menos vida e inclui a si mesma. O crítico faz ela largar a cura em andamento. Em batalha, ela se cura até 100% antes de cuidar dos outros.",
+    "en": "She heals whoever has the least health first, herself included. A critical ally makes her drop the heal in progress. In battle she heals herself to 100% before looking after the others.",
+    "es": "Cura primero a quien tiene menos vida, ella incluida. Un aliado crítico hace que deje la curación en curso. En batalla se cura hasta el 100% antes de atender a los demás."
+  },
+  "grupo_fada_mana": {
+    "pt-br": "Mana",
+    "en": "Mana",
+    "es": "Maná"
+  },
+  "campo_fada_sentar": {
+    "pt-br": "Sentar com mana abaixo de",
+    "en": "Sit with mana below",
+    "es": "Sentarse con maná por debajo de"
+  },
+  "campo_fada_levantar": {
+    "pt-br": "Ficar sentada até a mana chegar a",
+    "en": "Stay seated until mana reaches",
+    "es": "Seguir sentada hasta que el maná llegue a"
+  },
+  "dica_fada_mana": {
+    "pt-br": "Fora disso ela não senta. Quem senta só senta: o bot nunca levanta o personagem.",
+    "en": "Otherwise she doesn't sit. The bot only ever sits: it never stands the character up.",
+    "es": "Fuera de eso no se sienta. El bot solo sienta: nunca levanta al personaje."
+  },
+  "aba_damage": {
+    "pt-br": "Damage",
+    "en": "Damage",
+    "es": "Daño"
+  },
+  "desc_aba_damage": {
+    "pt-br": "Para quem bate. Você conduz o personagem; o bot ataca o que está na mira, toma poção na luta e revive do jeito que você escolher.",
+    "en": "For damage dealers. You drive the character; the bot attacks whatever is targeted, drinks potions in combat and revives the way you choose.",
+    "es": "Para quien pega. Tú llevas al personaje; el bot ataca lo que está seleccionado, toma pociones en combate y revive como elijas."
+  },
+  "grupo_damage_funcao": {
+    "pt-br": "Função Damage",
+    "en": "Damage function",
+    "es": "Función Daño"
+  },
+  "dica_damage_funcao": {
+    "pt-br": "Vale só para esta conta e desliga a função que estava ligada nela. O bot não anda nem troca de alvo: quem escolhe é você.",
+    "en": "Applies to this account only and turns off the function it had before. The bot doesn't walk or switch targets: you choose.",
+    "es": "Vale solo para esta cuenta y apaga la función que tenía. El bot no camina ni cambia de objetivo: eliges tú."
+  },
+  "btn_damage_ligar": {
+    "pt-br": "Ligar Damage nesta conta",
+    "en": "Turn on Damage for this account",
+    "es": "Activar Daño en esta cuenta"
+  },
+  "btn_damage_desligar": {
+    "pt-br": "Desligar Damage",
+    "en": "Turn off Damage",
+    "es": "Desactivar Daño"
+  },
+  "grupo_damage_ataques": {
+    "pt-br": "Ataques",
+    "en": "Attacks",
+    "es": "Ataques"
+  },
+  "ajuda_damage_ataques": {
+    "pt-br": "Preencha só se quiser ataques próprios para esta função. Tudo vazio: valem os ataques da aba Teclas.",
+    "en": "Fill in only if you want attacks just for this function. All empty: the attacks from the Keys tab are used.",
+    "es": "Rellena solo si quieres ataques propios para esta función. Todo vacío: se usan los ataques de la pestaña Teclas."
+  },
+  "ck_damage_aoe": {
+    "pt-br": "Usar AoE",
+    "en": "Use AoE",
+    "es": "Usar AoE"
+  },
+  "grupo_damage_pocoes": {
+    "pt-br": "Poções na luta",
+    "en": "Potions in combat",
+    "es": "Pociones en combate"
+  },
+  "campo_damage_tecla_mana": {
+    "pt-br": "Tecla da poção de mana",
+    "en": "Mana potion key",
+    "es": "Tecla de poción de maná"
+  },
+  "dica_damage_pocoes": {
+    "pt-br": "Bebe quando a vida ou a mana cai abaixo da barra. A poção de vida usa a tecla \"Poção HP (luta)\" da aba Teclas.",
+    "en": "Drinks when health or mana drops below the bar. The health potion uses the \"HP Potion (battle)\" key from the Keys tab.",
+    "es": "Bebe cuando la vida o el maná bajan de la barra. La poción de vida usa la tecla \"Poción HP (combate)\" de la pestaña Teclas."
+  },
+  "ck_damage_reviver_direto": {
+    "pt-br": "Reviver direto",
+    "en": "Revive right away",
+    "es": "Revivir directo"
+  },
+  "ajuda_damage_reviver_direto": {
+    "pt-br": "Ligado: revive na hora com Jackstraw (sem ele, o Ok comum) e volta a bater no mesmo alvo. Bom para chefe perto da entrada. Desligado: espera a Fada ou a Saddle, sem prazo.",
+    "en": "On: revives at once with a Jackstraw (without one, the regular Ok) and goes back to hitting the same target. Good for a boss near the entrance. Off: waits for the Fairy or a Saddle, with no time limit.",
+    "es": "Activado: revive al instante con Jackstraw (sin él, el Ok normal) y vuelve a pegar al mismo objetivo. Bueno para jefe cerca de la entrada. Desactivado: espera al Hada o a la Saddle, sin límite."
+  },
+  "ck_damage_aroma": {
+    "pt-br": "Boss Aroma DR",
+    "en": "Boss Aroma DR",
+    "es": "Boss Aroma DR"
+  },
+  "ajuda_damage_aroma": {
+    "pt-br": "Quando o chefe solta no chão a magia que rouba mana, o personagem anda em linha reta para fora de todas elas, do lado do chefe, e volta a bater. Morto, só revive depois que o chefe para de soltar o golpe e volta a andar.",
+    "en": "When the boss drops the mana-draining spell on the ground, the character walks in a straight line out of all of them, towards the boss, and goes back to attacking. When dead, it only revives after the boss stops casting and starts moving again.",
+    "es": "Cuando el jefe suelta en el suelo el hechizo que roba maná, el personaje camina en línea recta fuera de todos, hacia el jefe, y vuelve a pegar. Muerto, solo revive cuando el jefe deja de lanzar el golpe y vuelve a moverse."
+  },
+  "grupo_damage_lure": {
+    "pt-br": "DR",
+    "en": "DR",
+    "es": "DR"
+  },
+  "ck_damage_lure": {
+    "pt-br": "Fazer o lure em vez de bater",
+    "en": "Lure instead of attacking",
+    "es": "Hacer el lure en vez de pegar"
+  },
+  "ajuda_damage_lure": {
+    "pt-br": "Para Flower Aroma, Ding Yin e Cinnabar Asura. O personagem monta e anda em círculo pela arena para o chefe ir atrás dele, sem bater. O bot reconhece o chefe sozinho.",
+    "en": "For Flower Aroma, Ding Yin and Cinnabar Asura. The character mounts and walks in a circle around the arena so the boss follows, without attacking. The bot recognizes the boss on its own.",
+    "es": "Para Flower Aroma, Ding Yin y Cinnabar Asura. El personaje monta y camina en círculo por la arena para que el jefe lo siga, sin pegar. El bot reconoce al jefe solo."
+  },
+  "campo_damage_lure_distancia": {
+    "pt-br": "Esperar o chefe até",
+    "en": "Wait for the boss up to",
+    "es": "Esperar al jefe hasta"
+  },
+  "dica_damage_lure": {
+    "pt-br": "Se o chefe ficar mais longe que isso, o personagem para e espera ele chegar perto.",
+    "en": "If the boss falls further behind than this, the character stops and waits for it to come closer.",
+    "es": "Si el jefe queda más lejos que esto, el personaje se detiene y espera a que se acerque."
+  },
+  "grupo_fada_dr": {
+    "pt-br": "DR",
+    "en": "DR",
+    "es": "DR"
+  },
+  "ck_fada_ding_yin": {
+    "pt-br": "Ding Yin",
+    "en": "Ding Yin",
+    "es": "Ding Yin"
+  },
+  "ajuda_fada_ding_yin": {
+    "pt-br": "Ligue só na luta contra o Ding Yin. Ela fica na coordenada fixa, na área segura, e só sai para reviver quando o boss está longe do caminho e do lugar de onde vai reviver. Se ele chegar perto, ela desiste e volta. Antes de sair, ela se cura até a vida cheia.",
+    "en": "Turn this on only for the Ding Yin fight. She stays at the fixed spot, in the safe area, and only leaves to revive when the boss is far from the path and from where she will cast. If he comes close, she gives up and goes back. Before leaving, she heals herself to full.",
+    "es": "Actívelo solo en la pelea contra Ding Yin. Se queda en la coordenada fija, en la zona segura, y solo sale a revivir cuando el jefe está lejos del camino y del lugar desde donde va a revivir. Si se acerca, desiste y vuelve. Antes de salir, se cura hasta la vida llena."
+  },
+  "campo_fada_distancia_ding_yin": {
+    "pt-br": "Distância mínima do boss (teste)",
+    "en": "Minimum distance from the boss (test)",
+    "es": "Distancia mínima del jefe (prueba)"
+  },
+  "ck_fada_fugir_aroma": {
+    "pt-br": "Fugir do Flower Aroma",
+    "en": "Keep away from Flower Aroma",
+    "es": "Huir de Flower Aroma"
+  },
+  "ajuda_fada_fugir_aroma": {
+    "pt-br": "Ligue só na luta contra o Flower Aroma. Ela fica longe do boss e das áreas do chão que roubam mana, e só cura ou revive quando está longe dele.",
+    "en": "Turn this on only for the Flower Aroma fight. She stays away from the boss and from the mana-draining patches on the ground, and only heals or revives when she's far from him.",
+    "es": "Actívelo solo en la pelea contra Flower Aroma. Se queda lejos del jefe y de las zonas del suelo que roban maná, y solo cura o revive cuando está lejos de él."
+  },
+  "ck_fada_purple_crystal": {
+    "pt-br": "Usar Purple Crystal",
+    "en": "Use Purple Crystal",
+    "es": "Usar Purple Crystal"
+  },
+  "ajuda_fada_purple_crystal": {
+    "pt-br": "Ela usa o Purple Crystal em si mesma. Por 20 minutos ela tem chance de reviver no lugar se morrer. Quando acaba, ou quando ela revive por ele, usa de novo assim que a recarga de 5 minutos passar.",
+    "en": "She casts Purple Crystal on herself. For 20 minutes she has a chance to revive on the spot if she dies. When it ends, or once she revives through it, she casts it again as soon as the 5-minute cooldown is over.",
+    "es": "Ella usa Purple Crystal en sí misma. Durante 20 minutos tiene la posibilidad de revivir en el lugar si muere. Cuando se acaba, o cuando revive gracias a él, lo vuelve a usar en cuanto pasen los 5 minutos de recarga."
+  },
+  "campo_fada_tecla_crystal": {
+    "pt-br": "Tecla do Purple Crystal",
+    "en": "Purple Crystal key",
+    "es": "Tecla de Purple Crystal"
+  },
+  "grupo_fada_posicao": {
+    "pt-br": "Onde ela fica",
+    "en": "Where she stays",
+    "es": "Dónde se queda"
+  },
+  "dica_posicao_fixa_fada": {
+    "pt-br": "Sem ninguém para curar ou reviver, ela volta andando para este ponto, mesmo no meio da luta. Se morrer, também volta para cá. Salve com X e Y como estão para gravar onde o personagem está agora, ou digite X e Y.",
+    "en": "When nobody needs healing or reviving, she walks back to this spot, even mid-fight. If she dies, she comes back here too. Save with X and Y as they are to record where the character is now, or type X and Y.",
+    "es": "Cuando nadie necesita cura ni revivir, vuelve caminando a este punto, incluso en plena pelea. Si muere, también vuelve aquí. Guarde con X e Y como están para registrar dónde está el personaje ahora, o escriba X e Y."
+  },
+  "dica_selo_hollow": {
+    "pt-br": "Hollow hoje: {feitas} de {limite}. LW: {lw}. Super Skill: {ss}.",
+    "en": "Hollow today: {feitas} of {limite}. LW: {lw}. Super Skill: {ss}.",
+    "es": "Hollow hoy: {feitas} de {limite}. LW: {lw}. Super Skill: {ss}."
+  },
+  "dica_selo_hollow_falta": {
+    "pt-br": "Nenhum Hollow hoje (0 de {limite}): falta fazer. LW: {lw}. Super Skill: {ss}.",
+    "en": "No Hollow today (0 of {limite}): still to do. LW: {lw}. Super Skill: {ss}.",
+    "es": "Ningún Hollow hoy (0 de {limite}): falta hacerlo. LW: {lw}. Super Skill: {ss}."
+  },
+  "hollow_feita": {
+    "pt-br": "feita",
+    "en": "done",
+    "es": "hecha"
+  },
+  "hollow_falta": {
+    "pt-br": "falta",
+    "en": "to do",
+    "es": "falta"
+  },
+  "aba_cwc": {
+    "pt-br": "CWC",
+    "en": "CWC",
+    "es": "CWC"
+  },
+  "desc_aba_cwc": {
+    "pt-br": "O que é só da CWC. O time e as teclas são da conta.",
+    "en": "What is specific to CWC. Team and keys come from the account.",
+    "es": "Lo propio de la CWC. El equipo y las teclas son de la cuenta."
+  },
+  "ajuda_cwc_time": {
+    "pt-br": "O time é o da aba Time da conta líder. Marque lá as outras contas e ligue a CWC só na líder: as outras vão junto e aparecem com “segue”. Se o líder for de fora do bot, ligue a CWC em cada conta.",
+    "en": "The team is the one on the Team tab of the leader account. Tick the other accounts there and turn CWC on only for the leader: the others go along and show “follows”. If the leader is outside the bot, turn CWC on for each account.",
+    "es": "El equipo es el de la pestaña Equipo de la cuenta líder. Marca allí las otras cuentas y activa la CWC solo en la líder: las demás van con ella y aparecen con “sigue”. Si el líder es de fuera del bot, activa la CWC en cada cuenta."
+  },
+  "dica_cwc_membro": {
+    "pt-br": "Membro: esta conta está na lista de outra conta com a função CWC.",
+    "en": "Member: this account is on the list of another account with the CWC function.",
+    "es": "Miembro: esta cuenta está en la lista de otra con la función CWC."
+  },
+  "ck_cwc_lider_de_fora": {
+    "pt-br": "O líder do time é de fora do bot",
+    "en": "The team leader is outside the bot",
+    "es": "El líder del equipo es de fuera del bot"
+  },
+  "ajuda_cwc_lider_de_fora": {
+    "pt-br": "Marque quando quem manda no time é outra pessoa. O bot não convida ninguém: ela convida as suas contas.",
+    "en": "Tick it when someone else leads the team. The bot invites nobody: that person invites your accounts.",
+    "es": "Márcalo cuando otra persona dirige el equipo. El bot no invita a nadie: esa persona invita a tus cuentas."
+  },
+  "grupo_cwc_papel": {
+    "pt-br": "Papel no dano",
+    "en": "Damage role",
+    "es": "Papel en el daño"
+  },
+  "ajuda_cwc_papel": {
+    "pt-br": "Vale para quem dá dano. A Fada em “Só cura” fica longe do chefe, qualquer que seja a escolha.",
+    "en": "For damage dealers. A Fairy set to “Heal Only” stays away from the boss, whatever you pick.",
+    "es": "Vale para quien hace daño. El Hada en “Solo cura” se queda lejos del jefe, elijas lo que elijas."
+  },
+  "ajuda_cwc_fada": {
+    "pt-br": "Só vale para personagem da classe Fada. Só cura: fica longe do chefe e cura o time todo, gente de fora do bot também. Dano: luta como os outros e não cura ninguém. Híbrido: ataca de longe e, quando alguém fica abaixo da barra, para e cura até encher. Na barra “A fada se cura primeiro”, se a vida dela cair abaixo do valor, ela se cura até encher (ou por 15 segundos) e depois volta ao time.",
+    "en": "Only applies to Fairy class characters. Heal Only: stays away from the boss and heals the whole team, including people not using the bot. Damage: fights like the others and heals no one. Hybrid: attacks from afar and, when someone drops below the bar, stops and heals them to full. With “Fairy heals herself first”, if her health drops below the value, she heals herself to full (or for 15 seconds) and then goes back to the team.",
+    "es": "Solo vale para personajes de clase Hada. Solo cura: se queda lejos del jefe y cura a todo el equipo, también a quien no usa el bot. Daño: lucha como los demás y no cura a nadie. Híbrido: ataca de lejos y, cuando alguien baja de la barra, se detiene y lo cura hasta llenarlo. En “El hada se cura primero”, si su vida baja del valor, se cura hasta llenarla (o durante 15 segundos) y luego vuelve al equipo."
+  },
+  "campo_cwc_fada_curar_a_si": {
+    "pt-br": "A fada se cura primeiro",
+    "en": "Fairy heals herself first",
+    "es": "El hada se cura primero"
+  },
+  "opt_cwc_normal": {
+    "pt-br": "Encostado no chefe",
+    "en": "Up close to the boss",
+    "es": "Pegado al jefe"
+  },
+  "opt_cwc_kite": {
+    "pt-br": "Kite: volta para perto das fadas",
+    "en": "Kite: falls back next to the fairies",
+    "es": "Kite: vuelve junto a las hadas"
+  },
+  "opt_cwc_parado": {
+    "pt-br": "Fica longe, sentado, sem atacar",
+    "en": "Stays away, sitting, without attacking",
+    "es": "Se queda lejos, sentado, sin atacar"
+  },
+  "grupo_cwc_guardioes": {
+    "pt-br": "Guardiões que esta conta mata",
+    "en": "Guardians this account kills",
+    "es": "Guardianes que mata esta cuenta"
+  },
+  "ajuda_cwc_guardioes": {
+    "pt-br": "São os 5 antes do último chefe. Marque em cada conta os dela. A conta líder pega os que ninguém marcou. Se outra pessoa já matou, o bot segue para o próximo.",
+    "en": "The 5 before the last boss. Tick each account's own. The leader account takes the ones nobody ticked. If someone already killed one, the bot moves on.",
+    "es": "Son los 5 antes del último jefe. Marca en cada cuenta los suyos. La cuenta líder coge los que nadie marcó. Si otra persona ya mató uno, el bot pasa al siguiente."
+  },
+  "grupo_cwc_ataques": {
+    "pt-br": "Ataques da CWC",
+    "en": "CWC attacks",
+    "es": "Ataques de la CWC"
+  },
+  "ajuda_cwc_ataques": {
+    "pt-br": "Com alguma tecla preenchida, esta lista vale no lugar dos ataques da aba Teclas. Toda vazia, valem os da aba Teclas.",
+    "en": "With any key set, this list replaces the Keys tab attacks. All empty, the Keys tab attacks apply.",
+    "es": "Con alguna tecla, esta lista sustituye los ataques de la pestaña Teclas. Toda vacía, valen los de Teclas."
+  },
+  "grupo_cwc_hp_seguro": {
+    "pt-br": "Vida mínima para ir ao chefe",
+    "en": "Minimum HP to go to the boss",
+    "es": "Vida mínima para ir al jefe"
+  },
+  "dica_eco_cwc": {
+    "pt-br": "CWC: Chill Wind Cave em grupo, uma run.",
+    "en": "CWC: Chill Wind Cave in a group, one run.",
+    "es": "CWC: Chill Wind Cave en grupo, una run."
   }
 }

@@ -92,7 +92,7 @@ esperando o arquivo (`OPTIONAL_TEMPLATES`) -- ganho de graca.
 
 Palavra do usuario: *"e uma espera legitima, mas caso leve mais de 6 segundos,
 pode clicar em 'Cancel', pois deve ter travado por causa do servidor do jogo."*
-`SEGUNDOS_CONECTANDO = 6.0`. O `CANCEL_OFFSET_CONNECTING = (16, 142)` e medido:
+`SEGUNDOS_CONECTANDO = 6.0` (hoje 10.0, ver a seção de 09/10/2026 no fim). O `CANCEL_OFFSET_CONNECTING = (16, 142)` e medido:
 o template casa (centro) em (495,222) e o centro do Cancel esta em (511,364) na
 captura de referencia. A subtracao cancela a barra de titulo da captura.
 
@@ -179,7 +179,7 @@ Como local de `run()` ele nem alcancavel era de dentro do `_run_session`.
 Depois disso: N falhas seguidas ainda escalam 1 -> 2 -> 4 -> 8 s normalmente,
 mas uma sessao que viveu quatro horas e caiu recomeca em **1 s**.
 
-Travado por `tests/test_backoff_do_login.py`, que reprova o **padrao** inteiro:
+Travado por `test_backoff_do_login` (removido em 06/10/2026), que reprova o **padrao** inteiro:
 nenhum `try/except/else` cujo corpo termine em `return` pode voltar.
 
 ### O que JA existia e nao precisou de nada
@@ -243,7 +243,7 @@ tinham caído. O `logs/quedas/*.jpg` permite conferir isso sem hipótese: o prin
 não é uma captura nova, é **o quadro que disparou a queda** — quem reconheceu foi
 ele mesmo (ver o docstring de `quadro_com_aviso_de_conexao`).
 
-Em `20260901-022514-blazesgamer.jpg` o personagem está em pé em Guild Demesne,
+Em `20260901-022514-conta10.jpg` o personagem está em pé em Guild Demesne,
 com "Janitor of Guild D..." selecionado, HP cheio. Não há caixa de diálogo
 nenhuma. O que há é uma linha de chat:
 
@@ -311,7 +311,7 @@ ecossistema) e `Watchdog._quadro_com_aviso_de_conexao` (a cadência do BC) fazia
 a mesma coisa em cópias separadas. Só uma teria sido consertada. Agora as duas
 chamam `watchdog.quadro_com_aviso_de_conexao(hwnd, templates)`.
 
-Travado por `tests/test_queda_por_aviso_de_conexao.py`, que roda contra os prints
+Travado por `test_queda_por_aviso_de_conexao` (removido em 06/10/2026), que roda contra os prints
 reais: os 10 falsos não podem passar, as 12 quedas reais não podem falhar, e a
 margem entre as duas populações não pode cair abaixo de +0.30.
 
@@ -319,7 +319,7 @@ margem entre as duas populações não pode cair abaixo de +0.30.
 
 ### O que aconteceu
 
-Numa `LoginSequence` de **796 s** na conta `blazesofgamer`, com o jogo no bug de
+Numa `LoginSequence` de **796 s** na conta `conta11`, com o jogo no bug de
 "Conexão interrompida" que o usuário relatou durar **semanas**:
 
 | evento | vezes |
@@ -341,7 +341,7 @@ E a ordem em que cada erro apareceu:
 Desfecho:
 
 ```
-BadCredentials: o servidor recusou a conta 'blazesofgamer' 5 vezes.
+BadCredentials: o servidor recusou a conta 'conta11' 5 vezes.
                 Confira usuário e senha.
 ```
 
@@ -396,7 +396,7 @@ O reset tem de ficar **FORA** do `if self.phase is not Phase.SERVER`.
 ele seria pulado justamente nos ciclos em que o palpite otimista já acertou a
 fase — ou seja, quase sempre, e o defeito voltaria calado.
 
-Travado por `tests/test_contador_de_credenciais.py::test_o_reset_esta_FORA_do_if_da_fase`,
+Travado por `test_contador_de_credenciais` (removido em 06/10/2026),
 que lê o AST do `run()` e exige o reset entre os comandos diretos do ramo.
 
 ### Como isto foi descoberto
@@ -460,7 +460,7 @@ A escada de sinais, do mais barato ao mais caro, e **a ordem é a economia**:
 |---|---|---|---|---|
 | 1 | processo sumiu | `psutil.pid_exists` | 1 | 6 s |
 | 2 | janela sumiu | `IsWindow` | 2 | 12 s |
-| 3 | **janela travada** | `SendMessageTimeout(WM_NULL)` | 3 | **18 s** |
+| 3 | **janela travada** | `SendMessageTimeout(WM_NULL)` | 3 (10 com até três contas travadas, 22/12/2026) | **18 s** (60 s) |
 | 4 | aviso na tela | captura + template 0.92 | 1 | 6 s |
 
 **Por que a sonda vem ANTES da captura, e não é detalhe:** `PrintWindow` (o
@@ -490,7 +490,7 @@ acabou de provar que responde.
 ### O isolamento — o que o vigia NÃO pode tocar
 
 É a parte que erra calada, então virou regra e teste
-(`tests/test_vigia_global.py`):
+(`test_vigia_global` (removido em 06/10/2026)):
 
 * **Nada de `ctx.memory`.** O handle é aberto e **fechado** pela thread do bot.
   Todo sinal do vigia é sistema operacional, não jogo.
@@ -608,14 +608,14 @@ nova.** Não é regra do vigia: é regra do `run()`. A rede de baixo existe para
 não perder o log, não para ser o caminho normal — quando ela dispara, a conta
 morre.
 
-Travado por `tests/test_vigia_global.py`, com o teste dirigindo o `run()` de
+Travado por `test_vigia_global` (removido em 06/10/2026), com o teste dirigindo o `run()` de
 verdade: sessão que morre por `ClientClosed` com anúncio vivo, e o desfecho
 exigido é chegar à sessão seguinte. Verificado que ele REPROVA sem a correção —
 com o mesmo traceback do campo.
 
 ## 09/09/2026, 01:08 — o vigia derrubava a conta ENTRANDO NA FILA
 
-Laço de relogin a cada 19 s, sempre igual, na conta `blazesgamer`:
+Laço de relogin a cada 19 s, sempre igual, na conta `conta10`:
 
 ```
 01:07:59  Servidor 'Light in the Darkness' confirmado como selecionado
@@ -733,7 +733,7 @@ cai e ninguém fecha.
 |---|---|
 | decretos do vigia | **48** |
 | por "aviso de conexão interrompida na tela" | **48 (100%)** |
-| contas atingidas | **1** (`blazesgamer`, sempre na tela de login) |
+| contas atingidas | **1** (`conta10`, sempre na tela de login) |
 | decretos nas outras 4 contas, a noite inteira | **0** |
 | decretos pela sonda de travamento | **0** |
 | quedas que os leitores antigos não teriam pego | **0** |
@@ -955,7 +955,7 @@ if det.connected and not na_lista_de_servidores:
 ```
 
 > O `if` **não** menciona `det.screen` diretamente de propósito:
-> `tests/test_contador_de_credenciais.py` procura o primeiro `if` com
+> `test_contador_de_credenciais` (removido em 06/10/2026) procura o primeiro `if` com
 > `det.screen` e `SERVER_LIST` para achar o ramo do reset do contador de
 > credenciais, e um segundo `if` com os dois roubava o dele.
 
@@ -1224,9 +1224,9 @@ conta a história inteira.
 **854** idas à lista, todas com o desfecho certo:
 
 ```
-19:03:20.184 mfaustoapp069  o servidor 'Light in the Darkness' NÃO está na
+19:03:20.184 conta12  o servidor 'Light in the Darkness' NÃO está na
                             lista (fora do ar?) — saindo da lista pelo Cancel.
-19:03:20.222 mfaustoapp069  Fase do login: credenciais
+19:03:20.222 conta12  Fase do login: credenciais
 ```
 
 O Cancel faz o que tem de fazer.
@@ -1255,14 +1255,14 @@ O `PRE_SERVER_TIMEOUT` de 10 minutos não sabe distinguir "cliente travado" de
 nele em sequência:
 
 ```
-19:03:05 creubo         Falha de login: as telas não avançaram em 10 minutos
-19:03:05 creubo         Nova tentativa em 300s
-19:03:11 gamerblazes    Nova tentativa em 300s
-19:03:13 blazesgamer    Nova tentativa em 300s
-19:03:30 blazestpas     Nova tentativa em 300s
-19:03:31 mfaustoapp069  Nova tentativa em 300s
-19:03:32 blazesofgamer  Nova tentativa em 300s
-19:03:34 ignition0      Nova tentativa em 300s
+19:03:05 conta01         Falha de login: as telas não avançaram em 10 minutos
+19:03:05 conta01         Nova tentativa em 300s
+19:03:11 conta09    Nova tentativa em 300s
+19:03:13 conta10    Nova tentativa em 300s
+19:03:30 conta08     Nova tentativa em 300s
+19:03:31 conta12  Nova tentativa em 300s
+19:03:32 conta11  Nova tentativa em 300s
+19:03:34 conta13      Nova tentativa em 300s
 ```
 
 E o log confirma o silêncio: **lacuna de 137 s** entre 19:03:34 e 19:05:51 — que
@@ -1338,15 +1338,15 @@ e não o backoff, que produziu os 5 minutos de silêncio de 22/09/2026.
 
 `BotConfig.relogin_backoff_cap`, e ele é **persistido no `data/config.json`** —
 mudar só o default do código não teria efeito nenhum numa instalação existente.
-Os dois foram alterados. Travado por `tests/test_backoff_do_login.py`.
+Os dois foram alterados. Travado por `test_backoff_do_login` (removido em 06/10/2026).
 
 ## 23/09/2026 — os servidores voltaram e o bot não reconhecia
 
 560 Cancel seguidos, com o servidor **na tela**. O log não deixava dúvida:
 
 ```
-09:51:06.857 blazestpas  Tela: lista de servidores
-09:51:07.139 blazestpas  o servidor 'Light in the Darkness' NÃO está na lista
+09:51:06.857 conta08  Tela: lista de servidores
+09:51:07.139 conta08  o servidor 'Light in the Darkness' NÃO está na lista
                          (fora do ar?) — saindo da lista pelo Cancel.
 ```
 
@@ -1534,10 +1534,10 @@ Com o servidor **Offline**, duas contas ficaram presas oscilando entre duas
 fases, quatro vezes por segundo:
 
 ```
-11:55:55.243 creubo  Fase do login: servidor
-11:55:55.244 creubo  Fase do login: aguardando entrar (fila ou personagem)
-11:55:55.506 creubo  Fase do login: servidor
-11:55:55.506 creubo  Fase do login: aguardando entrar (fila ou personagem)
+11:55:55.243 conta01  Fase do login: servidor
+11:55:55.244 conta01  Fase do login: aguardando entrar (fila ou personagem)
+11:55:55.506 conta01  Fase do login: servidor
+11:55:55.506 conta01  Fase do login: aguardando entrar (fila ou personagem)
 ```
 
 **2014 mudanças de fase** numa conta, **899** noutra — e só 41 "Selecionando
@@ -1588,3 +1588,609 @@ variável local, e agora usa o mesmo conceito, num lugar só.
 "não está lá"): **um sinal parcial tratado como conclusão**. "Tem servidor no
 título" não é "entrou", assim como "não consegui ler o processo" não é "não é o
 jogo" e "não achei o nome" não é "não está na lista".
+
+## 06/10/2026 — o bot matava o cliente que só estava CARREGANDO
+
+Relato: notebook de um amigo do usuário, monitor 1366x768, jogo em 1024x768. O
+bot abria o jogo e, antes da tela de login aparecer, fechava e abria de novo.
+Log e vídeo em `D:\Versoes do Bot\logBob\06-10-26 20-31`.
+
+### Medição (vídeo quadro a quadro + log)
+
+    processo nasce .......................... 20:32:44   (PID 6688)
+    janela achada (8 s cegos + _find_window)  20:32:53
+    login começa, âncora some por 5 s ....... 20:32:55 -> 20:33:00
+    título ainda 'Game', tela "Loading..." .. 20:33:02
+    título 'Talisman Online | ver.6402' ..... 20:33:30   (tela de login=True)
+
+Do processo ao título da tela de login: **de 18 a 46 s**. No vídeo o cliente
+aparece preto, cresce, fica no "Loading..." e é morto no meio dele (t=24 s =
+20:34:43 no log, "Cliente PID 5340 encerrado para reinicializar a
+renderização").
+
+### A causa
+
+Duas peças certas sozinhas, erradas juntas: a espera depois de lançar é CEGA
+(`ESPERA_DEPOIS_DE_LANCAR` = 8 s), e `_advance_phase` chama `_do_credentials`
+sem olhar a tela. Em 1024x768 a âncora ausente por 5 s vira `LoginRenderStale`
+— que foi feita para a renderização que não acompanhou o ajuste da janela, não
+para jogo carregando. Resultado: mata, reabre, e no segundo fracasso solta o
+cliente (o pino recusa o título 'Game') e abre um TERCEIRO.
+
+### A correção: perguntar ao título
+
+`AccountSupervisor._esperar_o_jogo_carregar`: só no cliente recém-lançado,
+depois do pino gravado e antes do `LoginSequence`, espera o título da tela de
+login (`_na_tela_de_login`: 'Talisman Online | ver.XXXX'). Teto `TETO_DO_CARREGAMENTO_DO_JOGO` (hoje 5 min, ver a
+subseção "Cliente em 'Game' não se troca" abaixo). De quebra, o
+`garantir_area_cliente_minima` do `LoginSequence.__init__` passa a rodar depois
+do carregamento, como o docstring dele já exigia.
+
+Não se mexeu na âncora de 5 s. O `LoginRenderStale` foi ajustado para não
+matar o cliente: o supervisor libera a janela (sem PIN) e tenta novamente
+no mesmo processo com espera crescente. O redimensionamento
+(`garantir_area_cliente_minima`) só roda no primeiro cliente da sequência
+(via flag `redimensionar` em `LoginSequence`), pois o jogo só redesenha no
+primeiro `SetWindowPos` de cada processo. Ponto ainda sem medida: o título
+na fase 640x480 de antes do "Loading..." (o log mostra só 'Game' e o título
+final). O log novo "Jogo carregado em N s" é a medição — conferir na
+próxima rodada lenta.
+
+### Uma conta, um cliente: o descartado é fechado (pedido do usuário)
+
+No mesmo log, o segundo `LoginRenderStale` "preservava o cliente", a volta
+seguinte recusava o pino (título 'Game', ainda no "Loading...") e abria outro:
+dois clientes para uma conta, o primeiro esquecido. O usuário: *"não é
+interessante deixar a janela do jogo aberta; se for para usar outra, fecha a
+que vai ser descartada"*.
+
+`_fechar_o_cliente_descartado` roda onde o pino é recusado, antes de abrir o
+cliente novo. Fecha só com a identidade confirmada (hwnd existe, é do PID do
+pino, client.exe, de nenhuma outra conta) e sem personagem na memória — janela
+logada (à mão, por exemplo) não é tocada; hwnd reciclado não passa. E a espera
+do carregamento fecha o PID recém-lançado se a janela some com o processo vivo.
+
+Sobre o título: segundo o usuário, na tela de login ele é sempre
+'Talisman Online | ver.####' (só a versão muda) — é o que `_na_tela_de_login`
+confere. Durante o "Loading..." o log mediu 'Game'.
+
+### Cliente em 'Game' não se troca: espera até 5 min (pedido do usuário)
+
+*"Enquanto está 'Game' não deve ser trocado, pois ainda está abrindo e,
+dependendo do computador, se for mais fraco vai demorar mais tempo; só vai
+fechar se ficar mais de 5 minutos e não mudar."*
+
+- O pino aceita a janela com título 'Game' (`TITULO_DO_JOGO_CARREGANDO`): a
+  identidade já vem do hwnd do PID do pino ser um client.exe. Readotada, ela
+  segue para a espera do carregamento em vez de ser trocada.
+- A espera vale para TODO cliente não logado (recém-aberto, reusado, readotado);
+  quem já saiu de 'Game' passa direto.
+- O teto (`TETO_DO_CARREGAMENTO_DO_JOGO` = 300 s) conta do NASCIMENTO do
+  processo (`create_time`), para a readoção não zerar o relógio. Estourou: o
+  bot fecha aquele PID e a volta seguinte abre outro. O teto de 120 s com
+  "segue para o login assim mesmo", da primeira versão, saiu.
+- O vigia global não interfere: durante o login ele só julga fato do sistema
+  (processo morto, janela sumida), não janela que não responde.
+- Título vazio ou ilegível conta como "ainda abrindo" ("não sei" não troca
+  cliente). E o pino do cliente recém-lançado é gravado assim que a janela
+  aparece, ANTES dos 8 s de `ESPERA_DEPOIS_DE_LANCAR` -- Parar nesse meio não
+  deixa cliente sem dono. Janela que nunca aparece: o bot fecha o PID que ele
+  mesmo abriu.
+
+## 07/10/2026 — na seleção, o bot clicava na plaquinha por cima da entrada
+
+Relato (mesmo notebook lento, log `D:\Versoes do Bot\logBob\06-10-26 23-16`):
+login e servidor passaram; na seleção de personagem o bot "fica clicando só no
+personagem" e nunca entra. O log: plaquinha (512, 635) + Enter Game (512, 730,
+achado na imagem) a cada ~4 s, cinco vezes.
+
+**Descartado, medido:** coordenada (na máquina do usuário os mesmos pontos,
+(512, 636) e (512, 731), entram na primeira; login, OK e lista de servidores
+funcionaram no notebook com a mesma conversão) e barra de tarefas cobrindo o
+botão (o usuário pôs o Enter Game atrás da barra e o bot entrou).
+
+**O que sobra, e é defeito do código:** a chegada na seleção zerava
+`last_enter_attempt` em TODA volta do laço, contra o próprio docstring
+("chamado a cada N s"). Plaquinha, 0,6 s, Enter Game, 1,5 s, leitura de tela —
+e de novo a plaquinha. Na máquina do usuário o personagem entra em ~2 s e isso
+nunca aparece; no notebook, onde uma leitura de tela leva de 1,4 a 3,2 s
+(`latencia.jsonl`) e o jogo levou 72 s para abrir, o clique na plaquinha caía
+por cima da entrada que ainda processava.
+
+**Correção:** só a CHEGADA na seleção dispensa a espera (`selecao_vista`); depois
+vale `ENTER_RETRY_SECONDS`, com a tela consultada a cada volta (saiu da seleção,
+para de clicar). Volta à tela de login ou à lista de servidores reabre a
+chegada. **Ainda não confirmado no notebook** — se seguir sem entrar, o próximo
+passo é um vídeo da seleção com o bot rodando.
+
+## 07/10/2026 — Lançar o client.exe sem o Client.bat
+
+Pedido do usuário: ele escolhe só a **pasta do Talisman Online** (config
+`pasta_do_jogo`; a antiga `client_bat` migra sozinha para a pasta do `.bat`). O
+bot faz o que o `.bat` fazia, em 3 passos: (1) subir para administrador, (2)
+`cd` para a pasta do jogo (chamado de outro diretório, o cliente quebra — era o
+motivo do `.bat`), (3) `start client.exe ur;name=test;ip=54.84.182.198;port=8888`.
+Agora o `client.exe` é criado direto, com a pasta do jogo como diretório de
+trabalho e a mesma linha de comando, herdando o admin do bot.
+
+**Ganho:** o PID vem da criação do processo, exato — sem a diferença de
+`client_pids` antes/depois, que corria com outra conta lançando ao mesmo tempo
+ou com um cliente aberto à mão. Sem janela de cmd/PowerShell piscando e sem
+depender de arquivo nenhum na pasta além do `client.exe`. Pasta sem ele:
+"client.exe não encontrado na pasta: …".
+
+**Reserva:** `supervisor.LANCAR_PELO_CLIENT_BAT = False`; `True` volta a abrir
+o `Client.bat` da pasta, como antes.
+
+**Falta MEDIR ao vivo:** que o PID criado é o mesmo que fica com a janela do
+jogo — isto é, que o `client.exe` não se relança num processo filho. Se
+relançar, o pino aponta para um PID morto: ligue a reserva até corrigir.
+
+---
+
+### 09/10/2026 — "Connecting" e "Connection interrupted" no login: insistir rápido, nunca fechar
+
+Palavra do usuário: *"Connection interrupted [...] é um bug ou algo que o ADM fez
+para evitar fila [...] o servidor está online, e quanto mais tentativas e mais
+rápido tentar melhor [...] nunca deve fechar a janela do jogo"*. E sobre o
+"Connecting to the server, please wait a moment.(3)": *"mesmo que chegue nessa
+mensagem [...] (3) pode ainda entrar"*. Prazo final escolhido por ele: 10 s.
+
+Medido nos logs de 07–09/10/2026:
+
+* **O Cancel saía em 0 s em 136 de 213 vezes.** `connecting_since` só era zerado
+  depois do Cancel; quando a caixa sumia sozinha (entrou, ou virou outra tela), o
+  relógio ficava velho e a PRÓXIMA aparição já nascia "estourada". Agora o laço
+  `run` zera o relógio sempre que a tela não é `CONNECTING`.
+* **A janela era morta no vaivém login ↔ Connecting** (07/10, 02:50 e 03:03):
+  o `LOGIN_SCREEN_MAX_SECONDS` (2,5 min) só zerava em tela que chegava ao `else`
+  do laço, e `CONNECTING`/`CONN_INTERRUPTED` davam `continue` antes. Agora essas
+  duas telas zeram o cronômetro da tela de login e renovam o
+  `PRE_SERVER_TIMEOUT` — são o servidor respondendo, não login parado.
+* **`SEGUNDOS_CONECTANDO` 6.0 → 10.0** (número do usuário).
+* **REVERTIDO o achado A12** (27/09/2026: 30 s de espera da 2ª "Connection
+  interrupted" seguida em diante, por 786 autenticações em 1h52). Escolha do
+  usuário, com o custo aceito: o servidor está online e barrando de propósito,
+  e a tentativa rápida é o que faz entrar.
+
+Não mudou: a variante *"please open client again"* fecha o cliente pelo PRÓPRIO
+jogo (`ClientClosed`), e a queda com sessão ATIVA continua em `_encerrar_caido`.
+
+---
+
+### 13/10/2026 — Escolha do servidor: no máximo 3 s da lista até o Ok
+
+Pedido do usuário: da janela "Server List" na tela até o clique no Ok, **no
+máximo 3 s mesmo em PC fraco** (no PC de um amigo a etapa estava lenta), e mais
+rápido em PC forte, sem perder confiabilidade.
+
+O defeito achado no caminho (mudança S2 de 11/10, `8a5139a`): a conferência do
+realce depois do clique usava `detect(frame=ultimo_quadro)` — o quadro de ANTES
+do clique. O "confirmado" só aparecia porque a lista abre com a linha certa já
+marcada; com outro servidor marcado, as 3 tentativas liam a mesma imagem velha,
+davam "falha" e o Cancel entrava em laço.
+
+O que ficou:
+
+* **Linha já marcada na chegada → Ok direto**, sem clique e sem espera: o
+  realce no quadro que reconheceu a lista é a prova.
+* **Depois do clique, a tela é perguntada**: captura nova a cada
+  `PASSO_DO_REALCE_DO_SERVIDOR` (50 ms) até o realce cair na linha certa, com
+  `TETO_DO_REALCE_DO_SERVIDOR` (0,8 s) por clique. Substitui o `sleep(1.0)`
+  cego. 3 cliques × 0,8 s cabem nos 3 s.
+* **"Servidor ausente" só depois de quadros novos** por `TETO_DO_NOME_NA_LISTA`
+  (0,6 s). Em 13/10 houve 60 Cancels + 30 s cada decididos ~25 ms depois do
+  primeiro quadro da lista.
+* **Depois do Ok, a saída da lista é perguntada com UM template**
+  (`lista_na_tela`), não com o `detect` completo: medido 188 ms por `detect`
+  neste PC (forte), contra ~30 ms de todas as leituras da escolha juntas.
+* **Medição no log:** `Escolha do servidor: lista na tela -> Ok em X s (N
+  clique(s) na linha)`, contada do início da captura que viu a lista; acima de
+  `LIMITE_DA_ESCOLHA_DO_SERVIDOR` vira aviso. Os tetos são PROVISÓRIOS até essa
+  linha ser lida no PC fraco.
+
+Fumaça nos prints reais (`serverlist.png`): nome achado na linha 4, realce na
+linha 4, `lista_na_tela` verdadeiro na lista e falso na caixa de aviso.
+
+---
+
+### 13/10/2026 — Aviso que o bot não conhece: fechado pela moldura da caixa
+
+Palavra do usuário: *"cada vez está aparecendo novas coisas que travam o login
+pois o bot não reconhece, então é melhor fazer algo genérico que a mensagem
+seja fechada"*.
+
+O caso que disparou: **"Login server is disconnected, please try later."** O
+detector lia o print como **tela de login (0,992)** — o formulário aparece por
+baixo da caixa. O bot digitava por trás dela, a conferência visual do campo
+falhava e o supervisor tratava como "renderização desatualizada": 14.465 vezes
+em 3 dias ("campo usuário não foi confirmado visualmente"), 5.725 só entre 07h e
+08h de 13/10. A rede genérica que já existia (`_modal_travando_antes_do_servidor`)
+depende da flag de modal na memória e disparou **zero** vezes em 5 dias com
+caixas na tela — por isso a rede nova é pela IMAGEM.
+
+Medido nos prints reais (template = faixa preta do título + ornamentos, 102×30,
+recortado de `connection.png`):
+
+    Connection interrupted 1,000 | Login server is disconnected 0,978
+    Connecting... 0,999 | Server List 0,639 | formulário de login 0,624
+
+Botão de baixo a (−0,5, 173,5) do centro da faixa nos três avisos → (0, 173).
+
+Travas: vem depois de todo aviso conhecido e da fila; a memória dizendo fila
+bloqueia o clique só em `Phase.ENTERING` (antes disso não existe fila, e um
+texto velho no endereço travaria a rede); persistência de
+`SEGUNDOS_DO_AVISO_NA_TELA` (1 s, provisório) antes do clique; e um TETO —
+`CLIQUES_NO_AVISO_SEM_EFEITO` (3) cliques seguidos sem a caixa sumir reabrem o
+cliente. Sem o teto, uma caixa cujo botão não fica a (0, 173) ficaria em laço
+para sempre, com os relógios zerados escondendo o laço (achado da revisão; antes
+da rede, a mesma caixa lida como tela de login acabava reaberta pelo
+`LOGIN_SCREEN_MAX_SECONDS`). O vaivém aviso → login → aviso zera a conta: o
+servidor recusando nunca fecha a janela.
+
+No mesmo passo: toda caixa tratada (`TELAS_DE_AVISO`) zera o relógio da tela de
+login. Em 12/10 a conta15 teve a janela fechada 10 vezes, uma a cada ~7 min,
+no vaivém login ↔ Acquiring IP — o mesmo defeito já corrigido para o Connecting.
+
+## 13/10/2026 — cliente novo: sem os 8 s cegos, e o login espera a primeira tela
+
+Medido no PC do usuário (cliente novo, 1632x918, só observando — nenhum clique),
+duas vezes:
+
+    janela ................................ 0,3 s   (título 'Game', 640x480, sem captura)
+    janela no tamanho final ............... 5,2-6,5 s (ainda 'Game', captura "desconhecida")
+    título 'Talisman Online | ver.6402' ... 9,5-10,6 s
+    tela de login na imagem ............... 9,5-11,7 s  (até 1,1 s DEPOIS do título)
+
+Duas conclusões. (1) `ESPERA_DEPOIS_DE_LANCAR` (8 s cegos) não protegia nada que
+o `_esperar_o_jogo_carregar` não proteja: o título já é 'Game' desde 0,3 s, e a
+espera pelo título sai no instante certo. Os 8 s saíram. (2) O buraco era entre
+o título e a tela desenhada: o `_advance_phase` digitava sobre uma captura
+"desconhecida", a conferência do campo falhava e o supervisor pagava o backoff
+(3-7 s, 2-3 tentativas por cliente novo).
+
+`LoginStateDetector.esperar_a_primeira_tela`, chamado pelo `LoginSequence.run` antes da primeira volta, `espera.ate`
+até a captura dizer uma tela conhecida (`TETO_DA_PRIMEIRA_TELA` = 10 s, passo
+0,25 s). Sem captura é "não sei" e segue na hora, pelo roteiro — PC sem captura
+não paga o teto. A linha `Primeira tela do login: <motivo> em X s` é a medição.
+
+Ao vivo (conta15, cliente novo): `Jogo carregado 7 s depois de abrir`,
+`Primeira tela do login: confirmado em 0.62 s`, login inteiro em 17,5 s
+(18,9 s na rodada de antes, com os 8 s cegos), nenhuma tentativa perdida.
+
+### Depois do OK: o `sleep(1.25)` virou pergunta
+
+O `sleep(1.25)` cego depois do OK das credenciais existia para o laço não ver o
+formulário ainda na tela e refazer as credenciais. Virou
+`LoginStateDetector.esperar_sair_do_formulario`: captura nova até a tela deixar
+de ser o formulário (teto `TETO_DA_SAIDA_DO_FORMULARIO` = 3 s). Sem captura, a
+espera cega de antes (`ESPERA_CEGA_DEPOIS_DO_OK`). Ao vivo: `confirmado em
+1.43 s`. Ganho de tempo ~0 neste PC (a lista leva 1,6-1,9 s de qualquer jeito);
+o ganho é não depender da sorte do relógio no PC lento. A outra espera do item
+("~2 s entre servidor confirmado e aguardando entrar") já não existe: Ok →
+`aguardando entrar` em 0,15 s desde o commit 4e60408.
+
+## 13/10/2026 — "Erro de usuário/senha" esporádico: vem logo depois da conta cair
+
+Investigação (item 9 do lote de 13/10). Linha do tempo de `Erro de usuário/senha`
+nos logs de 11-13/10 contra os lançamentos e as entradas no mundo:
+
+    11:17:17 conta15 no mundo -> 11:17:38 cliente NOVO -> 11:17:52 erro (1 de 5)
+    12:39:01 conta15 no mundo, cliente derrubado -> 12:39:21 novo -> 12:39:34 erro
+    17:09 conta15 no mundo (teste) + 17:37 OUTRO processo loga a MESMA conta
+      -> 18:42 cliente derrubado e relançado -> erro + "Conexão interrompida"
+         depois da lista em TODA tentativa, por mais de 15 min; o mesmo com o
+         código de antes da divisão do login.py (worktree), então é o servidor
+    01:31 conta01 / 11/10 06:59 conta14: relogins de madrugada
+
+Leitura: o servidor ainda segura a sessão anterior da conta (cliente derrubado,
+ou dois clientes na mesma conta) e responde com a caixa de erro de senha ou com
+"Connection interrupted". Cada episódio teve UMA recusa, e o contador de 5 zera
+quando a lista de servidores aparece (`login.py`, o reset medido em 01/09) —
+então hoje isso não desativa conta. O risco que sobra é teórico: 5 recusas
+seguidas SEM chegar à lista.
+
+O template é `"User name or password error. (12)"` a 0,80, e casaria a mesma
+frase com outro código. Para saber se a caixa desses casos é senha errada de
+verdade ou "conta em uso", o bot passa a guardar o recorte dela em
+`logs/avisos/<hora>-<conta>-erro-de-senha.png` toda vez. Proteção extra (não
+contar a recusa logo depois de a sessão cair) fica para quando o recorte
+mostrar o código.
+
+---
+
+### 13/10/2026 — PC fraco: a escolha do servidor media 4-8 s; o custo era o `detect`
+
+Log do PC de um amigo (`logBob/13-10-26 23-06`): `Escolha do servidor: lista na
+tela -> Ok em 7.70 / 5.21 / 3.68 / 4.92 / 3.83 / 3.80 s`, sempre "já vinha
+selecionado" (0 clique). Do "Tela: lista de servidores" ao Ok passava só ~1,4 s;
+o resto era RECONHECER a lista. O `latencia.jsonl` dele mostra por quê:
+
+    LoginStateDetector.detect   n=25  mediana 2.837 ms  máx 5.474 ms
+    lista_na_tela (1 template)  n=8   mediana   221 ms
+    find_button   (1 template)  n=13  mediana   256 ms
+    image_says_in_world (2)     n=25  mediana   498 ms
+
+Cada busca de template ~220-250 ms lá, contra ~13 ms aqui (15-20x; a captura é
+só ~4x mais lenta, então a suspeita é concorrência de CPU/threads do OpenCV com
+várias contas -- NÃO medido, não mexido). A lista era a 13ª das ~15 buscas.
+
+Podas, todas sem mudar o resultado do `detect` (ver "DETECÇÃO BARATA" em
+`login_states.py`):
+
+* **Antes do servidor** (título lido, sem servidor): HUD, seleção de personagem
+  e fila não são procurados. Base: ~21 mil "Tela:" do log, essas três SEMPRE com
+  servidor no título; login e lista, nunca.
+* **Porteiro:** a moldura da caixa (1 busca) decide se as 5 caixas medidas com
+  ela são procuradas. Erro de senha e servidor ocupado ficam fora até a moldura
+  deles ser medida (o recorte salvo agora começa 70 px acima do texto para
+  pegá-la). Auditoria a cada 10 respostas "sem caixa": se uma caixa medida
+  aparecer, o porteiro é desligado no cliente com ERRO no log.
+* **Âncora da lista reaproveitada** em `_do_server`: o `detect` já achou
+  `state_server_list` -- rebuscar para a 1ª linha e para o Ok eram 2 x ~250 ms.
+
+Diferencial em 114 detecções sobre todos os quadros em disco (prints, `entrada/`,
+20 quadros da lista, recortes): **0 divergências** (fora 9 combinações
+impossíveis: mundo/seleção/fila com título sem servidor). Lista de servidores:
+**15 -> 4 buscas**. Estimado no PC fraco: ~3,3 s -> ~0,9 s por `detect`.
+
+---
+
+### 19/10/2026 — Fonte sem suavização: o nome do servidor pelo VENCEDOR da linha
+
+Log do PC do amigo (`logBob/19-10-26 12-18`): 12 vezes seguidas, em 1024x749,
+1280x600 e 1280x689, *"o servidor 'Light in the Darkness' NÃO está na lista"*
+→ Cancel + 30 s. O login não passava. Em 18/10 o mesmo código escolheu o
+servidor 91 vezes no PC dele.
+
+Os prints da lista (o dele em JPEG, o daqui em PNG) mostram a MESMA lista, 5
+servidores, "Light in the Darkness" na 5ª linha. A diferença é o texto: no PC
+dele a fonte do Windows é desenhada **sem suavização** (branca, "pixelada").
+Os recortes dos avisos dele mostram a virada em **17/10 por volta das 19h**:
+antes casam 1,000 com o texto suavizado, depois só com o sem suavização. Em
+18/10 o nome ainda passava (a linha certa vinha MARCADA, fundo azul); em 19/10
+a lista abriu marcando White Horse e o "Light in the Darkness" em fundo preto
+caiu para **0,777** (JPEG), abaixo do limiar de 0,80.
+
+Medido por linha, cada uma contra os 5 recortes (`login_lista.py`, ao lado do
+`NOTA_MINIMA_DO_VENCEDOR`): o nome certo vence em TODAS as linhas, com folga
+mínima de 0,393 lá e 0,586 aqui; nome errado nunca passa de 0,413. Daí a 2ª
+leitura de `linha_do_servidor`: sem ninguém acima do limiar, a linha vale se o
+nome pedido passa de 0,60 E vence os outros nomes conhecidos por 0,20. O
+limiar estrito continua sendo a 1ª leitura; sem outro recorte para comparar,
+não aceita. Validado em 9 quadros (3 prints + 5 da lista daqui + o
+`serverlist.png`): os 5 nomes nas 5 linhas certas; linha apagada → "não está".
+
+Alternativa reprovada: recortar modelos do texto sem suavização a partir dos
+prints dele — são JPEG, e template não se tira de JPEG (`INVARIANTES`).
+
+Também a conferir com o amigo: reativar no Windows "Suavizar bordas das fontes
+de tela" (Opções de desempenho) devolve o texto que os outros recortes de texto
+esperam (a caixa do nick já precisou de modelo próprio por isso em 18/10).
+
+---
+
+### 19/10/2026 — "Connection succeed." não é aviso para fechar
+
+A rede genérica (moldura da caixa → clique no botão de baixo em 1 s) clicava o
+**Cancel** da caixa *"Connection succeed."*, que é de PASSAGEM: a conexão deu
+certo e a lista vem a seguir. O clique cancelava o login. Todos os recortes
+"não reconhecidos" guardados foram dessa caixa — os 3 daqui em 17/10 e os do
+PC do amigo de 16 a 19/10 (47 no total); em 18/10 os 3 de lá devolveram o
+login às credenciais.
+
+Reconhecida pela palavra **"succeed."** (55x15), recortada dos avisos que o
+próprio bot guardou em PNG, um modelo por fonte (suavizada daqui, sem
+suavização de lá): 0,833-1,000 nas 47 caixas, máx 0,686 em 351 outras telas e
+caixas (erro de senha, Connecting, Connection interrupted, falha de conexão,
+listas). Com ela, o aviso ganha o prazo do Connecting (`SEGUNDOS_CONECTANDO`)
+em vez de 1 s; se a caixa travar mesmo, o Cancel continua sendo a saída.
+
+## 01/12/2026 — espera do servidor fora do ar: 30 s → 1 s
+
+Decisão do usuário: tentativas de login uma atrás da outra, sem espera longa.
+`ESPERA_PELO_SERVIDOR_FORA_DO_AR = 1.0` em `login_lista.py`; a lógica da espera
+(renova o relógio das telas, `_esperar`) continua. Para voltar a espaçar, suba
+o número. O risco antigo (854 idas em 9 min no servidor de autenticação,
+22/09/2026) volta junto com o servidor realmente offline.
+
+Causa do dia: a lista do jogo ganhou "Ruby Lotus (NEW)" (6 linhas); o bot
+varria 5 e tratava "Light in the Darkness" como ausente. Corrigido em
+`Coords.server_rows`.
+
+## 07/12/2026 — a tela de personagens pelo Lua do jogo (WBOT P11)
+
+O usuário liberou o ClientGate sem personagem no mundo (`out_of_game=True`)
+para melhorar o login. `core/login_pelo_lua.py` traz o jeito em produção no
+WBOT (`frm_wbot_fila.lua`) e no FaustoBot: `uiCharGetRoleCount(true)`,
+`uiCharGetRoleInfo(i, true)` (índice a partir de 0; nome, ?, ?, preso,
+renomear, congelado), `uiCharGetCurrentRoleIndex()`, a fila por
+`laySelectChar.frmGameWatting` visível e o PIN por
+`laySelectChar.<lbLayerSelectChar|1|2>.frmPin`; para agir,
+`uiCharSelectRole(i)`, 1 s, conferir o índice, `uiCharEnterGame()`.
+
+- Por que pelo NOME: a ordem dos índices (no WBOT centro 0, direita 1,
+  esquerda 2) não foi medida aqui; o nome guardado não depende dela.
+- Por que só lê: não há jeito seguro de pôr uma conta na tela de personagens
+  sem fechar o cliente (regra absoluta), e relogins naturais são raros (13 em
+  05/12, 1 em 06/12, 0 em 07/12). Ligar `ENTRAR_PELO_LUA` depois que um relogin
+  real mostrar no log a lista certa, o selecionado certo e o nome no índice.
+- **Medido e LIGADO no mesmo dia.** O usuário cedeu a conta17 (offline,
+  sem cliente: nada a fechar). `login_isolado.py` elevado, com
+  `ENTRAR_PELO_LUA` ligado só no processo do teste, 10:49 de 07/12/2026:
+  gate instalado na tela de personagens em ~0,27 s; "Seleção pelo jogo:
+  [('IgniFay001', False)]; selecionado 0; fila False; PIN False;
+  'IgniFay001' no índice 0"; `uiCharEnterGame` às 10:49:46.140; no mundo às
+  47.713 (1,9 s da tela ao mundo, sem clique). Os 11 clientes das outras
+  contas ficaram com o mesmo PID. NÃO medido: o ramo `uiCharSelectRole`
+  (conta com mais de um personagem e outro selecionado); ele confere o nome
+  no índice antes de entrar e, se não bater, cai na imagem.
+- Revisão de segurança (07/12/2026) aplicada: o ctx do gate é a própria
+  `LoginSequence` (parada e pausa valem na espera), resposta parcial (corte de
+  254 caracteres, nome com `|`/`^`) é descartada inteira, nome repetido na
+  lista não escolhe, e a releitura antes do `EnterGame` repete fila e PIN.
+- Risco aceito: com a leitura ligada, o gate se instala no cliente já na tela
+  de personagens (só depois de a imagem reconhecê-la).
+- Lacuna anotada, não resolvida: conta parada na tela de personagens com o
+  cliente vivo não é queda para o watchdog e não reloga sozinha.
+
+### 07/12/2026 — ciclos de fecha-e-reloga na conta17 (autorizados pelo usuário)
+
+O usuário liberou fechar e reabrir SÓ a conta17 quantas vezes fosse
+preciso. Script elevado no scratchpad: confere o título da janela (IgniFay001)
+e o processo `client.exe` antes de fechar, reloga pelo `AccountSupervisor` e
+compara os PIDs das outras contas antes e depois. 12 ciclos, 12 no mundo,
+outras contas intactas em todos.
+
+| modo | ciclos | tela de personagens → mundo |
+|---|---|---|
+| Lua (`ENTRAR_PELO_LUA`) | 7 | 1,8 a 2,3 s (média ~2,05) |
+| só imagem (Lua desligado) | 2 | 2,1 s |
+| lê pelo Lua e clica pela imagem | 2 | 2,4 s |
+
+- **Tempo:** quase igual; o servidor domina o trecho. O ganho do Lua é a
+  precisão (nome, fila, PIN, sem imagem), não a velocidade.
+- **O ramo por imagem continua funcionando** depois da reorganização do
+  `_try_enter_world` (2 de 2 com o Lua desligado).
+- **Login inteiro, ~14,5 s:** abrir o jogo 5,5; credenciais 2,5 (as duas
+  limpezas de campo, HOME + 50 DELETE, custam 1,2); OK até a lista 1,2; lista
+  até os personagens 1,4 a 1,9; gate + leitura + entrar 0,5; até o mundo 1,3 a
+  1,7. A limpeza dos campos NÃO foi mexida: 1,2 s num login raro (até 13 por
+  dia), em código de credencial com histórico de vazamento.
+- **Erro de senha "(12)":** apareceu 1 vez, na 1ª tentativa do 1º login do
+  dia (conta offline há tempo), e a 2ª passou. Nos 12 ciclos seguintes, 6 com
+  relogin IMEDIATO depois de derrubar o cliente e 6 com 70 s de espera:
+  nenhum erro. A hipótese de 13/10 ("o servidor ainda segura a sessão")
+  não se confirmou com o relogin imediato; a causa segue aberta e o contador
+  de 5 continua cobrindo.
+- **Não medido:** `uiCharSelectRole` (a conta tem um personagem só).
+
+### 07/12/2026 — a lista de servidores pelo Lua (precisão; pedido do usuário)
+
+"Qualquer ganho é válido, principalmente se for de precisão." A escolha do
+servidor era a parte do login mais exposta à imagem: o nome da linha por
+template de fonte e a ordem fixa de `Coords.server_rows` (a linha nova "Ruby
+Lotus (NEW)" deslocou tudo em 01/12). Agora `login_pelo_lua.escolher_servidor`
+lê a lista do jogo, acha a linha pelo nome EXATO e único, exige "Online",
+marca com `SetSelect` se preciso e RELÊ `getSelectLine` antes do Ok (que segue
+por clique). O FaustoBot faz o mesmo (aceita "contém"; aqui não). O handler do
+Ok da tela existe como global, mas não foi usado: depende do `this` do evento.
+
+Medido na conta17, ciclos de fecha-e-reloga:
+- lista: 6 linhas, nome e status ("Online") por linha, `getSelectLine` certo;
+  `SetSelect(0)` realça a linha 0 também na imagem (o índice é o da tela);
+- 2 ciclos com a linha certa já marcada ("já marcado na linha 5") e 2 com a
+  Ruby Lotus forçada antes ("marcado na linha 5"): os 4 conectaram na Light in
+  the Darkness;
+- reserva por imagem com o Lua de servidor desligado: igual a antes;
+- reserva com o Lua mexendo e falhando (forçado): a imagem recebeu quadro
+  NOVO, viu outra linha e clicou a certa.
+
+O caso que motivou a regra do quadro novo: numa sonda, a linha foi trocada
+pelo Lua e o fluxo antigo conferiu o realce no quadro de CHEGADA ("já vinha
+selecionado"); o Ok mandou a conta para a fila da Ruby Lotus (nº 76).
+A trava pela lista fixa (`server_point`) só vale quando o Lua não achou o nome:
+servidor novo na lista real deixa de exigir mudança de código.
+
+### 07/12/2026 — a posição na fila vai ao log
+
+Na fila do servidor o log dizia só "Na fila de login". Agora o `_handle_queue`
+lê `laySelectChar.frmGameWatting.lbWaitNumber` pelo Lua
+(`login_pelo_lua.posicao_na_fila`) e anota a posição quando ela muda, no
+máximo uma vez por `PERIODO_DA_POSICAO_NA_FILA` (60 s, como o FaustoBot). O
+laço da fila não muda: continua sem clicar em nada, e leitura que falha só
+tira o número da linha. A leitura foi medida na fila da Ruby Lotus (posição
+76); o caminho novo no `_handle_queue` ainda não passou por uma fila de
+verdade.
+
+### 07/12/2026 — o ramo `uiCharSelectRole` medido (3 personagens)
+
+O usuário criou mais dois personagens na conta17 (Light in the Darkness):
+a lista pelo Lua veio `[IgniFay001, SinBlazes, MonkBlazes]`, nenhum bloqueado.
+Três logins isolados, cada um num cliente novo:
+- natural: selecionado 0, `IgniFay001` no índice 0, entrou sem trocar;
+- uma sonda trocou a seleção para o índice 2 antes do bot ler; o bot leu
+  "selecionado 2", fez `uiCharSelectRole(0)`, esperou 1 s, releu e entrou no
+  IgniFay001 (a janela foi batizada IgniFay001);
+- o mesmo com o índice 1: voltou ao 0 e entrou no IgniFay001.
+Do OK do servidor ao mundo: 4–6 s, com o 1 s da troca. As outras 11 contas
+ficaram com o mesmo PID.
+
+### 07/12/2026 — o personagem sai da POSIÇÃO, não do nome (regra do usuário)
+
+O usuário pôs a conta17 em `Right`, que é o SinBlazes, e o bot entrou no
+IgniFay001: a entrada pelo Lua escolhia pelo nick guardado. Na tela por imagem a
+posição escolhia a plaquinha. Regra dele: "se coloco a posição é para entrar no
+char com aquela posição, independente de como funciona por trás".
+
+Mapa medido (sonda que clica cada plaquinha com as coordenadas do login e lê
+`uiCharGetCurrentRoleIndex()`, partindo da seleção 0, 1 e 2): Left 2, Center 0,
+Right 1, sempre igual. É o comentário do WBOT. Ficou em
+`login_pelo_lua.INDICE_DA_POSICAO`.
+
+A guarda do personagem errado (`aceitar_o_personagem_lido`) estacionaria a conta
+na troca, porque o nick salvo era outro. Por isso o login lê o nome do personagem
+da posição ANTES de entrar e, se for outro, troca o nick guardado (aviso no log).
+É a escolha do usuário lida do jogo, não um clique que caiu no personagem
+errado, que era o caso da guarda. A guarda segue para a reserva por imagem e
+para a janela adotada. Personagem bloqueado não troca o nick. Plaquinha vazia
+cai na imagem, como antes: um erro de login ali poderia disparar com a lista
+ainda parcial na tela carregando (revisão de 07/12/2026).
+
+Ao vivo, logins isolados com a posição trocada só no processo do teste:
+Left -> MonkBlazes (Monk), Center -> IgniFay001 (Fairy), Right -> SinBlazes
+(Assassin), cada um com o aviso da troca do nick e "No mundo como" certo. O
+`config.json` terminou com Right e SinBlazes; nas outras contas nada mudou, e os
+11 clientes delas ficaram com o mesmo PID.
+
+**O erro "(12)" tem gatilho.** Saiu de novo às 12:54:54 e às 13:11:35, cada
+vez no login logo depois de fechar à força um cliente que estava no mundo (o
+servidor ainda tem a sessão), e a tentativa seguinte entrou. Às 13:01-13:02
+saíram três seguidos, mas ali foram dois logins na mesma conta ao mesmo tempo:
+o bot ao vivo (a conta tinha sido ligada) e o teste isolado. Antes de um teste
+isolado, confira `enabled=False` e o log da conta parado.
+
+## 13/12/2026 — a queda pela conexão fechada, sem imagem
+
+**Medido.** Com 11 clientes em jogo, `GetExtendedTcpTable` mostrou uma única
+conexão ESTABLISHED por `client.exe`, para a porta 9099 do servidor. No login
+o cliente passa por 8888 e depois 8885 antes da 9099. Por 13 minutos de
+gravação a cada 0,25 s (entrada em cave da BC às 03:04:10 e na HH às 03:13:26)
+nenhuma conexão em sessão trocou ou sumiu.
+
+**O corte.** `SetTcpEntry` DELETE_TCB na conexão da conta15, conta parada:
+
+| | cortada | decreto | sinal |
+|---|---|---|---|
+| antes (03:02) | 03:02:42.127 | 03:02:43.954 (1,8 s) | aviso na tela, cadência de 6 s |
+| depois (03:15) | 03:15:02.784 | 03:15:03.671 (0,89 s) | conexão fechada |
+
+**A regra** (`bot/sentinela.py`, `QUEDA_PELA_CONEXAO`): em sessão, o PID que
+já foi visto conectado e passa 2 leituras seguidas (a cada 0,5 s, ~1,6 ms
+para todas as contas) sem nenhuma linha ESTABLISHED cai. O critério não usa a
+porta, e o login fica de fora (`em_sessao`), porque nele a 9099 ainda não
+existe. A tabela que não responde (`None`) não derruba ninguém.
+
+**O que ela não vê.** Cabo puxado ou Wi-Fi caído: o Windows deixa a linha
+ESTABLISHED até a retransmissão desistir. O aviso na tela continua como
+reserva para isso.
+
+**O que ela tirou sem querer, e voltou em 19/12/2026: o print.** Só o aviso na
+tela entregava a imagem ao Histórico; a conexão decretava com `None` e chegava
+antes dele. De 17 a 19/12, 33 quedas por conexão e só 2 com print. Agora
+`foto_para_o_historico` fotografa antes do kill, e a saída por "sozinho" usa a
+mesma função. Continuam sem print, por não haver o que fotografar: processo
+encerrado, janela sumida e jogo travado.
+
+## 22/12/2026 — janela travada: até 60 s com 1 a 3 contas, 18 s com 4 ou mais
+
+No teste de caos, clientes suspensos por 15 s foram encerrados e relogados na 3ª
+sonda, embora fossem voltar sozinhos. Decisão do usuário: *"pode esperar até 60s
+quando travam de 1 a 3 contas juntas, se forem mais contas aí pode manter os 20
+segundos"*.
+
+- `STRIKES_COM_POUCAS_TRAVADAS` = 10 voltas de 6 s; `STRIKES_PARA_JANELA_TRAVADA`
+  = 3 continua valendo a partir da 4ª conta travada.
+- "Muitas" fica ligado até nenhuma conta estar travada. Sem isso, encerrar a
+  primeira de quatro devolveria os 60 s às outras três.
+- Queda de conexão, processo sumido, janela sumida e aviso na tela não mudaram.

@@ -40,7 +40,9 @@ item, insiste. É a diferença entre vender e clicar.
 """
 from __future__ import annotations
 
-from ..config import CLIQUES_POR_PASSADA
+import time
+
+from ..config import CLIQUES_DA_VENDA, CLIQUES_POR_PASSADA
 from ..core import calibracao, diario, esconder_jogadores, espera
 from ..core.coords import TEMPLATE_ANCHORS
 from ..core.vision import (
@@ -76,6 +78,9 @@ from .ui_do_jogo import UIDoJogo
 # como RESERVA -- se o template não casar, o comportamento é o de sempre, e o log
 # diz qual dos dois foi usado. Nunca ficar pior que hoje.
 TEMPLATE_VENDEDOR = "vendedor.png"
+# O texto "Sell Item" do diálogo de qualquer vendedor (Rich da BC, Apothecary da
+# HH). Desceu da HH em 13/10/2026: a BC passou a usar o mesmo recorte.
+LINK_DE_VENDER = "link_sell_item.png"
 
 # Onde procurar: um retângulo em volta de onde ele DEVERIA estar. Não é a posição
 # dele -- é o limite da busca, e por isso é generoso.
@@ -137,7 +142,7 @@ SALTO_QUE_CONFIRMA = 200.0
 # comprado anteriormente". Usar a pedra e não chegar tem duas explicações --
 # estoque zerado ou TECLA ERRADA --, e as duas exigem intervenção. Repetir mais
 # que isso só queimaria estoque escondendo um erro de configuração.
-TENTATIVAS_DO_TOKEN = 10
+TENTATIVAS_DO_TOKEN = 4   # era 10; usuário, 23/11/2026 (docs/decisoes/sistema.md)
 TENTATIVAS_DA_PEDRA = 3
 ESPERA_ENTRE_TENTATIVAS_DE_RETORNO = 8.0
 
@@ -164,8 +169,8 @@ SEGUNDOS_POR_TENTATIVA_NO_VENDEDOR = 4
 CICLOS_DE_VENDA = 10
 
 # Quantas vezes reclicar o Ok da caixa "It's precious item" antes de desistir.
-# Três porque o clique é síncrono (SendMessage): se três não fecharam, o
-# problema não é o clique ter se perdido.
+# Três é número HERDADO da premissa de clique síncrono, que não vale mais: o
+# clique vai POSTADO (FIFO, sem confirmação). Número a medir de novo (S01-09).
 TENTATIVAS_NO_OK = 3
 
 # Limiar do template do TEXTO da caixa "It's precious item, please confirm!".
@@ -179,7 +184,7 @@ LIMIAR_DA_CAIXA_PRECIOSA = 0.80
 #
 # `ADDR_MODAL` está SABIDAMENTE ERRADO nesta versão do cliente: ele guarda um
 # ponteiro, então `modal_open()` é sempre `False` (está no `CLAUDE.md`). O
-# candidato `+0x60` é o deslocamento MEDIDO entre a 6139 e a 6400
+# candidato `+0x60` é o deslocamento MEDIDO entre a versão antiga e a atual
 # (`core/rebase.py`), e é o padrão que já explicou três endereços "quebrados".
 #
 # O gabarito é a caixa "It's precious item" vista na tela -- ver
@@ -225,8 +230,8 @@ ESPERA_ENTRE_CLIQUES_DA_VENDA = 0.065
 # quantidade total de vezes que o usuário configurou como estava antes").
 #
 # DESLIGADA, a venda faz exatamente o que fazia antes de a conferência existir:
-# clica as `settings.sell_clicks` vezes configuradas, em passadas de 24, e
-# clica em Sell no fim de cada uma. Nada mais.
+# clica `CLIQUES_DA_VENDA` vezes, em passadas de 24, e clica em Sell no fim de
+# cada uma. Nada mais.
 #
 # Não foi APAGADA porque as duas tentativas de conferir custaram medição de
 # produção que não se recupera de graça, e as duas estão registradas no
@@ -241,6 +246,13 @@ ESPERA_ENTRE_CLIQUES_DA_VENDA = 0.065
 # clique, com interruptor ou sem, porque com a caixa aberta a passada inteira
 # vende zero.
 CONFERIR_SLOT_VAZIO = False
+
+# PARADA PELO SLOT INICIAL (usuário, 01/11/2026): a cada passada, ANTES do 1º
+# clique, se o slot inicial abriu vazio não há nada a vender -- encerra sem os
+# 24 cliques nem o Sell. Toda venda terminava numa passada que vendia 0 (~5,6 s
+# e o ERROR "O Sell falhou 3 vezes", 78 em 77 vendas). Não é o vazio reprovado
+# acima: aquele era no meio dos cliques. Ver `LeituraDoSlot._slot_inicial_vazio`.
+PARAR_COM_O_SLOT_INICIAL_VAZIO = True
 
 # A LEITURA DO SLOT POR IMAGEM (o miolo, o limiar, a confirmação espaçada) mora
 # em `bot/leitura_do_slot.py` desde 25/09/2026. Os nomes continuam importáveis
@@ -286,6 +298,25 @@ ESPERA_DEPOIS_DO_SELL = 0.60
 TENTATIVAS_NO_SELL = 3
 PASSO_DA_CONFERENCIA_DA_VENDA = 0.05
 
+# Passada com a janela ABERTA em que o Sell falhou 3/3 encerra a venda
+# (31/10/2026). Medido: 0 de 190+ vendas BC (31/10 e arquivo) e 0 de 182 da
+# HH venderam numa passada depois de um Sell falhado; as passadas inúteis
+# custavam ~6 s cada. False volta a tentar todas as passadas.
+PARAR_NA_PASSADA_QUE_NAO_VENDEU = True
+
+# ... mas só quando a IMAGEM do slot também ficou parada (01/11/2026). Medido no
+# log do Bob: contador de bolsa cego ("57 -> 57" fixo, 33 passadas) com o slot
+# mudando (difs até 170) e o dinheiro subindo -- a parada acima encerraria a
+# venda dele na 1ª passada. False = decide só pelo contador, como em 31/10.
+PARAR_SO_SE_A_IMAGEM_PAROU = True
+
+# Confere janela aberta/caixa precisa ANTES de clicar no NPC: em 1280x720 o Rich
+# cai dentro da janela de venda (4 episódios, ~3 h parado no Bob). False = antes.
+CONFERIR_A_JANELA_ANTES_DE_REABRIR = True
+# Espera da âncora pós-link (TETO: cauda medida 0,95 s no Bob + folga; PASSO).
+TETO_DA_ABERTURA_DA_VENDA = 1.5
+PASSO_DA_ABERTURA_DA_VENDA = 0.1
+
 
 class JanelaDeVenda(LeituraDoSlot):
     def __init__(self, ctx: BotContext, navigator: Navigator | None = None) -> None:
@@ -301,6 +332,27 @@ class JanelaDeVenda(LeituraDoSlot):
     # Voltar para a cidade
     # ==================================================================
 
+    def voltar_para_a_cidade(self) -> bool:
+        """Guild Token, depois Return Charm, até Stone City (`bot/retorno_a_cidade`)."""
+        from . import retorno_a_cidade
+
+        return retorno_a_cidade.voltar(self)
+
+    @property
+    def guild_token_disponivel(self) -> bool:
+        if not self.ctx.settings.keys.guild_token:
+            return False
+        if not self._guild_token_usado_em:
+            return True
+        return (time.time() - self._guild_token_usado_em) >= RECARGA_GUILD_TOKEN
+
+    @property
+    def minutos_de_recarga_do_token(self) -> float:
+        if not self._guild_token_usado_em:
+            return 0.0
+        falta = RECARGA_GUILD_TOKEN - (time.time() - self._guild_token_usado_em)
+        return max(0.0, falta) / 60.0
+
     # ==================================================================
     # QUEM É O VENDEDOR -- o que cada ecossistema preenche
     # ==================================================================
@@ -312,6 +364,16 @@ class JanelaDeVenda(LeituraDoSlot):
     # Só para o log dizer com quem se está falando.
     NOME_DO_VENDEDOR = "vendedor"
 
+    # INTERRUPTOR: clique direito em ESPIRAL em volta da mira, como o Altar e a
+    # saída da BC (17/10/2026). Desligado aqui, ligado só no Rich (`VendorBC`):
+    # num amigo em 1280x689 o ponto fixo dele errou 40 de 40 e o template nunca
+    # casou. A HH fica fora até ser medida.
+    VARRER_O_VENDEDOR = False
+
+    # A venda desta ida achou o botão Sell abaixo da tela? Zerado a cada
+    # `sell_from_slot`; ver `_ponto_do_slot`.
+    sell_fora_da_tela = False
+
     def _config_da_venda(self):
         """De QUAL cave saem o slot inicial e o teto de passadas.
 
@@ -322,13 +384,13 @@ class JanelaDeVenda(LeituraDoSlot):
         `AccountSettings.vendor` é uma propriedade de compatibilidade: ela
         devolve `bc.vendor`, SEMPRE. Enquanto só a Bewitcher Cave vendia, isso
         era invisível; com a HH, a venda dela passou a ser feita com o slot da
-        BC -- e a conta `gamerblazes`, com BC em 1 e HH em 3, venderia a partir
+        BC -- e a conta `conta09`, com BC em 1 e HH em 3, venderia a partir
         do slot 1, que é EQUIPAMENTO. A proteção dos itens bons é geométrica
         (`sell_from_slot`), então o número errado aqui não vende de menos:
         vende o que não podia.
 
         Medido em `data/config.json` em 09/09/2026: 1 das 7 contas tinha os
-        dois números diferentes, e `creubo` (slot 4 nos dois) escondia o
+        dois números diferentes, e `conta01` (slot 4 nos dois) escondia o
         defeito por coincidência.
 
         O PADRÃO CONTINUA SENDO O DA BC para não mudar o comportamento de quem
@@ -366,8 +428,13 @@ class JanelaDeVenda(LeituraDoSlot):
         """
         return self._ui_do_jogo()._ponto_padrao_do_npc()
 
-    def _onde_clicar_no_link_de_vender(self) -> tuple[int, int] | None:
+    def _onde_clicar_no_link_de_vender(
+            self, ui: UIDoJogo | None = None) -> tuple[int, int] | None:
         """Onde está o link "Sell Item" DENTRO do diálogo já aberto.
+
+        `ui` é a MESMA máquina que abriu o diálogo: é nela que a espiral deixa o
+        ponto em teste, e só com ele o link pelo texto aprende o ponto e o
+        diálogo de outro NPC é recusado (`_link_do_dialogo`).
 
         =================================================================
         POR QUE ISTO É GANCHO E NÃO UMA CONSTANTE
@@ -396,8 +463,13 @@ class JanelaDeVenda(LeituraDoSlot):
         tenta de novo.
 
         `None` = não sei onde é. Quem chama NÃO clica.
+
+        13/10/2026: pelo TEXTO (`link_sell_item.png`, o mesmo da HH: 0,98 no
+        diálogo do Rich), senão pela MOLDURA do diálogo -- o jogador move a
+        janela. O ponto fixo fica só para quando não há captura.
         """
-        return self.ctx.coords.vendor_sell_tab
+        return (ui or self._ui_do_jogo())._link_do_dialogo(
+            LINK_DE_VENDER, "rich_sell_link", self.ctx.coords.vendor_sell_tab)
 
     def _open_npc(self, attempts: int = 4) -> bool:
         """Abre a janela de venda do NPC: clique direito, depois o link.
@@ -451,6 +523,11 @@ class JanelaDeVenda(LeituraDoSlot):
 
         for volta in range(1, attempts + 1):
             ctx.raise_if_stopped()
+            if CONFERIR_A_JANELA_ANTES_DE_REABRIR:
+                self._dismiss_confirm()
+                if self._sell_anchor() is not None:
+                    ctx.log.debug("Janela de venda já aberta (volta %s)", volta)
+                    return True
             # De fora do ponto o clique direito cai no chão e ANDA com o
             # personagem -- e aí a volta seguinte parte de um lugar pior. A
             # precisão é a MESMA que `travel_to_vendor` usa para andar até aqui.
@@ -470,17 +547,26 @@ class JanelaDeVenda(LeituraDoSlot):
             # `_abrir_dialogo_e_clicar` aceita as duas formas.
             if ui._abrir_dialogo_e_clicar(
                     self._onde_clicar_no_vendedor(),
-                    self._onde_clicar_no_link_de_vender,
-                    f"abrir a venda do {self.NOME_DO_VENDEDOR}"):
-                ctx.tick(0.3)
-                if self._sell_anchor() is not None:
-                    ctx.log.debug("Janela de venda aberta (tentativa %s)", volta)
-                    return True
+                    lambda: self._onde_clicar_no_link_de_vender(ui),
+                    f"abrir a venda do {self.NOME_DO_VENDEDOR}",
+                    varrer=(self.NOME_DO_VENDEDOR if self.VARRER_O_VENDEDOR
+                            else None), npc=self.NOME_DO_VENDEDOR):
                 # Sem template não há como confirmar. Segue: o diálogo abriu e o
                 # link foi clicado, que é o que importa.
                 if ctx.templates.load(TEMPLATE_ANCHORS["sell"][0]) is None:
                     return True
+                # PERGUNTA, e não 0,3 s + leitura única (01/11/2026): a âncora
+                # levou até 0,95 s no PC do Bob (85 aberturas, 14 reabertas).
+                if espera.ate(lambda: self._sell_anchor() is not None, ctx=ctx,
+                              teto=TETO_DA_ABERTURA_DA_VENDA,
+                              passo=PASSO_DA_ABERTURA_DA_VENDA,
+                              o_que="a-janela-de-venda-abrir"):
+                    ctx.log.debug("Janela de venda aberta (tentativa %s)", volta)
+                    return True
         ctx.log.warning("Não confirmei a abertura da janela de venda")
+        from .prova_de_travamento import guardar
+
+        guardar(ctx, "venda-nao-abriu")
         return False
 
     def _sell_anchor(self) -> dict[str, tuple[int, int]] | None:
@@ -581,13 +667,9 @@ class JanelaDeVenda(LeituraDoSlot):
                     "então o clique repete a MESMA venda.",
                     antes, tentativa, TENTATIVAS_NO_SELL)
 
-        # NÃO ENCERRA A VENDA: `bag_count` pode ter só atrasado, e parar aqui
-        # mataria venda boa -- o `break` foi tentado e `test_venda_rearranjo`
-        # o derrubou (24 itens de 66). Ver o doc de decisões.
+        # Quem decide encerrar é `sell_from_slot` (PARAR_NA_PASSADA_QUE_NAO_VENDEU).
         ctx.log.error(
-            "O Sell falhou %s vezes seguidas e a bolsa continua com %s itens. "
-            "Sigo para a passada seguinte -- pode ser a bolsa atrasando, e "
-            "parar aqui mataria uma venda boa.",
+            "O Sell falhou %s vezes seguidas e a bolsa continua com %s itens.",
             TENTATIVAS_NO_SELL, antes)
         return False
 
@@ -753,6 +835,19 @@ class JanelaDeVenda(LeituraDoSlot):
             botao = ctx.coords.vendor_sell_button
             origem = "coordenadas calculadas"
 
+        # O BOTÃO SELL ABAIXO DA TELA (17/10/2026): janela do jogo mais baixa
+        # que 720 (`login_targeting.ALTURA_MINIMA_DO_JOGO`). Na HH de um amigo em
+        # 1280x689 o Sell caiu em y=710: os 24 cliques e os 3 Sell saíam e nada
+        # vendia, calado. Não há clique que resolva -- é a resolução do jogo.
+        if origem == "janela localizada" and botao[1] >= ctx.coords.height:
+            self.sell_fora_da_tela = True
+            ctx.log.error(
+                "O botão Sell da janela de venda está FORA DA TELA (y=%s, o jogo "
+                "tem %s de altura): não dá para vender. Recomendado: pelo menos "
+                "1024x720 nas opções de vídeo do jogo (ex.: 1024x768 ou "
+                "1280x720).", botao[1], ctx.coords.height)
+            return None
+
         grade = ctx.coords.sell_grid
         indice = max(1, cfg.sell_start_slot) - 1
         linha, coluna = divmod(indice, grade.columns)
@@ -760,7 +855,7 @@ class JanelaDeVenda(LeituraDoSlot):
                 slot1[1] + linha * grade.cell_h)
         return alvo, botao, origem
 
-    def sell_from_slot(self) -> int:
+    def sell_from_slot(self, ja_aberta: bool = False) -> int:
         """Vende a partir do slot configurado, em passadas de 24.
 
         MECÂNICA: a grade tem 6 colunas por 4 linhas (24 slots). Ao tirar um item
@@ -778,12 +873,15 @@ class JanelaDeVenda(LeituraDoSlot):
         # "Acabaram os itens" é POR VENDA: a bolsa desta ida não diz nada sobre
         # a próxima.
         acabou = False
+        # A janela de venda chegou a abrir NESTA venda? Zerada aqui, a cada
+        # chamada: "vendeu zero" e "não pude vender" são estados diferentes
+        # (achado A20, 27/09/2026) -- quem chama lê depois, e só desta venda.
+        self.a_janela_abriu = False
+        self.sell_fora_da_tela = False
         antes = ctx.memory.bag_count()
-        # O TOTAL É DO PERSONAGEM desde 09/09/2026 -- uma bolsa, um número,
-        # valendo para toda cave. O TETO de passadas continua sendo da cave.
-        total_de_cliques = max(1, ctx.settings.sell_clicks)
-        passadas = cfg.passadas_para(total_de_cliques)
-        restantes = total_de_cliques
+        self._registrar_as_bolsas()
+        passadas = -(-CLIQUES_DA_VENDA // CLIQUES_POR_PASSADA)   # divisão para cima
+        restantes = CLIQUES_DA_VENDA
 
         ctx.log.info(
             "Venda: %s clique(s) no total, em até %s passada(s) de %s "
@@ -794,12 +892,15 @@ class JanelaDeVenda(LeituraDoSlot):
             "ligada" if CONFERIR_SLOT_VAZIO else "DESLIGADA (clica o total)",
         )
 
+        pendente = None   # a linha da rolha da passada anterior, à espera da bolsa
         for passada in range(1, passadas + 1):
             ctx.raise_if_stopped()
             if restantes <= 0:
                 break
 
-            if not self._open_npc():
+            # A HH chega com a janela aberta pelo `vender()`: reabrir na 1ª
+            # passada fechava a própria janela (S08-05: 22 de 171 vendas, 28-29/09).
+            if not (passada == 1 and ja_aberta) and not self._open_npc():
                 break
 
             ponto = self._ponto_do_slot()
@@ -808,6 +909,7 @@ class JanelaDeVenda(LeituraDoSlot):
                 # aqui é clicar no chão. A run seguinte tenta de novo.
                 break
             alvo, botao_vender, origem = ponto
+            self.a_janela_abriu = True
             nesta = min(CLIQUES_POR_PASSADA, restantes)
             ctx.log.info("Passada %s/%s: %s cliques em %s [%s]",
                          passada, passadas, nesta, alvo, origem)
@@ -816,11 +918,18 @@ class JanelaDeVenda(LeituraDoSlot):
             # A MEDIÇÃO DA ROLHA (`leitura_do_slot.MEDIR_A_ROLHA`): o miolo antes
             # do 1º clique e depois de cada um. Só registra; nada aqui decide.
             recortes = [self._medir_o_slot(alvo)]
+            self._registrar_o_slot_inicial(passada, recortes[0])
+            if PARAR_COM_O_SLOT_INICIAL_VAZIO and self._slot_inicial_vazio(alvo):
+                ctx.log.info("Passada %s: o slot inicial %s abriu vazio -- nada a "
+                             "vender; encerrando a venda sem clicar.", passada, alvo)
+                break
             for _ in range(nesta):
                 ctx.raise_if_stopped()
                 leitura = self._clicar_no_slot(alvo)
                 dados += 1
                 recortes.append(self._medir_o_slot(alvo))
+                if self._grade_parou(recortes):  # só HH; ver leitura_do_slot
+                    break
 
                 if leitura is None:
                     # Sem imagem não se julga: segue clicando. Recusar aqui
@@ -875,14 +984,30 @@ class JanelaDeVenda(LeituraDoSlot):
             # `TENTATIVAS_NO_SELL`: era um clique cego, e 7 das 129 vendas do
             # log saíram com ZERO itens por causa dele.
             antes_da_passada = ctx.memory.bag_count()
-            self._vender_a_lista(botao_vender, antes_da_passada)
+            # A verdade da passada ANTERIOR é esta leitura: a bolsa já assentou
+            # (ver `_registrar_a_rolha`). Os cliques não mexem na bolsa; o Sell sim.
+            if pendente is not None:
+                self._registrar_a_rolha(*pendente, depois=antes_da_passada)
+            vendeu_a_lista = self._vender_a_lista(botao_vender, antes_da_passada)
             self._dismiss_confirm()
-            self._registrar_a_rolha(passada, recortes, antes_da_passada, dados)
+            pendente = (passada, recortes, antes_da_passada, dados)
             ctx.log.info("Passada %s: %s clique(s) no slot", passada, dados)
-            if acabou:
+            if acabou or self._a_grade_parou:
+                break
+            # `is False`: None (bolsa ilegível) não é falha.
+            if (PARAR_NA_PASSADA_QUE_NAO_VENDEU and vendeu_a_lista is False
+                    and not (PARAR_SO_SE_A_IMAGEM_PAROU
+                             and self._o_slot_mudou(recortes))):
+                ctx.log.info("Passada %s não vendeu; encerrando a venda.", passada)
                 break
 
+        self._fechar_a_venda(TETO_DA_ABERTURA_DA_VENDA, PASSO_DA_ABERTURA_DA_VENDA)
         depois = ctx.memory.bag_count()
+        if pendente is not None:
+            # ponytail: a ÚLTIMA passada ainda lê logo depois do Sell -- numa
+            # venda de passada única pode subcontar; medir o assentamento antes
+            # de pôr espera aqui.
+            self._registrar_a_rolha(*pendente, depois=depois)
         if antes is not None and depois is not None:
             vendidos = max(0, antes - depois)
             ctx.log.info("Venda concluída: %s itens vendidos (%s -> %s)",

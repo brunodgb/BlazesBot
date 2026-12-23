@@ -23,15 +23,32 @@ Aqui eles têm UM dono e UMA pergunta cada. Quem quer saber se acabou pergunta
 O QUE ESTE MÓDULO NÃO É
 =========================================================================
 
-NÃO É PERSISTÊNCIA. Regra do usuário, 03/09/2026: *"não precisa ser
-persistente, só verificar enquanto está com o bot aberto"*. O que ele guarda
-morre com o processo -- e é assim que tem de ser, porque o desfaz-refaz do time
-ressuscita os quatro bosses a cada saída da cave.
+PERSISTÊNCIA SÓ DA RUN EM ANDAMENTO (usuário, 07/11/2026, revoga a regra de
+03/09/2026 "não precisa ser persistente"): reabrir o BlazesBot no meio da cave
+tem de continuar do boss em que estava. Medido em 07/11/2026 09:47:57 (conta01):
+fechado indo para o Green Robmaster (trecho 3), reaberto em (465, 219), o
+waypoint mais perto era do trecho do Purple (o 3 e o 4 cruzam o Subway) e o bot
+pulou o 3. Agora cada mudança grava `arquivo` (um por conta) e o construtor lê
+de volta -- mas SÓ se a run estava em andamento e o arquivo tem menos de
+`IDADE_MAXIMA_DO_DISCO`. Sair da cave grava "sem run", porque o desfaz-refaz do
+time ressuscita os quatro bosses a cada saída; entrar zera.
 
 NÃO SABE NAVEGAR NEM LUTAR. Ele conta trechos. Quem decide o que fazer com a
 contagem é a rotina.
 """
 from __future__ import annotations
+
+import json
+import logging
+import time
+from pathlib import Path
+
+_log = logging.getLogger(__name__)
+
+# TETO (07/11/2026): progresso gravado há mais que isto não é retomado -- o
+# personagem pode ter saído e entrado de novo à mão (instância nova) com o bot
+# fechado. 15 min cobre fechar/reabrir/religar; não medido, ajustável.
+IDADE_MAXIMA_DO_DISCO = 15 * 60
 
 
 class ProgressoDaCave:
@@ -42,11 +59,47 @@ class ProgressoDaCave:
     com cinco bosses não pede mudança nenhuma neste arquivo.
     """
 
-    def __init__(self, total: int) -> None:
+    def __init__(self, total: int, arquivo: Path | str | None = None) -> None:
         self._total = total
         self._trecho = 0
         self._feitos: set[int] = set()
         self._em_andamento = False
+        self._arquivo = Path(arquivo) if arquivo else None
+        self._ler_do_disco()
+
+    def _ler_do_disco(self) -> None:
+        """Retoma a run gravada, se em andamento e recente. Erro = começa do zero."""
+        if self._arquivo is None:
+            return
+        try:
+            d = json.loads(self._arquivo.read_text(encoding="utf-8"))
+            if (not d.get("em_andamento")
+                    or time.time() - float(d["gravado_em"]) > IDADE_MAXIMA_DO_DISCO
+                    or int(d["total"]) != self._total):
+                return
+            self._trecho = int(d["trecho"])
+            self._feitos = {int(t) for t in d["feitos"]}
+            self._em_andamento = True
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError, KeyError, TypeError) as erro:
+            _log.warning("Progresso da HH em %s ilegível (%s); começando do "
+                         "zero", self._arquivo, erro)
+
+    def _gravar(self) -> None:
+        if self._arquivo is None:
+            return
+        dados = {"trecho": self._trecho, "feitos": sorted(self._feitos),
+                 "em_andamento": self._em_andamento, "total": self._total,
+                 "gravado_em": time.time()}
+        try:
+            self._arquivo.parent.mkdir(parents=True, exist_ok=True)
+            tmp = self._arquivo.with_suffix(".tmp")
+            tmp.write_text(json.dumps(dados), encoding="utf-8")
+            tmp.replace(self._arquivo)
+        except OSError as erro:
+            _log.warning("Não gravei o progresso da HH em %s: %s",
+                         self._arquivo, erro)
 
     # ==================================================================
     # Leitura
@@ -105,6 +158,7 @@ class ProgressoDaCave:
         self._trecho = 0
         self._feitos.clear()
         self._em_andamento = False
+        self._gravar()
 
     def a_run_comecou(self) -> None:
         """O preparo de dentro terminou e a contagem da run vale.
@@ -114,12 +168,14 @@ class ProgressoDaCave:
         dentro) passa por aqui sem ter passado por lá.
         """
         self._em_andamento = True
+        self._gravar()
 
     def sai_da_cave(self) -> None:
         """Fora. O que foi feito lá dentro deixa de valer."""
         self._trecho = 0
         self._feitos.clear()
         self._em_andamento = False
+        self._gravar()
 
     def marcar_feito_e_avancar(self) -> int | None:
         """Fecha o trecho atual e devolve o próximo PENDENTE.
@@ -137,6 +193,7 @@ class ProgressoDaCave:
             proximo += 1
 
         self._trecho = proximo
+        self._gravar()
         return None if self.acabou() else proximo
 
     def pular_para(self, trecho: int) -> None:
@@ -147,6 +204,7 @@ class ProgressoDaCave:
         cada ponto de batalha -- ponto limpo não engaja, e o bot segue.
         """
         self._trecho = trecho
+        self._gravar()
 
 
 __all__ = ["ProgressoDaCave"]

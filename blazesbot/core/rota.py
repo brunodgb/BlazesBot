@@ -49,6 +49,7 @@ clique calibrado, não erro.
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -379,6 +380,26 @@ def tolerancia_do_waypoint(
     if wp.pos in problematicos or wp.area in areas_apertadas:
         return max(base, apertada)
     return base
+
+
+def tolerancia_da_rota(mapa, padrao: int, agora: float | None = None) -> int:
+    """`TOLERANCIA_DA_ROTA` do mapa -- ou, com `TOLERANCIAS_EM_TESTE` (A/B ao vivo,
+    31/10/2026), a da janela de `JANELA_DO_RODIZIO` minutos do relógio: todas as
+    contas usam a mesma ao mesmo tempo, e a trilha grava qual valeu."""
+    return em_rodizio(getattr(mapa, "TOLERANCIAS_EM_TESTE", ()),
+                      getattr(mapa, "TOLERANCIA_DA_ROTA", padrao),
+                      getattr(mapa, "JANELA_DO_RODIZIO", 10), agora)
+
+
+def em_rodizio(opcoes: tuple, padrao, minutos: float = 10, agora: float | None = None):
+    """A/B AO VIVO por relógio: `opcoes` vazio devolve `padrao`; senão, a opção da
+    janela de `minutos` do relógio -- a mesma para todas as contas ao mesmo tempo,
+    então o log de cada uma diz qual valeu. Dependência cruzada: a tolerância da
+    rota (acima) e a janela da porta da BC (`bc/routine.JANELAS_EM_TESTE`)."""
+    if not opcoes:
+        return padrao
+    agora = time.time() if agora is None else agora
+    return opcoes[int(agora // (60 * minutos)) % len(opcoes)]
 
 
 def area_pelo_waypoint_mais_proximo(

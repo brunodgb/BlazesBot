@@ -63,6 +63,7 @@ from __future__ import annotations
 import importlib
 import inspect
 import pkgutil
+import threading
 import time
 
 from . import cronometro
@@ -85,7 +86,9 @@ AMOSTRAS_PARA_DECIDIR = 20
 
 # Pacotes que NÃO entram. `tools` é investigação manual.
 FORA = ("blazesbot.core.cronometro", "blazesbot.core.instrumentacao",
-        "blazesbot.tools")
+        "blazesbot.tools",
+        # Embrulhado, o `stacklevel=2` de `anotar` apontaria para o embrulho.
+        "blazesbot.core.diagnostico_fino")
 
 
 def _pode_embrulhar(f) -> bool:
@@ -166,6 +169,21 @@ def _instrumentar_classe(cls, prefixo: str) -> int:
     return quantos
 
 
+# UMA CONTA POR VEZ, E A LISTA DE MÓDULOS UMA VEZ SÓ (22/12/2026): cada supervisor
+# chama isto ao nascer, e as 8 contas varriam a pasta do pacote ao mesmo tempo
+# (~0,22 s cada, disputando o disco e o GIL no arranque).
+_TRAVA = threading.Lock()
+_MODULOS: dict[str, tuple[str, ...]] = {}
+
+
+def _modulos_do_pacote(pacote: str) -> tuple[str, ...]:
+    if pacote not in _MODULOS:
+        raiz = importlib.import_module(pacote)
+        _MODULOS[pacote] = tuple(info.name for info in pkgutil.walk_packages(
+            raiz.__path__, prefix=f"{pacote}.") if not info.name.startswith(FORA))
+    return _MODULOS[pacote]
+
+
 def instrumentar_tudo(pacote: str = "blazesbot") -> int:
     """Cronometra tudo que o pacote define. Devolve quantas funções entraram.
 
@@ -179,21 +197,19 @@ def instrumentar_tudo(pacote: str = "blazesbot") -> int:
     if not (INSTRUMENTAR_O_PACOTE_INTEIRO and cronometro.TELEMETRIA_LIGADA):
         return 0
 
-    raiz = importlib.import_module(pacote)
     quantos = 0
-    for info in pkgutil.walk_packages(raiz.__path__, prefix=f"{pacote}."):
-        if info.name.startswith(FORA):
-            continue
-        try:
-            mod = importlib.import_module(info.name)
-        except Exception:
-            # Módulo que não importa nesta máquina (dependência que falta, de
-            # Windows) não é problema da telemetria.
-            continue
-        try:
-            quantos += _instrumentar_modulo(mod)
-        except Exception:
-            continue
+    with _TRAVA:
+        for nome in _modulos_do_pacote(pacote):
+            try:
+                mod = importlib.import_module(nome)
+            except Exception:
+                # Módulo que não importa nesta máquina (dependência que falta, de
+                # Windows) não é problema da telemetria.
+                continue
+            try:
+                quantos += _instrumentar_modulo(mod)
+            except Exception:
+                continue
     return quantos
 
 

@@ -10,7 +10,7 @@ novo (fila de três horas).
 POR QUE ISTO EXISTE
 =========================================================================
 
-Os 81 modelos de item vieram do T-R0XX (ver.6139 de OUTRO bot) e **nunca foram
+Os 81 modelos de item vieram do T-R0XX (versão antiga, de OUTRO bot) e **nunca foram
 medidos contra o nosso cliente**. Deletar é irreversível: descobrir um falso
 positivo apagando custa um item que não volta.
 
@@ -90,8 +90,8 @@ def rodar(
         tecla = getattr(ctx.settings.keys, "inventory", "") or ""
         if not tecla:
             return {"ok": False, "erro": (
-                "A tecla de Inventário não está configurada na aba Teclas — "
-                "sem ela não dá para abrir a bolsa.")}
+                "O inventário não tem tecla simples no jogo (System > Keys "
+                "Setting), então não dá para abrir a bolsa.")}
         # MESMA REGRA DO DELETADOR: só mexe na tecla se precisar, e devolve a
         # tela como encontrou. A tecla é um interruptor — apertá-la numa bolsa
         # já aberta a FECHA, e aí a conferência não teria o que fotografar.

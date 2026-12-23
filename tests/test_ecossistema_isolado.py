@@ -221,9 +221,19 @@ def test_cada_ecossistema_IMPORTA_sozinho(modulo: str):
     dia alguém apagar a pasta de um ecossistema, os outros dois continuam
     subindo.
     """
-    import importlib
+    import subprocess
+    import sys
 
-    importlib.import_module(modulo)
+    # PROCESSO LIMPO (T3-03 da auditoria, 29/09/2026): no do pytest o
+    # `sys.modules` já tem os três, e o import "sozinho" não provava nada.
+    sonda = ("import importlib, sys; importlib.import_module(sys.argv[1]); "
+             "print(*sorted({m.split('.')[2] for m in sys.modules "
+             "if m.startswith('blazesbot.bot.')} & {'bc', 'app', 'hh'}))")
+    feito = subprocess.run([sys.executable, "-c", sonda, modulo], cwd=RAIZ,
+                           capture_output=True, text=True, timeout=60)
+    assert feito.returncode == 0, feito.stderr[-2000:]
+    assert feito.stdout.split() == [modulo.split(".")[2]], (
+        f"importar {modulo} carregou: {feito.stdout.split()}")
 
 
 def test_o_supervisor_e_o_UNICO_que_conhece_os_tres():

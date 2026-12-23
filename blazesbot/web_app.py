@@ -31,58 +31,64 @@ from __future__ import annotations
 
 import ctypes
 import logging
-from collections import deque
+import os
+import sys
+from dataclasses import asdict
 from datetime import date
-from itertools import islice
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import webview
 
-from . import web_lixo
-
-# TEMPORÁRIO: botões "Testar Venda" e "Amostrar Cliques"
-from .bot.app import afericao
-from .bot.bc import amostragem_de_cliques, teste_venda
-from .bot.supervisor import BotManager
+from . import (
+    web_aba_app,
+    web_cwc,
+    web_funcoes,
+    web_hollow,
+    web_janela,
+    web_macro,
+    web_pcp,
+)
+from .bot import emprestimo, posicao_da_janela
 from .config import (
     DEFAULT_CONFIG_PATH,
     ICONE_DO_APP,
     LIMITE_DO_NOME_DO_GRUPO,
-    MAX_BOLSAS,
-    MINIMO_DE_ESPERA_DO_APP_MS,
     MOUNT_SPEEDS,
     PASSOS_DO_APP,
     PET_FEED_MINUTES,
-    SELL_CLICK_OPTIONS,
-    SLOTS_POR_BOLSA,
     Account,
     BotConfig,
     mount_multiplier,
+    normalizar_cura_entre_bosses,
     normalizar_modelos,
     normalizar_modo_do_reset,
-    normalizar_pct,
-    normalizar_time_logins,
-    normalizar_time_modo,
+    normalizar_slot_de_venda,
+    pasta_do_jogo,
     pet_feed_na_faixa,
 )
-from .core import i18n, logmodo, quedas, secrets, stats_diarias
+from .core import i18n, instancia_unica, logmodo, mortes, quedas, secrets, stats_diarias
+from .core.atualizador import atualizar_e_sair, verificar
 from .core.coords import (
-    SUPPORTED_RESOLUTIONS,
     VALIDATED_RESOLUTION,
     get_coords,
 )
+from .core.identidade import para_a_tela, versao_do_retrato
+from .core.limpeza_de_avisos import limpar as limpar_avisos
 from .core.raiz import raiz_do_bot
+from .web_automacao import PonteDaEntrada, aquecer, automacao  # sob demanda
+from .web_celular import abrir as abrir_a_porta_do_celular
+from .web_celular import um_por_vez
+from .web_log import CanalDoLog, _LogHandler
+
+if TYPE_CHECKING:
+    from .bot.gerente import BotManager
 
 POSITIONS = ["Left", "Center", "Right"]
 
 # Coords para a lista de servidores e para normalizar o servidor exibido.
 # Calculado uma vez, é barato.
 _COORDS = get_coords(VALIDATED_RESOLUTION)
-
-# Linhas guardadas em memória para permitir refiltrar por conta.
-MAX_LINHAS_GUARDADAS = 12000
-
 
 def format_duracao(segundos: float) -> str:
     """Formata segundos como '1d 2h 3m 4s', omitindo o que for zero.
@@ -105,63 +111,14 @@ def _nick(conta: Account) -> str:
     return (conta.last_char_name or "").strip() or conta.login
 
 
-class _LogHandler(logging.Handler):
-    """Enfileira o log para a web, marcando de qual conta veio.
-
-    O nome do logger é sempre `blazes.<login>`, então dá para separar as linhas
-    por conta. O handler só dá `append`
-    numa `deque` -- operação atômica, sem thread -- e a web puxa em lote.
-    """
-
-    def __init__(self, fila: deque[tuple[str, str]]) -> None:
-        super().__init__()
-        self.fila = fila
-        self.setFormatter(logging.Formatter("%(asctime)s  %(message)s", "%H:%M:%S"))
-
-    def emit(self, record: logging.LogRecord) -> None:
-        try:
-            partes = record.name.split(".", 1)
-            conta = partes[1] if len(partes) > 1 else ""
-            self.fila.append((conta, self._formatar(record)))
-        except Exception:
-            pass
-
-    def _formatar(self, record: logging.LogRecord) -> str:
-        """Como `self.format(record)`, mas troca o TEMPLATE da mensagem pela
-        tradução quando existe uma para `i18n.idioma_atual_do_log()`.
-
-        NUNCA mexe no `record`: outro handler no mesmo logger (o log de dev,
-        por exemplo) recebe o MESMO objeto e tem que continuar vendo o PT-BR
-        original -- por isso a tradução é uma string calculada aqui, não uma
-        mutação em `record.msg`. Sem entrada no catálogo, ou em PT-BR, o
-        caminho é idêntico ao de antes desta função existir.
-        """
-        if i18n.idioma_atual_do_log() == i18n.IDIOMA_PADRAO:
-            return self.format(record)
-        template = i18n.traduzir_mensagem_de_log(str(record.msg))
-        if template == str(record.msg):
-            return self.format(record)
-        try:
-            mensagem = template % record.args if record.args else template
-        except Exception:
-            return self.format(record)
-        hora = self.formatter.formatTime(record, self.formatter.datefmt)
-        return f"{hora}  {mensagem}"
-
-
 class _App:
     """Estado da interface web: a config e o manager que os supervisores usam."""
 
     def __init__(self) -> None:
         self.config = BotConfig.load(DEFAULT_CONFIG_PATH)
         self.manager: BotManager | None = None
-        # Fila que as threads do bot alimentam, e o histórico completo (para
-        # refiltrar por conta).
-        self._fila_log: deque[tuple[str, str]] = deque(maxlen=40000)
-        self._historico: deque[tuple[str, str]] = deque(
-            maxlen=MAX_LINHAS_GUARDADAS)
-        self._contagem_por_conta: dict[str, int] = {}
-        self._total = 0
+        # O log da tela: fila das threads + histórico para refiltrar por conta.
+        self._log = CanalDoLog()
         # Log NOVO (a partir de agora) já sai no idioma salvo -- não só o texto
         # da UI. Ver `i18n.traduzir_mensagem_de_log`.
         i18n.definir_idioma_do_log(self.config.idioma)
@@ -191,13 +148,13 @@ class _App:
     def _por_login(self) -> dict[str, Account]:
         return {c.login: c for c in self.config.accounts if c.login}
 
-    def _status(self, login: str, mensagem: str) -> None:
+    def _status(self, login: str, mensagem: str, *args: object) -> None:
         """Loga uma linha da conta (ou geral), passando pelo handler da web."""
         nome = f"blazes.{login}" if login else "blazes"
-        logging.getLogger(nome).info(mensagem)
+        logging.getLogger(nome).info(mensagem, *args)
 
     def _guardar_log(self, conta: str, linha: str) -> None:
-        self._fila_log.append((conta, linha))
+        self._log.guardar(conta, linha)
 
     def _candidatas_do_time(self, lider: Account) -> dict[str, object]:
         """Quem DÁ para convocar para o time do APP desta conta.
@@ -224,13 +181,18 @@ class _App:
         ja_no_time = {str(x) for x in lider.settings.app.time_logins}
         visiveis: list[dict[str, object]] = []
         ocultas = 0
+        # PEGAR EMPRESTADO (29/11/2026, `bot/emprestimo.py`): seguidoras de
+        # times do APP vão numa seção própria, não aqui nem nas ocultas.
+        emprestaveis = emprestimo.emprestaveis(self.config, lider)
+        de_emprestimo = {str(e["login"]) for e in emprestaveis}
         for o in self.config.accounts:
-            if o is lider or not o.login:
+            if o is lider or not o.login or o.login in de_emprestimo:
                 continue
             motivo = ""
             if not o.enabled:
                 motivo = "inativa"
-            elif o.bc_farm:
+            elif o.bc_farm or (o.pcp_farm and not lider.pcp_farm) or (  # membros da mesma cave entram
+                    o.hollow_farm and not lider.hollow_farm) or (o.cwc_farm and not lider.cwc_farm):
                 motivo = "farmando a cave"
             elif o.hh_farm:
                 motivo = "farmando a HH"
@@ -254,13 +216,14 @@ class _App:
             visiveis.append({"login": o.login,
                              "nick": o.last_char_name.strip(),
                              "motivo": motivo})
-        return {"contas_do_time": visiveis, "contas_do_time_ocultas": ocultas}
+        return {"contas_do_time": visiveis, "contas_do_time_ocultas": ocultas,
+                "emprestaveis": emprestaveis}
 
     def _aplicar(self) -> None:
         try:
             self.config.save()
         except Exception as exc:
-            self._status("", f"Não foi possível salvar a configuração: {exc}")
+            self._status("", "Não foi possível salvar a configuração: %s", exc)
 
     def _sincronizar(self) -> list[str]:
         """Põe o bot em execução de acordo com as contas ativas agora.
@@ -276,7 +239,7 @@ class _App:
         try:
             return self.manager.sync_accounts()
         except Exception as exc:
-            self._status("", f"erro ao sincronizar: {exc}")
+            self._status("", "erro ao sincronizar: %s", exc)
             return []
 
     # ------------------------------------------------------------------
@@ -292,21 +255,7 @@ class _App:
                 for p in MOUNT_SPEEDS
             ],
             "pet_feed_minutes": PET_FEED_MINUTES,
-            "max_bolsas": MAX_BOLSAS,
-            "slots_por_bolsa": SLOTS_POR_BOLSA,
-            "bolsa_opcoes": [
-                {"n": n, "texto": f"{n} bolsa{'s' if n > 1 else ''}"
-                                  f"   ({n * SLOTS_POR_BOLSA} espaços)"}
-                for n in range(1, MAX_BOLSAS + 1)
-            ],
             "passos_app": PASSOS_DO_APP,
-            "sell_cliques": list(SELL_CLICK_OPTIONS),
-            "resolucoes": [
-                {"valor": res,
-                 "rotulo": f"{res}   (validada)" if res == VALIDATED_RESOLUTION
-                           else res}
-                for res in SUPPORTED_RESOLUTIONS
-            ],
             "resolucao_validada": VALIDATED_RESOLUTION,
             "servidores": list(coords.server_rows),
             "dpapi": secrets.dpapi_available(),
@@ -322,11 +271,15 @@ class _App:
     def config_atual(self) -> dict[str, Any]:
         c = self.config
         return {
-            "client_bat": c.client_bat,
-            "resolution": c.resolution,
-            "launch_delay": c.launch_delay,
+            "pasta_do_jogo": c.pasta_do_jogo,
             "minimize_clients": c.minimize_clients,
             "reuse_login_screen_clients": c.reuse_login_screen_clients,
+            "fps_60": c.fps_60,
+            "fps_60_fundo": c.fps_60_fundo,
+            **{k: getattr(c, k) for k in ("fps_30_horario", "fps_30_inicio", "fps_30_fim")},
+            "pet_fix_1": c.pet_fix_1,
+            "pet_fix_2": c.pet_fix_2,
+            "pet_fix_3": c.pet_fix_3,
             "idioma": c.idioma,
         }
 
@@ -366,6 +319,12 @@ class _App:
                 # três caixas vazias contavam uma mentira. Ver
                 # `docs/INVARIANTES.md`, "Time do APP".
                 "lider_do_time": lideres.get((c.login or "").strip().lower(), ""),
+                # A líder do Hollow (e LW) ou da CWC que puxa esta conta, ou "": a tela
+                # mostra só "segue", como no APP (usuário, 28/11 e 22/12/2026). Campo à parte porque
+                # `lider_do_time` também escolhe a lista de lixo do APP.
+                # ponytail: uma varredura por conta (O(n²)); passada única se a
+                # tabela crescer.
+                "lider_do_hollow": getattr(self.config.lider_da_cave(c), "login", ""),
                 "login": c.login,
                 "enabled": c.enabled,
                 "position": c.position,
@@ -377,8 +336,12 @@ class _App:
                 "bc_farm": c.bc_farm,
                 "hh_farm": c.hh_farm,
                 "app_enabled": c.settings.app.enabled,
+                "itens_deletar_app": len(c.settings.app.apagaveis),
+                "itens_deletar_hh": len(c.settings.hh.apagaveis),
                 "nick": _nick(c),
+                **para_a_tela(c),   # classe e retrato (painel da conta)
                 "tem_senha": bool(c.password_enc),
+                "janela_x": c.janela_x,   # só para a tela saber se há posição salva
             })
         return out
 
@@ -393,13 +356,9 @@ class _App:
             "tem_senha": bool(c.password_enc),
             "nick": c.last_char_name,
             "grupo": c.grupo,
-            "accept_team_invites": st.accept_team_invites,
             # A CONTA DE RESET, no nível da CONTA -- uma para todas as caves.
             # Estava em `bc` e `hh`; ver `AccountSettings.reset_nick`.
             "reset_nick": st.reset_nick,
-            # O TOTAL DE CLIQUES DA VENDA, no nível da CONTA -- vale para toda
-            # cave. Ver `AccountSettings.sell_clicks`.
-            "sell_clicks": st.sell_clicks,
             # AS CANDIDATAS A RESETER. O campo "conta que reseta a cave" deixou
             # de ser texto livre: o reseter precisa ser uma conta cadastrada
             # AQUI, porque é isso que permite ao bot perceber que ela caiu e
@@ -427,28 +386,9 @@ class _App:
                 "feed_on_start": st.pet.feed_on_start,
                 "feed_every_minutes": st.pet.feed_every_minutes,
             },
-            "potions": {
-                "hp_pct": st.potions.hp_pct,
-                "battle_hp_pct": st.potions.battle_hp_pct,
-                "emergency_pct": st.potions.emergency_pct,
-            },
-            "bags": {"bolsas": st.bags.bolsas},
-            "app": {
-                "enabled": st.app.enabled,
-                "apagar_lixo_a_cada": st.app.apagar_lixo_a_cada,
-                "apagaveis": st.app.apagaveis,
-                "travar_posicao": st.app.travar_posicao,
-                "shuffle_apos_n_voltas": st.app.shuffle_apos_n_voltas,
-                # A LINHA 0 da macro: o tempo depois do TAB.
-                "espera_depois_do_tab_ms": st.app.espera_depois_do_tab_ms,
-                "time_logins": st.app.time_logins,
-                "time_modo": st.app.time_modo,
-                "fada": st.app.fada,
-                "cura_pedir_pct": st.app.cura_pedir_pct,
-                "cura_parar_pct": st.app.cura_parar_pct,
-                "steps": [{"key": p.key, "delay_ms": p.delay_ms}
-                          for p in st.app.steps],
-            },
+            "potions": asdict(st.potions),  # todo campo novo chega à tela
+            "app": web_aba_app.ler(
+                st.app, self.config.lider_do_time_do_app(c.login)),
             "keys": {
                 "attack_skills": ataques[:4],
                 "aoe_skill": k.aoe_skill,
@@ -456,6 +396,7 @@ class _App:
                 "super_skill": k.super_skill,
                 "heal_skill": k.heal_skill,
                 "revive_skill": k.revive_skill,
+                "cure_spell": k.cure_spell,
                 "buffs": buffs[:4],
                 "hp_potion": k.hp_potion,
                 "battle_hp_potion": k.battle_hp_potion,
@@ -465,21 +406,12 @@ class _App:
                 "speed_skill": k.speed_skill,
                 "guild_token": k.guild_token,
                 "pet_summon": k.pet_summon,
-                "next_target": k.next_target,
-                "sit": k.sit,
-                "self_target": k.self_target,
-                "follow": k.follow,
-                "inventory": k.inventory,
-                "friend_list": k.friend_list,
-                "hotbar_page_1": k.hotbar_page_1,
-                "hide_players": k.hide_players,
+                "next_target": k.next_target,   # só exibe (aba APP): vem do jogo
             },
             "bc": {
-                "boss_name": st.bc.boss_name,
                 "attack_delay": st.bc.attack_delay,
-                "heal_before_second_phase": st.bc.heal_before_second_phase,
                 "aoe_until_mana_pct": st.bc.aoe_until_mana_pct,
-                "usar_skill_de_velocidade": st.bc.usar_skill_de_velocidade,
+                "matar_guardas": st.bc.matar_guardas,
                 "vendor": {
                     "runs_before_selling": st.bc.vendor.runs_before_selling,
                     "sell_start_slot": st.bc.vendor.sell_start_slot,
@@ -493,14 +425,22 @@ class _App:
                 "modo_do_reset": st.hh.modo_do_reset,
                 "attack_delay": st.hh.attack_delay,
                 "aoe_until_mana_pct": st.hh.aoe_until_mana_pct,
-                "limpar_mobs_a_cada": st.hh.limpar_mobs_a_cada,
-                "deletar_lixo": st.hh.deletar_lixo,
+                "cura_abaixo_pct": st.hh.cura_abaixo_pct,
+                "cura_ate_pct": st.hh.cura_ate_pct,
                 "apagaveis": st.hh.apagaveis,
+                "limpar_entre_bosses": st.hh.limpar_entre_bosses,
+                # Sem esta chave a tela lia `undefined` -> desmarcado, e o
+                # próximo Salvar gravava False por cima do que estava no disco.
+                "repor_pocoes": st.hh.repor_pocoes,
+                "pocoes_manter": st.hh.pocoes_manter,
                 "vendor": {
                     "sell_start_slot": st.hh.vendor.sell_start_slot,
                     "runs_before_selling": st.hh.vendor.runs_before_selling,
                 },
             },
+            "pcp": web_pcp.ler(st.pcp),
+            "hollow": web_hollow.bloco_do_editor(self.config, c), "cwc": web_cwc.bloco_do_editor(self.config, c),
+            **web_funcoes.ler(st),   # `fada_livre` e `damage`
         }
 
     # ------------------------------------------------------------------
@@ -509,13 +449,32 @@ class _App:
 
     def salvar_config(self, dados: dict[str, Any]) -> None:
         cfg = self.config
-        cfg.client_bat = str(dados.get("client_bat", "")).strip()
-        cfg.resolution = str(dados.get("resolution", "auto") or "auto")
-        cfg.launch_delay = float(dados.get("launch_delay", 8.0) or 8.0)
+        cfg.pasta_do_jogo = pasta_do_jogo(dados.get("pasta_do_jogo", ""))
         cfg.minimize_clients = bool(dados.get("minimize_clients", False))
         cfg.reuse_login_screen_clients = bool(
             dados.get("reuse_login_screen_clients", False))
+        cfg.fps_60 = bool(dados.get("fps_60", False))
+        cfg.fps_60_fundo = bool(dados.get("fps_60_fundo", False))
+        cfg.pet_fix_1 = bool(dados.get("pet_fix_1", True))
+        cfg.pet_fix_2 = bool(dados.get("pet_fix_2", True))
+        cfg.pet_fix_3 = bool(dados.get("pet_fix_3", False))
+        from .core.fps_do_cliente import gravar_horario  # o horário de 30 FPS
+        quadro, fundo = gravar_horario(cfg, dados)        # antes de salvar
         self._aplicar()
+        # "Caso ativa vai aplicar em todos": TODO salvar aplica o que está
+        # ligado (60 fps, fundo, fixes do pet bug) nos abertos agora, numa
+        # thread -- a varredura do heap leva segundos, e o já patcheado sai em
+        # "já estava". Os que logarem depois, o supervisor aplica a cada sessão.
+        import threading
+
+        a = automacao()  # pela trava: o aquecimento pode estar importando o bot/
+        pids, log = a.client_pids(), logging.getLogger("blazes")
+        threading.Thread(target=a.patch_do_cliente.aplicar_em_todos, daemon=True,
+                         args=(pids, log, cfg.pet_fixes())).start()
+        if quadro is not None or fundo is not None:
+            threading.Thread(target=a.fps_do_cliente.aplicar_em_todos,
+                             args=(pids, log), daemon=True,
+                             kwargs={"quadro": quadro, "fundo": fundo}).start()
 
     def definir_idioma(self, idioma: str) -> None:
         idioma = idioma if idioma in i18n.IDIOMAS_SUPORTADOS else i18n.IDIOMA_PADRAO
@@ -557,7 +516,8 @@ class _App:
         c.server = str(servidor or "").strip()
         self._aplicar()
 
-    def nova_conta(self) -> None:
+    def nova_conta(self) -> bool:
+        """Cria a conta e devolve se ela nasceu ATIVA (a tela avisa o certo)."""
         # Com o bot rodando a conta nasce INATIVA de propósito:
         # o usuário preenche com calma e, ao marcar "Ativa", entra no ar.
         rodando = bool(self.manager and self.manager.running())
@@ -565,6 +525,7 @@ class _App:
         nova.garantir_uid()   # nasce com identidade: a tela endereça por ela
         self.config.accounts.append(nova)
         self._aplicar()
+        return nova.enabled
 
     def reordenar_contas(self, itens: list[tuple[str, object]]) -> None:
         """Nova ordem das contas e o rótulo de grupo de cada uma.
@@ -635,8 +596,7 @@ class _App:
                                 if c.uid != conta.uid]
         # Limpa o contador de log desta conta — sem isso o dict acumula
         # entradas órfãs para sempre (vazamento lento, mas real).
-        if login and login in self._contagem_por_conta:
-            del self._contagem_por_conta[login]
+        self._log.esquecer_conta(login)
         self._aplicar()
         # Conta removida com o bot rodando: o supervisor dela para aqui.
         self._sincronizar()
@@ -650,7 +610,35 @@ class _App:
     # RÓTULO DE CADA FUNÇÃO, para a mensagem de status. Num lugar só.
     _NOME_DA_FUNCAO = {"bc": "BC (Bewitcher Cave)",
                        "hh": "HH (Black Wind Camp)",
-                       "app": "modo APP"}
+                       "pcp": "PCP (Purple Cloud Palace)",
+                       "hollow": "Hollow (Hollow Demon Ghost)",
+                       "cwc": "CWC (Chill Wind Cave)", "app": "modo APP",
+                       "fada_livre": "Fada livre", "damage": "Damage"}
+
+    def recusa_do_emprestimo(self, uid: str, qual: str) -> str:
+        """Por que a Hollow com emprestada NÃO liga agora, ou "".
+
+        Usuário (Q15, 29/11/2026): depois de uma queda, a Hollow só religa com
+        todas as contas do time online. Bot parado: o Iniciar loga todas. A
+        `Api` pergunta ANTES do `web_hollow.ao_ligar`, que já mexe em ajudantes."""
+        lider = self._conta(uid)
+        membros = (emprestimo.membros_com_emprestada(self.config, lider)
+                   if qual == "hollow" else [])
+        if not membros or not (self.manager and self.manager.running()):
+            return ""
+        resumo = self.manager.summary()
+        fora = [m.login for m in [lider, *membros]
+                if not (resumo.get(m.login) or {}).get("conectada")]
+        return ("Hollow com conta emprestada só liga com o time todo online; "
+                f"fora do ar: {', '.join(fora)}.") if fora else ""
+
+    def devolver(self, uid: str) -> dict:
+        """O botão Devolver: a conta que voltou da Hollow longe do spot tenta de
+        novo (`bot/emprestimo.py`). Fora do alcance, o aviso volta sozinho."""
+        c = self._conta(uid)
+        sups = self.manager.supervisors if self.manager else []
+        sup = next((s for s in sups if s.account is c), None)
+        return {"ok": bool(sup is not None and emprestimo.devolver(sup))}
 
     def definir_funcao(self, uid: str, qual: str) -> str:
         """Liga UMA função nesta conta e desliga as outras. `""` desliga todas.
@@ -669,21 +657,27 @@ class _App:
         """
         c = self._conta(uid)
         antes = self.config.funcao_ativa_da_conta(c)
+        # O LÍDER PARA, O TIME PARA JUNTO (usuário, 28/11/2026 na Hollow; 05/12/2026 em
+        # qualquer função): quem faz a função dele. Lidos ANTES de desligar o líder.
+        membros = (web_aba_app.seguidores_na_funcao(self.config, c, antes)
+                   if qual != antes else [])
         agora = self.config.definir_funcao_da_conta(c, qual)
+        for membro in membros:
+            self.config.definir_funcao_da_conta(membro, "")
+            self._status(membro.login, "%s desligado junto com o líder", self._NOME_DA_FUNCAO[antes])
         if self.manager and self.manager.running() and antes != agora:
             if agora and antes:
                 self._status(c.login,
-                             f"trocando de {self._NOME_DA_FUNCAO[antes]} para "
-                             f"{self._NOME_DA_FUNCAO[agora]} em tempo real — a "
-                             "volta em andamento é perdida")
+                             "trocando de %s para %s em tempo real — a volta em andamento é perdida",
+                             self._NOME_DA_FUNCAO[antes], self._NOME_DA_FUNCAO[agora])
             elif agora:
                 self._status(
                     c.login,
-                    f"{self._NOME_DA_FUNCAO[agora]} LIGADA em tempo real")
+                    "%s LIGADA em tempo real", self._NOME_DA_FUNCAO[agora])
             else:
                 self._status(c.login,
-                             f"{self._NOME_DA_FUNCAO[antes]} desligada em tempo "
-                             "real — a conta fica só no login e relogin")
+                             "%s desligada em tempo real — a conta fica só no login e relogin",
+                             self._NOME_DA_FUNCAO[antes])
         self._aplicar()
         return agora
 
@@ -704,9 +698,7 @@ class _App:
         c.last_char_name = str(dados.get("nick", "")).strip()
         # Rótulo de organização. Não representa time nenhum -- ver `Account.grupo`.
         c.grupo = str(dados.get("grupo", "") or "").strip()[:LIMITE_DO_NOME_DO_GRUPO]
-        st.accept_team_invites = bool(dados.get("accept_team_invites", False))
         st.reset_nick = str(dados.get("reset_nick", "") or "").strip()
-        st.sell_clicks = int(dados.get("sell_clicks", 24) or 24)
         st.usar_catador = bool(dados.get("usar_catador", False))
         st.mount_speed_pct = int(dados.get("mount_speed_pct") or MOUNT_SPEEDS[0])
 
@@ -722,47 +714,12 @@ class _App:
         # reserva. Ver o comentario do campo em `config.py`.
         st.potions.battle_hp_pct = int(pot.get("battle_hp_pct", 15))
         st.potions.emergency_pct = int(pot.get("emergency_pct", 25))
+        st.potions.cuidar_da_mana = bool(pot.get("cuidar_da_mana", False))
+        st.potions.mana_entre_bosses_pct = min(max(
+            int(pot.get("mana_entre_bosses_pct", 40)), 1), 99)
 
-        bags = dados.get("bags", {})
-        st.bags.bolsas = int(bags.get("bolsas", 1))
 
-        app = dados.get("app", {})
-        st.app.enabled = bool(app.get("enabled", False))
-        st.app.apagar_lixo_a_cada = max(
-            0, int(app.get("apagar_lixo_a_cada", 10) or 0))
-        # A LISTA DE ITENS QUE ESTA CONTA APAGA. O padrão do `get` é O VALOR
-        # ATUAL: a janela dos itens é outra tela, e um payload do editor sem a
-        # chave APAGARIA a seleção inteira, em silêncio.
-        st.app.apagaveis = normalizar_modelos(
-            app.get("apagaveis", st.app.apagaveis))
-        st.app.travar_posicao = bool(app.get("travar_posicao", True))
-        st.app.shuffle_apos_n_voltas = max(
-            1, int(app.get("shuffle_apos_n_voltas") or 30) or 30)
-        # O PISO DE 100 ms TAMBÉM AQUI. A tela já o impõe no campo, mas a ponte
-        # aceita o que o JavaScript mandar -- e "a tela impõe" não é garantia,
-        # é boa vontade. Ver `MINIMO_DE_ESPERA_DO_APP_MS`.
-        st.app.espera_depois_do_tab_ms = max(
-            MINIMO_DE_ESPERA_DO_APP_MS,
-            int(app.get("espera_depois_do_tab_ms", 1000) or 0))
-        # O TIME. O padrão do `get` é O VALOR ATUAL, e não o default do
-        # dataclass: enquanto a tela do time não existir, um payload sem a
-        # chave APAGARIA o time já configurado -- em silêncio, que é como este
-        # projeto perde configuração. Chave ausente significa "não mexi nisto".
-        st.app.time_logins = normalizar_time_logins(
-            app.get("time_logins", st.app.time_logins))
-        st.app.time_modo = normalizar_time_modo(
-            app.get("time_modo", st.app.time_modo))
-        st.app.fada = bool(app.get("fada", st.app.fada))
-        st.app.cura_pedir_pct = normalizar_pct(
-            app.get("cura_pedir_pct"), st.app.cura_pedir_pct)
-        st.app.cura_parar_pct = normalizar_pct(
-            app.get("cura_parar_pct"), st.app.cura_parar_pct)
-        passos = (app.get("steps") or [])[:PASSOS_DO_APP]
-        for i, passo in enumerate(st.app.steps):
-            bruto = passos[i] if i < len(passos) else {}
-            passo.key = str(bruto.get("key", "") or "").upper()
-            passo.delay_ms = max(MINIMO_DE_ESPERA_DO_APP_MS,
-                                 int(bruto.get("delay_ms", 800) or 0))
+        web_aba_app.gravar_com_o_time(self.config, c, dados.get("app", {}), self._status)
 
         k = dados.get("keys", {})
         st.keys.attack_skills = [
@@ -774,6 +731,7 @@ class _App:
         st.keys.super_skill = str(k.get("super_skill", "") or "").upper()
         st.keys.heal_skill = str(k.get("heal_skill", "") or "").upper()
         st.keys.revive_skill = str(k.get("revive_skill", "") or "").upper()
+        st.keys.cure_spell = str(k.get("cure_spell", "") or "").upper()
         st.keys.buffs = [
             str(x).upper() for x in (k.get("buffs") or []) if str(x).strip()
         ]
@@ -786,25 +744,12 @@ class _App:
         st.keys.speed_skill = str(k.get("speed_skill", "") or "").upper()
         st.keys.guild_token = str(k.get("guild_token", "") or "").upper()
         st.keys.pet_summon = str(k.get("pet_summon", "") or "").upper()
-        st.keys.next_target = str(k.get("next_target", "") or "").upper()
-        st.keys.sit = str(k.get("sit", "") or "").upper()
-        st.keys.self_target = str(k.get("self_target", "") or "").upper()
-        st.keys.follow = str(k.get("follow", "") or "").upper()
-        st.keys.inventory = str(k.get("inventory", "") or "").upper()
-        st.keys.friend_list = str(k.get("friend_list", "") or "").upper()
-        st.keys.hotbar_page_1 = str(
-            k.get("hotbar_page_1", "") or "").upper()
-        st.keys.hide_players = str(
-            k.get("hide_players", "") or "").upper()
+        # As teclas de função do jogo não vêm da tela: `core/teclas_do_jogo.sincronizar`.
 
         bc = dados.get("bc", {})
-        st.bc.boss_name = str(bc.get("boss_name", "")).strip()
         st.bc.attack_delay = float(bc.get("attack_delay", 0.5) or 0.5)
-        st.bc.heal_before_second_phase = bool(
-            bc.get("heal_before_second_phase", True))
         st.bc.aoe_until_mana_pct = int(bc.get("aoe_until_mana_pct", 30))
-        st.bc.usar_skill_de_velocidade = bool(
-            bc.get("usar_skill_de_velocidade", True))
+        st.bc.matar_guardas = bool(bc.get("matar_guardas", True))
 
         # --- HH -----------------------------------------------------------
         # Sem esta leitura os campos voltam ao padrão a cada abertura do editor
@@ -814,19 +759,27 @@ class _App:
         st.hh.modo_do_reset = normalizar_modo_do_reset(hh.get("modo_do_reset"))
         st.hh.attack_delay = float(hh.get("attack_delay", 0.5) or 0.5)
         st.hh.aoe_until_mana_pct = int(hh.get("aoe_until_mana_pct", 30))
-        st.hh.limpar_mobs_a_cada = int(hh.get("limpar_mobs_a_cada", 3))
-        # PADRÃO FALSE, e o padrão é a decisão: apagar é irreversível.
-        st.hh.deletar_lixo = bool(hh.get("deletar_lixo", False))
+        st.hh.cura_abaixo_pct, st.hh.cura_ate_pct = normalizar_cura_entre_bosses(
+            hh.get("cura_abaixo_pct", 30), hh.get("cura_ate_pct", 80))
         st.hh.apagaveis = normalizar_modelos(
             hh.get("apagaveis", st.hh.apagaveis))
+        st.hh.limpar_entre_bosses = bool(hh.get("limpar_entre_bosses", st.hh.limpar_entre_bosses))
         VH = hh.get("vendor", {})
-        st.hh.vendor.sell_start_slot = int(VH.get("sell_start_slot", 3))
+        st.hh.vendor.sell_start_slot = normalizar_slot_de_venda(VH.get("sell_start_slot", 3))
         st.hh.vendor.runs_before_selling = int(
             VH.get("runs_before_selling", 5))
+        # FLAG DE REPOSIÇÃO DE POÇÃO DE HP: ausente no disco (contas antigas)
+        # mantém o padrão do dataclass (True); desligar grava False de verdade.
+        st.hh.repor_pocoes = bool(hh.get("repor_pocoes", st.hh.repor_pocoes))
+        st.hh.pocoes_manter = max(0, min(999, int(hh.get("pocoes_manter", st.hh.pocoes_manter) or 0)))
+        web_pcp.gravar(st.pcp, dados.get("pcp", {}))
+        web_hollow.gravar(st.hollow, dados.get("hollow", {}))
+        web_cwc.gravar(st.cwc, dados.get("cwc", {}))
+        web_funcoes.gravar(st, dados)   # `fada_livre` e `damage`
 
         V = bc.get("vendor", {})
         st.bc.vendor.runs_before_selling = int(V.get("runs_before_selling", 5))
-        st.bc.vendor.sell_start_slot = int(V.get("sell_start_slot", 3))
+        st.bc.vendor.sell_start_slot = normalizar_slot_de_venda(V.get("sell_start_slot", 3))
         st.bc.vendor.buy_return_charm = bool(V.get("buy_return_charm", False))
 
         self._aplicar()
@@ -845,9 +798,12 @@ class _App:
     # conferiam o sentido teste->bot, e só pela intenção (`running()`), que cai
     # antes de as threads saírem. Resíduo aceito: dois cliques diferentes no
     # mesmo milissegundo ainda passam pela janela entre conferir e agir.
-    _FERRAMENTAS = ((teste_venda, "o teste de venda"),
-                    (amostragem_de_cliques, "a amostragem de cliques"),
-                    (afericao, "a conferência dos modelos de exclusão"))
+    @staticmethod
+    def _ferramentas() -> tuple[tuple[Any, str], ...]:
+        a = automacao()
+        return ((a.teste_venda, "o teste de venda"),
+                (a.amostragem_de_cliques, "a amostragem de cliques"),
+                (a.afericao, "a conferência dos modelos de exclusão"))
 
     def _bot_ocupado(self) -> bool:
         """Há intenção de rodar, ou supervisor da geração anterior ainda vivo?"""
@@ -855,7 +811,7 @@ class _App:
         return bool(m and (m.quer_rodar or any(s.is_alive() for s in m.supervisors)))
 
     def _ferramenta_rodando(self) -> str | None:
-        return next((nome for modulo, nome in self._FERRAMENTAS
+        return next((nome for modulo, nome in self._ferramentas()
                      if modulo.em_andamento()), None)
 
     def _recusa_das_ferramentas(self) -> str | None:
@@ -869,21 +825,24 @@ class _App:
             return f"Há {outra} em andamento -- espere terminar ou cancele."
         return None
 
-    def iniciar(self) -> dict[str, Any]:
-        if self._bot_ocupado():
+    @um_por_vez
+    def iniciar(self, respostas: Any = None) -> dict[str, Any]:
+        if self._bot_ocupado():  # diz QUEM (BAIXO 11): thread presa não tinha pista
+            saindo = [s.account.login for s in self.manager.supervisors if s.is_alive()]
             return {"ok": False, "erros": [
-                "O bot ainda está rodando ou encerrando as contas -- aguarde "
-                "alguns segundos e tente de novo."]}
+                "O bot ainda está rodando ou encerrando as contas "
+                f"({', '.join(saindo) or 'saindo'}) -- aguarde alguns segundos "
+                "e tente de novo."]}
         ferramenta = self._ferramenta_rodando()
         if ferramenta:
             return {"ok": False, "erros": [
                 f"Há {ferramenta} em andamento -- espere terminar ou cancele "
                 "antes de iniciar o bot."]}
-        problemas = self.config.validate()
-        if problemas:
-            return {"ok": False, "erros": problemas}
+        portao = web_hollow.portao_do_iniciar(self.config, respostas)  # + Return Charm e quest
+        if portao:
+            return portao
 
-        self.manager = BotManager(self.config, on_status=self._status)
+        self.manager = automacao().BotManager(self.config)  # sem on_status: o log já sai (S04-09)
         erros = self.manager.start()
         if erros:
             self.manager = None
@@ -910,6 +869,10 @@ class _App:
         thread própria, então o poll do log (300 ms) continua correndo e o
         usuário acompanha o teste ao vivo.
         """
+        return self._na_ferramenta(uid, automacao().teste_venda.rodar)
+
+    def _na_ferramenta(self, uid: str, rodar: Any) -> dict[str, Any]:
+        """O molde das ferramentas que tocam o jogo com o bot parado."""
         recusa = self._recusa_das_ferramentas()
         if recusa:
             return {"ok": False, "erro": recusa}
@@ -917,7 +880,7 @@ class _App:
             conta = self._conta(uid)
         except ValueError as exc:
             return {"ok": False, "erro": str(exc)}
-        return teste_venda.rodar(self.config, conta, on_status=self._status)
+        return rodar(self.config, conta)
 
     def cancelar_teste_venda(self) -> None:
         """Interrompe a venda em andamento.
@@ -926,7 +889,7 @@ class _App:
         parado -- e o teste roda justamente com o bot parado. Quem cancela é o
         próprio botão do teste, que troca de papel enquanto a venda corre.
         """
-        teste_venda.cancelar()
+        automacao().teste_venda.cancelar()
 
     def amostrar_cliques(self, uid: str) -> dict[str, Any]:
         """Varre coordenadas de clique DIREITO no ponto onde o personagem está.
@@ -934,30 +897,23 @@ class _App:
         Bloqueia como o teste de venda, e pelo mesmo motivo: cada chamada do
         frontend já vem em sua própria thread no pywebview.
         """
-        recusa = self._recusa_das_ferramentas()
-        if recusa:
-            return {"ok": False, "erro": recusa}
-        try:
-            conta = self._conta(uid)
-        except ValueError as exc:
-            return {"ok": False, "erro": str(exc)}
-        return amostragem_de_cliques.rodar(self.config, conta,
-                                           on_status=self._status)
+        return self._na_ferramenta(uid, automacao().amostragem_de_cliques.rodar)
 
     def cancelar_amostragem(self) -> None:
         """Interrompe a amostragem em andamento (o próprio botão cancela)."""
-        amostragem_de_cliques.cancelar()
+        automacao().amostragem_de_cliques.cancelar()
 
     def conferir_modelos_de_exclusao(self, uid: str) -> dict[str, Any]:
         """Fotografa a bolsa e DESENHA o que seria apagado. Não apaga nada."""
-        recusa = self._recusa_das_ferramentas()
-        if recusa:
-            return {"ok": False, "erro": recusa}
-        try:
+        return self._na_ferramenta(uid, automacao().afericao.rodar)
+
+    def posicao_fixa(self, uid: str, acao: str, x: Any = None, y: Any = None,
+                     funcao: Any = "app") -> Any:
+        try:  # a coordenada fixa do APP ou da Fada ('ler'/'salvar'/'apagar'): web_posicao_fixa
             conta = self._conta(uid)
         except ValueError as exc:
             return {"ok": False, "erro": str(exc)}
-        return afericao.rodar(self.config, conta, on_status=self._status)
+        return automacao().web_posicao_fixa.tratar(self, conta, str(acao), x, y, str(funcao))
 
     def lixo_da_conta(self, uid: str, lista: Any = "app") -> dict[str, Any]:
         """Os modelos daquela lista, com miniatura, nome e o estado da conta."""
@@ -966,12 +922,12 @@ class _App:
         except ValueError as exc:
             return {"ok": False, "erro": str(exc), "itens": []}
         try:
-            return web_lixo.itens(conta, str(lista))
+            return automacao().web_lixo.itens(conta, str(lista))
         except ValueError as exc:
             return {"ok": False, "erro": str(exc), "itens": []}
 
-    def salvar_lixo_da_conta(self, uid: str, lista: Any,
-                             apagaveis: Any) -> dict[str, Any]:
+    def salvar_lixo_da_conta(self, uid: str, lista: Any, apagaveis: Any,
+                             correio: Any = None, cores: Any = None) -> dict[str, Any]:
         """Grava a seleção. Vale na limpeza SEGUINTE, sem religar o bot.
 
         Não é promessa: a thread da conta lê `settings` no momento da limpeza, e
@@ -979,7 +935,7 @@ class _App:
         """
         try:
             conta = self._conta(uid)
-            resposta = web_lixo.guardar(conta, str(lista), apagaveis)
+            resposta = automacao().web_lixo.guardar(conta, str(lista), apagaveis, correio, cores)
         except ValueError as exc:
             return {"ok": False, "erro": str(exc)}
         self._aplicar()
@@ -990,7 +946,7 @@ class _App:
 
         Consultada pelo botão Iniciar. Lista vazia = ninguém para avisar.
         """
-        return web_lixo.contas_ociosas(self.config)
+        return automacao().web_lixo.contas_ociosas(self.config)
 
     def desligar_funcao_sem_itens(self, uids: Any) -> dict[str, Any]:
         """Desliga a função dessas contas (e dos times delas) e grava.
@@ -998,7 +954,7 @@ class _App:
         Elas continuam ATIVAS: logam e relogam, só não farmam -- para o usuário
         ajustar a seleção enquanto o resto do bot roda.
         """
-        desligadas = web_lixo.desligar_funcao(self.config, uids)
+        desligadas = automacao().web_lixo.desligar_funcao(self.config, uids)
         if desligadas:
             self._aplicar()
         return {"ok": True, "erro": "", "desligadas": desligadas}
@@ -1008,7 +964,7 @@ class _App:
         """Grava a seleção num `.json` que o usuário escolhe onde salvar."""
         try:
             conta = self._conta(uid)
-            return web_lixo.exportar(conta, str(lista), apagaveis)
+            return automacao().web_lixo.exportar(conta, str(lista), apagaveis)
         except ValueError as exc:
             return {"ok": False, "erro": str(exc)}
 
@@ -1017,18 +973,26 @@ class _App:
         e por isso o Cancelar da janela ainda desfaz."""
         try:
             conta = self._conta(uid)
-            return web_lixo.importar(conta, str(lista))
+            return automacao().web_lixo.importar(conta, str(lista))
         except ValueError as exc:
             return {"ok": False, "erro": str(exc)}
 
-    def abrir_imagem_da_afericao(self, caminho: Any) -> dict[str, Any]:
+    def exportar_macro_da_conta(self, uid: str, macro: Any) -> dict[str, Any]:
         try:
-            import os
-
-            os.startfile(str(Path(str(caminho)).resolve()))
-            return {"ok": True}
-        except Exception as exc:
+            conta = self._conta(uid)
+        except ValueError as exc:
             return {"ok": False, "erro": str(exc)}
+        return web_macro.exportar(conta, macro)
+
+    def importar_macro_da_conta(self, uid: str) -> dict[str, Any]:
+        try:
+            self._conta(uid)
+        except ValueError as exc:
+            return {"ok": False, "erro": str(exc)}
+        return web_macro.importar()
+
+    def abrir_imagem_da_afericao(self, caminho: Any) -> dict[str, Any]:
+        return automacao().abrir_a_imagem(caminho)  # só a imagem da aferição
     # ------------------------------------------------------- TEMPORÁRIO
 
     def estado(self) -> dict[str, Any]:
@@ -1049,10 +1013,17 @@ class _App:
                 # defeito que o uid existe para fechar.
                 "uid": conta.garantir_uid() if conta else "",
                 "nick": _nick(conta) if conta else login,
+                "retrato_v": versao_do_retrato(conta.uid) if conta else 0,
                 "farm": bool(d.get("farm")),
                 # Ver `BotManager.summary`: "está na lista" não é "está no ar".
                 "funcao": str(d.get("funcao") or ""),
                 "conectada": bool(d.get("conectada")),
+                # AS DUAS BOLINHAS AMARELAS. `parada` (fixa: só o usuário
+                # resolve) NUNCA era repassada -- a tela lia `undefined`, e o
+                # âmbar e o selo PARADA não apareciam em conta nenhuma.
+                "parada": d.get("parada") or "",
+                "devolver": bool(d.get("devolver")),
+                "problema": d.get("problema") or "",
                 "relogando": bool(d.get("relogando")),
                 # DO RESUMO, e não da configuração em disco: é o mesmo lugar
                 # de onde `farm` vem, então as duas caixas contam a mesma
@@ -1074,11 +1045,20 @@ class _App:
                 # e se ele já foi alcançado -- alimenta o cronômetro ao vivo.
                 "boss_now": d.get("boss_now", 0.0),
                 "boss_atingido": d.get("boss_atingido", False),
+                # O tempo rodando de hoje (gravado + pendente) e se corre agora.
+                "rodando_hoje": d.get("rodando_hoje", 0.0),
+                "rodando_ativo": bool(d.get("rodando_ativo")),
+                # O preparo de entrada (congela quando a run começa a contar).
+                "preparo_now": d.get("preparo_now", 0.0),
+                "preparo_feito": d.get("preparo_feito", False),
+                "alvo_nome": d.get("alvo_nome"),
+                "alvo_hp": d.get("alvo_hp"),
+                "alvo_hp_max": d.get("alvo_hp_max"), "bolsa_livre": d.get("bolsa_livre"), "hollow": d.get("hollow"),
             })
         return {
             "rodando": rodando,
             "pausado": bool(self.manager.paused) if self.manager else False,
-            "total": total,
+            "total": total, "bloqueadas": self.manager.bloqueadas() if self.manager else [],
             "contas": sorted(contas, key=lambda x: x["nick"]),
             # Ambiente de log (dev/prod) e nível atual do logger `blazes`: a
             # web usa para mostrar/ocultar o toggle "log detalhado".
@@ -1131,21 +1111,60 @@ class _App:
             return {"ok": False, "erro": str(exc)}
 
     # ------------------------------------------------------------------
+    # histórico de mortes -- a mesma tela das quedas (`core/mortes.py`)
+    # ------------------------------------------------------------------
+
+    def historico_de_mortes(self, conta: Any = None) -> dict[str, Any]:
+        login = (str(conta) if conta else "").strip() or None
+        return {"quedas": mortes.listar(login), "contas": mortes.contas_com_mortes(),
+                "dias": mortes.DIAS_GUARDADOS}
+
+    def copiar_relatorio_de_mortes(self, conta: Any = None) -> dict[str, Any]:
+        login = (str(conta) if conta else "").strip() or None
+        return {"texto": mortes.relatorio(mortes.listar(login))}
+
+    def print_da_morte(self, nome: Any) -> dict[str, Any]:
+        return {"imagem": mortes.imagem_embutida(str(nome) if nome else None)}
+
+    def abrir_pasta_de_mortes(self) -> dict[str, Any]:
+        try:
+            import os
+
+            mortes.PASTA.mkdir(parents=True, exist_ok=True)
+            os.startfile(str(mortes.PASTA.resolve()))
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "erro": str(exc)}
+
+    def abrir_tutorial(self) -> dict[str, Any]:
+        """Abre o guia do usuário (`tutorial.html`, offline) no navegador padrão."""
+        try:
+            pagina = raiz_do_bot() / "dist" / "tutorial.html"
+            if not pagina.is_file():
+                pagina = raiz_do_bot() / "web" / "public" / "tutorial.html"
+            if not pagina.is_file():
+                return {"ok": False, "erro": "O guia não foi encontrado. Atualize o BlazesBot."}
+            os.startfile(str(pagina.resolve()))
+            return {"ok": True}
+        except Exception:
+            return {"ok": False, "erro": "Não foi possível abrir o guia no navegador."}
+
+    # ------------------------------------------------------------------
     # estatísticas (persistidas + sessão)
     # ------------------------------------------------------------------
 
     def personagens_com_runs(self) -> list[dict[str, Any]]:
-        resumo = (self.manager.summary()
-                  if (self.manager and self.manager.running()) else {})
         candidatos = []
         for c in self.config.accounts:
             login = c.login
             if not login:
                 continue
-            dia = stats_diarias.ultimos_dias(login, 1)[0][1]
-            sess = resumo.get(login, {})
-            total = dia.get("runs", 0) + sess.get("runs", 0)
-            if total <= 0:
+            dia = stats_diarias.ultimos_dias(stats_diarias.chave(c), 1)[0][1]
+            # Só o diário: a run da sessão já entra nele ao fechar
+            # (BotContext.fechar_run); somar a sessão contava duas vezes.
+            total = dia.get("runs", 0)
+            # Quem rodou cave hoje sem fechar run também aparece: o tempo dela conta.
+            if total <= 0 and not dia.get("tempo_rodando_seconds"):
                 continue
             candidatos.append({"login": login, "nick": _nick(c),
                                "total": total})
@@ -1156,7 +1175,8 @@ class _App:
         resumo = (self.manager.summary()
                   if (self.manager and self.manager.running()) else {})
         sess = resumo.get(login, {})
-        hoje = stats_diarias.ultimos_dias(login, 1)[0][1]
+        chave = next((stats_diarias.chave(c) for c in self.config.accounts if c.login == login), login)
+        hoje = stats_diarias.ultimos_dias(chave, 1)[0][1]
         runs = hoje.get("runs", 0)
 
         cards = {
@@ -1180,18 +1200,26 @@ class _App:
             "total_hoje": {"rotulo": "T. total das runs hoje",
                            "valor": "—" if not runs else format_duracao(
                                hoje.get("total_run_seconds", 0.0))},
+            "total_prep_hoje": {"rotulo": "T. total de preparação hoje",
+                                "valor": "—" if not runs else format_duracao(
+                                    hoje.get("total_prep_seconds", 0.0))},
+            **stats_diarias.cartoes_do_dia(hoje),
             "sessao_runs": {"rotulo": "Runs na sessão",
                             "valor": str(sess.get("runs", 0))},
-            "sessao_ok": {"rotulo": "Sessão (ok/falhas)",
-                          "valor": f"{sess.get('success', 0)} ok / "
-                                   f"{sess.get('fail', 0)} falhas"},
+            # `sucesso`/`falha` em número: a tela pinta cada lado e desenha a
+            # proporção; `valor` fica para quem só lê texto.
+            "sessao_ok": {"rotulo": "Sucessos/Falhas",
+                          "valor": f"{sess.get('success', 0)} / "
+                                   f"{sess.get('fail', 0)}",
+                          "sucesso": sess.get("success", 0),
+                          "falha": sess.get("fail", 0)},
         }
 
         # Dias anteriores (não inclui hoje) -- espelho de `_preencher_historico`.
         historico = []
         hoje_iso = date.today().isoformat()
-        if stats_diarias.conhece(login):
-            for dia, d in stats_diarias.ultimos_dias(login):
+        if stats_diarias.conhece(chave):
+            for dia, d in stats_diarias.ultimos_dias(chave):
                 if dia == hoje_iso:
                     continue
                 media = d["total_run_seconds"] / d["runs"] if d["runs"] else None
@@ -1204,81 +1232,22 @@ class _App:
                     "fail": str(d["fail"]),
                     "boss": "—" if boss is None else format_duracao(boss),
                     "media": "—" if media is None else format_duracao(media),
+                    "rodando": format_duracao(d.get("tempo_rodando_seconds", 0.0)),
                 })
-        return {"cards": cards, "historico": historico}
+        # O GRAVADO de hoje, em segundos: é o que o relógio "Tempo rodando hoje"
+        # mostra quando a conta não está no resumo (bot parado).
+        return {"cards": cards, "historico": historico,
+                "tempo_rodando_hoje": hoje.get("tempo_rodando_seconds", 0.0)}
 
     # ------------------------------------------------------------------
-    # log
+    # log (o canal mora em `web_log.py`)
     # ------------------------------------------------------------------
 
     def puxar_log(self, desde: int) -> dict[str, Any]:
-        """Drena a fila nova e devolve as linhas novas desde o índice pedido.
-
-        Se o histórico já descartou o `desde` (corte de `MAX_LINHAS_GUARDADAS`),
-        devolve tudo o que tem -- o frontend refaz a tela inteira.
-        """
-        while self._fila_log:
-            conta, linha = self._fila_log.popleft()
-            self._historico.append((conta, linha))
-            self._total += 1
-            if conta:
-                self._contagem_por_conta[conta] = (
-                    self._contagem_por_conta.get(conta, 0) + 1
-                )
-
-        try:
-            desde_i = int(desde)
-        except (TypeError, ValueError):
-            desde_i = 0
-        # ================================================================
-        # O CURSOR É ABSOLUTO; A DEQUE É UMA JANELA. TRADUZIR É OBRIGATÓRIO.
-        # ================================================================
-        #
-        # `_total` só cresce (é o número da última linha já enfileirada, de
-        # sempre). `_historico` é uma deque com `maxlen=MAX_LINHAS_GUARDADAS`:
-        # passado esse teto, ela DESCARTA pela frente e o índice 0 dela deixa de
-        # ser a linha 0 da execução.
-        #
-        # A versão anterior comparava o cursor absoluto direto com
-        # `len(self._historico)`:
-        #
-        #     corte = desde_i if 0 <= desde_i <= len(self._historico) else 0
-        #
-        # Enquanto o total era menor que o teto, os dois coincidiam e funcionava.
-        # NA LINHA 12 001 ele quebra PARA SEMPRE: `desde_i` continua subindo,
-        # `len(_historico)` fica preso em 12 000, a condição passa a ser sempre
-        # falsa e `corte` vira 0 -- o histórico INTEIRO é devolvido a cada poll de
-        # 300 ms, indefinidamente.
-        #
-        # ISSO É A CAUSA DO CONGELAMENTO DA INTERFACE APÓS HORAS, e explica o
-        # sintoma exato relatado: o bot continua rodando (as threads dele não
-        # passam por aqui) e só a janela morre. Cada retorno de método `js_api` do
-        # pywebview é embutido num literal JS e executado por `evaluate_js`, que
-        # chama `webview.Invoke(...)` -- ou seja ~2 MB de script na THREAD DE UI
-        # do WebView2, 3,3 vezes por segundo. E o backoff do frontend nunca liga,
-        # porque com linhas voltando sempre ele acha que há novidade sempre.
-        #
-        # A tradução: quantas linhas já saíram pela frente da deque é
-        # `_total - len(_historico)`. O cursor do frontend menos isso é a posição
-        # dentro da janela. `max(0, ...)` cobre o frontend atrasado (as linhas que
-        # ele perdeu não existem mais); `min(..., len)` cobre o cursor à frente do
-        # total, que é o poll ocioso e deve devolver vazio.
-        descartadas = self._total - len(self._historico)
-        corte = max(0, min(desde_i - descartadas, len(self._historico)))
-        # `islice` sobre a deque EVITA a cópia integral que `list(self._historico)`
-        # fazia a cada poll de 300 ms. Com 12 000 linhas acumuladas, aquela cópia
-        # alocava ~3,6 MB por poll x 3,3 polls/s = ~12 MB/s de pressão de GC —
-        # era a causa primária do congelamento progressivo da interface após horas.
-        novas = [{"conta": c, "linha": l}
-                 for c, l in islice(self._historico, corte, None)]
-        return {"linhas": novas, "total": self._total,
-                "por_conta": dict(self._contagem_por_conta)}
+        return self._log.puxar(desde)
 
     def limpar_log(self) -> None:
-        self._fila_log.clear()
-        self._historico.clear()
-        self._contagem_por_conta.clear()
-        self._total = 0
+        self._log.limpar()
 
 
 _APP = _App()
@@ -1288,7 +1257,7 @@ _APP = _App()
 _JANELA: Any = None
 
 
-class Api:
+class Api(PonteDaEntrada):
     """Objeto exposto ao frontend como `js_api` do pywebview.
 
     Métodos públicos viram `window.pywebview.api.<nome>(...)` no JavaScript
@@ -1385,8 +1354,7 @@ class Api:
         return {"ok": True}
 
     def nova_conta(self) -> dict[str, Any]:
-        self._app.nova_conta()
-        return {"ok": True}
+        return {"ok": True, "ativa": self._app.nova_conta()}
 
     def remover_conta(self, uid: Any) -> dict[str, Any]:
         # O BLOQUEIO É AQUI, NO BACKEND, e não só na tela: o frontend também
@@ -1404,7 +1372,7 @@ class Api:
                 return {"ok": False, "erro": bloqueio}
         return {"ok": True, "iniciadas": self._app.alternar(uid, bool(ativa))}
 
-    def definir_funcao(self, uid: Any, qual: Any) -> dict[str, Any]:
+    def definir_funcao(self, uid: Any, qual: Any, respostas: Any = None) -> dict[str, Any]:
         """Liga UMA função na conta e desliga as outras.
 
         UMA chamada no lugar das três `alternar_*`: se a tela mandasse "desliga
@@ -1412,27 +1380,32 @@ class Api:
         as duas ligadas -- e o supervisor lê os campos a cada volta.
         """
         try:
-            ativa = self._app.definir_funcao(uid, qual)
+            recusa = self._app.recusa_do_emprestimo(uid, qual)
+            if recusa:
+                return {"ok": False, "erro": recusa}
+            return (web_hollow.ao_ligar(self._app, uid, qual, respostas)
+                    or {"ok": True, "funcao": self._app.definir_funcao(uid, qual)})
         except Exception as exc:
             return {"ok": False, "erro": str(exc)}
-        return {"ok": True, "funcao": ativa}
+
+    def devolver(self, uid: Any) -> dict[str, Any]:
+        """O botão Devolver do painel da conta (`bot/emprestimo.py`)."""
+        try:
+            return self._app.devolver(uid)
+        except Exception as exc:
+            return {"ok": False, "erro": str(exc)}
+
+    def resetar_estado_do_hollow(self, uid: Any) -> dict[str, Any]:
+        return web_hollow.resetar_estado(self._app, uid)
 
     def salvar_personagem(self, uid: Any, dados: Any) -> dict[str, Any]:
-        # DESMARCAR 'aceitar convites' de um reseter é o mesmo estrago que
-        # deletar ou desativar, por outra porta: a conta fica no ar mas para de
-        # aceitar o convite, e quem depende dela não reseta mais a cave.
-        if not bool((dados or {}).get("accept_team_invites", False)):
-            bloqueio = self._app.bloqueio_de_reseter(
-                uid, "tirar a marca de 'aceitar convites de time' de")
-            if bloqueio:
-                return {"ok": False, "erro": bloqueio}
         self._app.salvar_personagem(uid, dados)
         return {"ok": True}
 
     # ---- controle do bot ----
 
-    def iniciar(self) -> dict[str, Any]:
-        return self._app.iniciar()
+    def iniciar(self, respostas: Any = None) -> dict[str, Any]:
+        return self._app.iniciar(respostas)
 
     def parar(self) -> dict[str, Any]:
         self._app.parar()
@@ -1464,6 +1437,18 @@ class Api:
     def abrir_pasta_de_quedas(self) -> dict[str, Any]:
         return self._app.abrir_pasta_de_quedas()
 
+    def historico_de_mortes(self, conta: Any = None) -> dict[str, Any]:
+        return self._app.historico_de_mortes(conta)
+
+    def copiar_relatorio_de_mortes(self, conta: Any = None) -> dict[str, Any]:
+        return self._app.copiar_relatorio_de_mortes(conta)
+
+    def print_da_morte(self, nome: Any) -> dict[str, Any]:
+        return self._app.print_da_morte(nome)
+
+    def abrir_pasta_de_mortes(self) -> dict[str, Any]:
+        return self._app.abrir_pasta_de_mortes()
+
     def stats_conta(self, login: Any) -> dict[str, Any]:
         return self._app.stats(login)
 
@@ -1484,12 +1469,15 @@ class Api:
     def conferir_modelos_de_exclusao(self, uid: Any) -> dict[str, Any]:
         return self._app.conferir_modelos_de_exclusao(uid)
 
+    def posicao_fixa(self, uid: Any, acao: Any, *args: Any) -> Any:   # x, y, funcao
+        return self._app.posicao_fixa(uid, acao, *args)
+
     def lixo_da_conta(self, uid: Any, lista: Any = "app") -> dict[str, Any]:
         return self._app.lixo_da_conta(uid, lista)
 
-    def salvar_lixo_da_conta(self, uid: Any, lista: Any,
-                             apagaveis: Any) -> dict[str, Any]:
-        return self._app.salvar_lixo_da_conta(uid, lista, apagaveis)
+    def salvar_lixo_da_conta(self, uid: Any, lista: Any, apagaveis: Any,
+                             correio: Any = None, cores: Any = None) -> dict[str, Any]:
+        return self._app.salvar_lixo_da_conta(uid, lista, apagaveis, correio, cores)
 
     def contas_sem_itens_para_apagar(self) -> list[dict[str, Any]]:
         return self._app.contas_sem_itens_para_apagar()
@@ -1503,6 +1491,12 @@ class Api:
 
     def importar_lixo_da_conta(self, uid: Any, lista: Any) -> dict[str, Any]:
         return self._app.importar_lixo_da_conta(uid, lista)
+
+    def exportar_macro_da_conta(self, uid: Any, macro: Any) -> dict[str, Any]:
+        return self._app.exportar_macro_da_conta(uid, macro)
+
+    def importar_macro_da_conta(self, uid: Any) -> dict[str, Any]:
+        return self._app.importar_macro_da_conta(uid)
 
     def abrir_imagem_da_afericao(self, caminho: Any) -> dict[str, Any]:
         return self._app.abrir_imagem_da_afericao(caminho)
@@ -1536,8 +1530,8 @@ class Api:
 
     # ---- janela e utilitários ----
 
-    def procurar_client_bat(self) -> Any:
-        """Seletor nativo do Client.bat.
+    def procurar_pasta_do_jogo(self) -> Any:
+        """Seletor nativo da pasta do jogo.
 
         O WebView2 não consegue ler o caminho real de um `<input type=file>`
         (o Chromium devolve só um caminho fictício), então o diálogo fica no
@@ -1552,16 +1546,21 @@ class Api:
             root = tk.Tk()
             root.withdraw()
             root.attributes("-topmost", True)
-            caminho = filedialog.askopenfilename(
-                title="Escolha o Client.bat do Talisman Online",
-                filetypes=[("Client.bat", "Client.bat"), ("Arquivo BAT", "*.bat"),
-                           ("Todos os arquivos", "*.*")],
+            caminho = filedialog.askdirectory(
+                title="Escolha a pasta do Talisman Online",
+                mustexist=True,
                 parent=root,
             )
             root.destroy()
-            return caminho or None
+            return str(Path(caminho)) if caminho else None
         except Exception:
             return None
+
+    def salvar_posicoes_das_janelas(self) -> dict[str, Any]:
+        return posicao_da_janela.salvar_todas(self._app.manager, self._app.config)
+
+    def remover_posicoes_das_janelas(self) -> dict[str, Any]:
+        return posicao_da_janela.remover_todas(self._app.config)
 
     def minimizar_janela(self) -> bool:
         """Minimiza a janela da webview (botão da barra customizada)."""
@@ -1579,17 +1578,30 @@ class Api:
         except Exception:
             return False
 
-    def abrir_pasta_logs(self) -> bool:
-        """Abre a pasta `logs/` no Explorer."""
-        try:
-            import os
+    def verificar_atualizacao(self) -> dict[str, Any]:
+        return verificar()
 
-            pasta = Path("logs")
-            pasta.mkdir(exist_ok=True)
-            os.startfile(str(pasta.resolve()))
-            return True
-        except Exception:
-            return False
+    def atualizar_agora(self) -> dict[str, Any]:
+        return atualizar_e_sair(self._app.parar)
+
+    def abrir_pasta_logs(self) -> dict[str, Any]:
+        """Zipa `logs/` com o bot aberto e mostra o zip no Explorer."""
+        from blazesbot.core import zip_dos_logs
+
+        return zip_dos_logs.mostrar()
+
+    def abrir_tutorial(self) -> dict[str, Any]:
+        return self._app.abrir_tutorial()
+
+
+def _iniciar_ao_abrir() -> None:
+    """INICIAR sem clique (`--iniciar`). Roda na thread do evento `loaded`.
+
+    Uma vez só: trocar V1/V2/V3 na barra recarrega a página e dispara `loaded`.
+    """
+    _JANELA.events.loaded -= _iniciar_ao_abrir
+    resultado = _APP.iniciar(web_hollow.respostas_gravadas(_APP.config))  # sem modal
+    logging.getLogger("blazes").info("Iniciado ao abrir (--iniciar): %s", resultado)
 
 
 def run() -> None:
@@ -1619,14 +1631,14 @@ def run() -> None:
     # errado não pode impedir o bot de abrir.
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-            "BlazesOfGamer.BlazesBot")
+            "conta11.BlazesBot")
     except Exception as exc:                       # pragma: no cover
         logging.getLogger("blazes").debug(
             "AppUserModelID não aplicado: %s", exc)
 
     logger = logging.getLogger("blazes")
     if not any(isinstance(h, _LogHandler) for h in logger.handlers):
-        logger.addHandler(_LogHandler(_APP._fila_log))
+        logger.addHandler(_LogHandler(_APP._log.fila))
     # DEBUG SÓ EM DEV.
     #
     # Era `logging.DEBUG` incondicional, e isso DESFAZIA o nível que
@@ -1648,7 +1660,7 @@ def run() -> None:
     # dist/. Se o dist não existir, instrua a rodar `npm run build`.
     # EMPACOTADO, `__file__` aponta para dentro do bundle temporário e o `dist/`
     # fica ao lado do `.exe` -- ver `core/raiz.py`.
-    index = raiz_do_bot() / "dist" / "index.html"
+    index = raiz_do_bot() / "dist" / "v3.html"
     if not index.exists():
         raise FileNotFoundError(
             f"Não encontrei o frontend compilado:\n  {index}\n"
@@ -1664,7 +1676,8 @@ def run() -> None:
     # reabrir depois de um build pega um URL novo (cache-busting) mantendo a
     # mesma origem http (tema preservado). pywebview trata `path?v=` como uma
     # URL local: o relpath vira `index.html?v=...` servido pelo HTTP interno.
-    url = f"{index}?v={int(index.stat().st_mtime)}"
+    web_janela.otimizar_o_webview2()
+    url =f"{index}?v={int(index.stat().st_mtime)}"
     _JANELA = webview.create_window(
         "BlazesBot",
         url,
@@ -1686,13 +1699,17 @@ def run() -> None:
         easy_drag=False,
         resizable=False,
     )
-    # O arrasto da janela frameless é 100% JS no pywebview/WebView2 — o CSS
-    # `-webkit-app-region: drag` do frontend NÃO move a janela (ficou claro
-    # quando easy_drag=False deixou o app sem área de arrasto nenhuma). O
-    # seletor abaixo torna o `.titlebar` (barra "BlazesBot" + botões 🌙/—/✕) a
-    # ÚNICA área arrastável; clicar em qualquer outro ponto do app não move a
-    # janela.
-    webview.settings["DRAG_REGION_SELECTOR"] = ".titlebar"
+    web_janela.preparar_a_janela(_JANELA)
+    _JANELA.events.shown += aquecer  # a automação carrega enquanto o WebView2 monta a página
+    abrir_a_porta_do_celular(_APP, Api(_APP))
+    from .core import queda_ao_acordar_a_tela
+    from .core.clientes_abertos import client_pids  # não o watchdog: traz o cv2
+    queda_ao_acordar_a_tela.iniciar_vigia(client_pids, logging.getLogger("blazes"))
+    # `--iniciar` (07/11/2026, usuário: *"é importante o bot iniciar assim que
+    # reabrir"*): aperta INICIAR sozinho quando a tela carrega -- as contas APP não
+    # podem ficar paradas. Quem passa é a reabertura da IA (`live-game-test`).
+    if "--iniciar" in sys.argv:
+        _JANELA.events.loaded += _iniciar_ao_abrir
     # ÍCONE DA JANELA E DA BARRA DE TAREFAS. A janela é `frameless`, então o
     # ícone não aparece em barra de título nenhuma -- ele existe para a BARRA DE
     # TAREFAS e o Alt+Tab, que sem isto mostravam o ícone genérico do Python.
@@ -1718,16 +1735,43 @@ def run() -> None:
             pass
 
 
+# O handle do mutex de `core/instancia_unica` fica aqui até o processo sair:
+# solto, o mutex some e a próxima abertura passaria.
+_MUTEX_DA_INSTANCIA: int | None = None
+
+
 def _main() -> None:
     """Entrada usada pelo INICIAR-WEB.bat (interface web).
 
     Reaproveita a exigência de admin e o logging do `main.py` SEM editar o
     `main.py`.
     """
+    global _MUTEX_DA_INSTANCIA
     from main import require_admin, setup_logging  # raiz do projeto
 
     require_admin()
+    # UM BLAZESBOT POR PASTA (`core/instancia_unica`). DEPOIS do admin (sem
+    # elevação o processo já saiu -- quem relança elevado é o `.bat`) e ANTES do
+    # log: quem chega depois não pode reiniciar os arquivos de log do outro, nem
+    # gravar a config.
+    handle = instancia_unica.tomar_a_instancia(instancia_unica.nome_do_mutex(raiz_do_bot()))
+    if handle is None:
+        piscou = instancia_unica.avisar_a_janela_aberta()
+        print("=" * 68)
+        print("  O BlazesBot JÁ ESTÁ ABERTO nesta pasta.")
+        print()
+        print("  " + ("Ele está piscando na barra de tarefas." if piscou
+                      else "A janela dele pode estar minimizada ou em outro monitor."))
+        print("  Dois abertos ao mesmo tempo disputam a mesma config e as mesmas")
+        print("  contas -- por isso este não abriu. Para reabrir, feche o outro.")
+        print("=" * 68)
+        sys.exit(2)
+    _MUTEX_DA_INSTANCIA = handle
     setup_logging(verbose=True)
+    limpar_avisos()
+    from .core import envio_de_conhecimento
+
+    envio_de_conhecimento.garantir()   # só no .exe: o aprendido aqui vai para a caixa
     run()
 
 

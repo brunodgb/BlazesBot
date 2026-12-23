@@ -89,6 +89,7 @@ def garantir_pagina_1(ctx: BotContext, motivo: str = "",
         _ultimo_reset[ctx.hwnd] = agora
 
     como = ir_para_a_pagina_1(
-        ctx.click, ctx.coords.hotbar_page_up, ctx.tick, ctx.press, tecla)
-    ctx.log.debug("Barra de atalhos na página 1 por %s (%s)",
+        ctx.click, ctx.coords.hotbar_page_up, ctx.tick, ctx.press, tecla,
+        pid=ctx.pid, freio=ctx)
+    ctx.log.debug("Barra de atalhos na página 1: %s (%s)",
                   como, motivo or "rotina")

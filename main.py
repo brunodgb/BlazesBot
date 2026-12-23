@@ -27,6 +27,32 @@ def is_admin() -> bool:
         return False
 
 
+# Bits de `SetConsoleMode` na entrada do console (documentação do Win32).
+_ENABLE_QUICK_EDIT_MODE = 0x0040
+_ENABLE_EXTENDED_FLAGS = 0x0080
+
+
+def desligar_a_selecao_do_console() -> None:
+    """Desliga a seleção por clique (QuickEdit) do console do bot.
+
+    Com ela ligada, UM CLIQUE na janela preta entra em modo "Selecionar" e o
+    Windows congela toda escrita no console até soltar. O log de todas as
+    contas passa pelo console primeiro, então TODAS paravam juntas -- medido em
+    27/10/2026: a conta01 parada no fim da cave e as contas do APP mudas desde o
+    mesmo segundo, o processo vivo. Copiar texto continua pelo menu da janela
+    (Editar > Marcar). Sem console (pythonw, redirecionado) não faz nada.
+    """
+    if sys.platform != "win32":
+        return
+    k32 = ctypes.windll.kernel32
+    entrada = k32.GetStdHandle(-10)  # STD_INPUT_HANDLE
+    modo = ctypes.c_uint32()
+    if not entrada or not k32.GetConsoleMode(entrada, ctypes.byref(modo)):
+        return
+    k32.SetConsoleMode(entrada, (modo.value & ~_ENABLE_QUICK_EDIT_MODE)
+                       | _ENABLE_EXTENDED_FLAGS)
+
+
 def require_admin() -> None:
     """O bot precisa de elevação. Não é opcional.
 
@@ -86,6 +112,7 @@ def setup_logging(verbose: bool = True) -> None:
     for h in list(raiz.handlers):
         raiz.removeHandler(h)
 
+    desligar_a_selecao_do_console()
     console = logging.StreamHandler(sys.stdout)
     console.setFormatter(formato)
     raiz.addHandler(console)
@@ -114,6 +141,13 @@ def setup_logging(verbose: bool = True) -> None:
     blazes = logging.getLogger("blazes")
     blazes.setLevel(nivel)
 
+    # O DIAGNÓSTICO FINO NÃO SOBE PARA OS LOGS DE TEXTO NEM PARA A TELA -- só o
+    # JSON de dev o recebe, abaixo. Ver `core/diagnostico_fino.py`.
+    from blazesbot.core.diagnostico_fino import LOGGER_DO_DIAGNOSTICO
+
+    diagnostico = logging.getLogger(LOGGER_DO_DIAGNOSTICO)
+    diagnostico.propagate = False
+
     # As últimas linhas de cada conta, guardadas em memória para a hora da
     # queda (tela "Histórico de Quedas"). É AQUI porque este é o único lugar
     # que as duas interfaces já compartilham para configurar log -- e a queda é
@@ -123,6 +157,13 @@ def setup_logging(verbose: bool = True) -> None:
 
     instalar_captura_de_log()
 
+    # DIAGNÓSTICO PARA IA: eventos classificados e agrupados em
+    # `logs/ia/diagnostico.jsonl` (dev E prod). DEPOIS da captura das quedas,
+    # que guarda as "últimas linhas" de que ele se serve. Idempotente.
+    from blazesbot.core import diagnostico_ia
+
+    diagnostico_ia.instalar()
+
     extra = ""
     if dev:
         # JSON estruturado de dev, SÓ no ambiente de dev: é o que o
@@ -130,6 +171,8 @@ def setup_logging(verbose: bool = True) -> None:
         # criada -- o detalhe não existe na máquina do usuário.
         dev_json = LogJsonHandler(Path("logs") / "dev" / "blazes-dev.jsonl")
         blazes.addHandler(dev_json)
+        if dev_json not in diagnostico.handlers:
+            diagnostico.addHandler(dev_json)
         extra = " + JSON dev em logs\\dev\\blazes-dev.jsonl"
 
     blazes.info(
@@ -259,7 +302,7 @@ def run_check() -> int:
         #
         # `set_camera` escreve zoom/rotação/ângulo desde sempre, depois de todo
         # View Reset -- e NINGUÉM nunca conferiu se aquilo chega a algum lugar.
-        # `ADDR_CAMERA` é herança da versão 6139 e não está na lista do rebase,
+        # `ADDR_CAMERA` é herança de uma versão antiga e não está na lista do rebase,
         # que já precisou de +0x60 para outros estáticos do mesmo banco.
         #
         # A prova não é "o ponteiro resolve": é o TERMÔMETRO se mexer quando se
@@ -645,8 +688,8 @@ def run_login_test(config_path: Path) -> int:
         print("Cadastre uma conta pela interface (3-INICIAR-WEB.bat) e volte.")
         return 1
 
-    if not Path(config.client_bat).exists():
-        print(f"Client.bat não encontrado em: {config.client_bat}")
+    if not config.caminho_do_client_exe().exists():
+        print(f"client.exe não encontrado na pasta: {config.pasta_do_jogo}")
         return 1
 
     conta = ativas[0]

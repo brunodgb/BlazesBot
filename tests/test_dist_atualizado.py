@@ -5,7 +5,7 @@ POR QUE ESTE TESTE EXISTE
 =========================================================================
 
 A interface web roda de `dist/`, não de `web/`: o `3-INICIAR-WEB.bat` chama
-`python -m blazesbot.web_app`, que abre `dist/index.html` -- e **não faz build**.
+`python -m blazesbot.web_app`, que abre `dist/v3.html` -- e **não faz build**.
 `dist/` só muda quando alguém roda `npm run build`.
 
 O BACKEND, ao contrário, é lido do código-fonte em toda execução. Então dá para
@@ -30,9 +30,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.fonte_da_vue import bundle_do_dist, chaves_de_traducao
+
 RAIZ = Path(__file__).resolve().parents[1]
-DIST = RAIZ / "dist" / "index.html"
-FONTE_HTML = RAIZ / "web" / "index.html"
+DIST = RAIZ / "dist" / "v3.html"   # a página que o app abre (`web_app.py`)
 
 so_com_dist = pytest.mark.skipif(
     not DIST.exists(), reason="dist/ ainda não foi gerado (`npm run build`)")
@@ -41,24 +42,25 @@ RECADO = ("dist/ está atrasado em relação a web/. O app abre dist/ e o "
           "3-INICIAR-WEB.bat NÃO faz build: rode `npm run build`.")
 
 
-def _chaves(html: str) -> set[str]:
-    return set(re.findall(r'data-i18n(?:-[a-z]+)?="([a-z0-9_]+)"', html))
-
-
 @so_com_dist
 def test_o_dist_tem_TODAS_as_chaves_de_i18n_do_fonte():
     """A comparação é por CONTEÚDO, não por data: mtime não sobrevive a um
     clone e daria reprovação aleatória. Chave de i18n serve bem porque cada
-    texto novo da tela cria uma, então o conjunto cresce a cada alteração."""
-    faltando = sorted(_chaves(FONTE_HTML.read_text(encoding="utf-8"))
-                      - _chaves(DIST.read_text(encoding="utf-8")))
+    texto novo da tela cria uma, então o conjunto cresce a cada alteração.
+
+    Desde a troca para a Vue (29/09/2026) as chaves não estão mais no HTML: elas
+    vivem nos componentes e o minificador as leva para o bundle -- com a aspa
+    que quiser (crase, inclusive), por isso a busca é pela PALAVRA."""
+    bundle = bundle_do_dist() or ""
+    faltando = sorted(c for c in chaves_de_traducao()
+                      if not re.search(rf"\b{c}\b", bundle))
     assert not faltando, f"{RECADO}\nChaves ausentes no pacote: {faltando[:12]}"
 
 
 @so_com_dist
 def test_o_dist_aponta_para_arquivos_que_EXISTEM():
     """`vite build` limpa o `outDir` antes de escrever. Build interrompido no
-    meio deixa um `index.html` apontando para assets que não estão lá -- e a
+    meio deixa o `v3.html` apontando para assets que não estão lá -- e a
     tela sobe sem CSS e sem JS, sem erro nenhum na janela."""
     html = DIST.read_text(encoding="utf-8")
     refs = re.findall(r'(?:src|href)="\./(assets/[^"]+)"', html)

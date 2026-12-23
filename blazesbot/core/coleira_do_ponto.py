@@ -76,10 +76,16 @@ from .zones import distancia_linear
 # E ELA NÃO RECUSA ALVO -- nada aqui gasta TAB para escolher mob. Foi a recusa
 # que matou a 2ª e a 3ª versão.
 #
-# DOZE, e o número é do usuário. Não é arredondamento de medição: é o raio de
+# 14, e o número é do usuário. Não é arredondamento de medição: é o raio de
 # farm que ele considera seguro no spot dele. Abaixo disso o dono é a trava de
 # posição, com tolerância 1.
-RAIO_DO_PERIMETRO = 12
+RAIO_DO_PERIMETRO = 14
+
+# A MEDIÇÃO DA CORRIDA, DESLIGADA (achado A8, 27/09/2026). Uma linha INFO por
+# alvo aceito em toda conta de APP: 40.604 linhas e 16,1 MB (10,8%) do log de
+# dev de 26/09, alimentando uma régua removida em 06/09 sem decisão pendente que
+# a consuma. O código fica: se a régua voltar (ver o bloco acima), religue aqui.
+MEDIR_A_CORRIDA = False
 
 
 def estourou_o_perimetro(
@@ -118,6 +124,8 @@ def medir(alvo: dict, base: tuple[int, int] | None, log: logging.Logger,
     régua vetou alvo duas vezes e as duas mataram conta. O dado continua valendo
     ouro -- é dele que sai o número certo, se um dia houver régua de novo.
     """
+    if not MEDIR_A_CORRIDA:
+        return
     pos = alvo.get("pos")
     if pos is None or pos_do_personagem is None:
         return

@@ -38,15 +38,24 @@ print, sem inventar explicação.
 """
 from __future__ import annotations
 
-import json
 import logging
-import os
 import threading
 import time
 from collections import deque
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
 from typing import Any
+
+from . import historico
+
+# Reexportados: `bot/espera_do_reseter.py` e quem mais lia daqui continuam
+# lendo daqui. A casa deles agora é `core/historico.py`.
+from .historico import (  # noqa: F401
+    _EMBUTIDAS,
+    frase_do_quando,
+    frase_do_tempo,
+    nome_da_miniatura,
+)
 
 # ===========================================================================
 # RETENÇÃO
@@ -59,31 +68,13 @@ DIAS_GUARDADOS = 3
 PASTA = Path("logs") / "quedas"
 ARQUIVO = PASTA / "quedas.jsonl"
 
-# UMA TRAVA PARA O ARQUIVO (achado C9, 27/09/2026). Numa onda, as 7 contas caem
-# no mesmo segundo e todas gravam; a poda de uma lia a lista, a outra fazia o
-# append, e a reescrita da primeira apagava o cartão da segunda, calada. A aba
-# da interface também poda (`listar`), de outra thread. Reentrante porque
-# `registrar` poda com ela na mão.
-_TRAVA_DO_ARQUIVO = threading.RLock()
+# O arquivo, os prints e a poda: `core/historico.py`, o mesmo do Histórico de
+# Mortes.
+_HISTORICO = historico.Historico(PASTA, ARQUIVO, DIAS_GUARDADOS)
 
 # Linhas de log guardadas por conta. NÃO aparecem na tela (ver `FASES`); vão
 # para o arquivo e para o relatório de suporte.
 LINHAS_DE_LOG_GUARDADAS = 20
-
-# Qualidade do JPEG. O print aqui é para OLHO HUMANO ler um aviso, não para
-# casamento de template -- compressão não atrapalha nada. Medido no
-# `diagnostico_do_link`: o mesmo quadro em PNG dá 1,4 MB; em JPEG 85 fica na
-# casa das centenas de KB, com o texto do aviso perfeitamente legível.
-QUALIDADE_DO_JPEG = 85
-
-# Largura da MINIATURA, gravada ao lado do print inteiro.
-#
-# Ela existe por uma restrição da web, não por estética: a página roda em
-# `file://` e o WebView2 bloqueia `<img src>` apontando para outro arquivo
-# local. A imagem tem que viajar embutida (data URI), e mandar o print inteiro
-# de 30 quedas seriam megabytes por carregamento. A miniatura fica na casa dos
-# 15 KB; o print inteiro só é pedido quando o usuário CLICA nela.
-LARGURA_DA_MINIATURA = 320
 
 # ===========================================================================
 # TRADUÇÃO PARA PORTUGUÊS DE GENTE
@@ -99,6 +90,14 @@ MOTIVOS: dict[str, str] = {
     # vivo, janela existindo, nenhuma caixa na tela -- e o laço de mensagens do
     # cliente parado por 18 s seguidos. Ver `bot/sentinela.py`.
     "travou": "O jogo congelou e parou de responder",
+    # `core/teclado_mudo.py`: a janela vive, mas nenhuma tecla faz efeito.
+    "teclado mudo": "O jogo parou de receber os comandos do bot",
+    # Achado S05-06 (auditoria, 13/10/2026): o cliente que morre NO LOGIN (fechou
+    # sozinho, travou na tela de senha, aviso que não fecha) não deixava cartão.
+    "login": "O jogo fechou durante o login",
+    # `bot/sozinho.py` (26/11/2026): o bot tirou do jogo a conta que ficou
+    # sozinha no spot, antes de ela morrer.
+    "sozinho": "Ficou sozinha no spot e o bot a tirou do jogo",
 }
 MOTIVO_DESCONHECIDO = "O jogo parou de responder"
 
@@ -112,10 +111,13 @@ MOTIVO_DESCONHECIDO = "O jogo parou de responder"
 # escrita à mão: não existe caminho pelo qual um endereço de memória chegue à
 # tela.
 FASES: dict[str, str] = {
+    "LOGIN": "Estava entrando no jogo (login)",
     "SITUAR": "Estava se localizando no mapa",
     "PREPARAR": "Estava se preparando (montaria e bichinho)",
     "ATE_A_ENTRADA": "Estava indo até a entrada da caverna",
     "ENTRAR": "Estava tentando entrar na caverna",
+    # Estado da HH: Fay -> West Suburb -> Mutual -> porta.
+    "ATE_A_PORTA": "Estava indo até a porta da caverna",
     # O nome antigo do PREPARAR_DENTRO do BC (até 26/09/2026): quedas já
     # gravadas ainda o trazem.
     "CURAR": "Estava se curando",
@@ -139,34 +141,6 @@ def frase_do_motivo(chave: str | None) -> str:
 
 def frase_da_fase(fase: str | None) -> str:
     return FASES.get((fase or "").upper(), FASE_DESCONHECIDA)
-
-
-def frase_do_tempo(segundos: float | None) -> str:
-    """"2 h 14 min", "37 min", "48 s" — nunca "8073.4"."""
-    if not segundos or segundos <= 0:
-        return ""
-    s = int(segundos)
-    if s < 60:
-        return f"{s} s"
-    if s < 3600:
-        return f"{s // 60} min"
-    return f"{s // 3600} h {(s % 3600) // 60:02d} min"
-
-
-def frase_do_quando(carimbo: float, hoje: date | None = None) -> str:
-    """"Hoje, 03:47:12" / "Ontem, 22:10:05" / "11/08, 04:02:59".
-
-    `hoje` é injetável para o teste não depender do calendário da máquina.
-    """
-    quando = datetime.fromtimestamp(carimbo)
-    referencia = hoje or date.today()
-    dias = (referencia - quando.date()).days
-    hora = quando.strftime("%H:%M:%S")
-    if dias == 0:
-        return f"Hoje, {hora}"
-    if dias == 1:
-        return f"Ontem, {hora}"
-    return f"{quando.strftime('%d/%m')}, {hora}"
 
 
 # ===========================================================================
@@ -232,84 +206,13 @@ def ultimas_linhas(conta: str) -> list[str]:
 # ===========================================================================
 
 
-def nome_da_miniatura(nome: str) -> str:
-    return nome.replace(".jpg", "-mini.jpg")
-
-
-def _salvar_print(quadro: Any, destino: Path) -> bool:
-    """Grava o quadro em JPEG, mais a miniatura ao lado. Devolve se conseguiu.
-
-    Quadro em branco NÃO vira print: `capture_window` devolve sucesso mesmo
-    produzindo tela preta, e um retângulo preto no cartão diria ao usuário
-    "a tela estava assim", que é mentira.
-    """
-    if quadro is None:
-        return False
-    try:
-        import cv2
-
-        from .vision import frame_is_blank
-
-        if frame_is_blank(quadro):
-            return False
-        PASTA.mkdir(parents=True, exist_ok=True)
-        parametros = [int(cv2.IMWRITE_JPEG_QUALITY), QUALIDADE_DO_JPEG]
-        if not cv2.imwrite(str(destino), quadro, parametros):
-            return False
-
-        altura, largura = quadro.shape[:2]
-        if largura > LARGURA_DA_MINIATURA:
-            escala = LARGURA_DA_MINIATURA / largura
-            mini = cv2.resize(
-                quadro, (LARGURA_DA_MINIATURA, max(1, int(altura * escala))),
-                interpolation=cv2.INTER_AREA)
-        else:
-            mini = quadro
-        cv2.imwrite(str(destino.parent / nome_da_miniatura(destino.name)),
-                    mini, parametros)
-        return True
-    except Exception:
-        return False
-
-
-# Cache do `data:` URI por nome de arquivo. O JPEG é IMUTÁVEL depois de escrito
-# (o nome carrega o carimbo de tempo), então reencodar é trabalho jogado fora.
-#
-# Sem o cache, `listar()` relia e reencodava em base64 a miniatura de CADA queda
-# retida a CADA abertura da aba: com 3 dias de retenção e várias contas são
-# dezenas ou centenas de registros, ~20 KB de texto cada, montados em Python e
-# depois embutidos num literal JS executado por `webview.Invoke` na THREAD DE UI
-# do WebView2. A janela congelava por segundos a cada abertura, e o custo crescia
-# com o tempo de operação.
-#
-# Limitado para o cache não virar o próximo vazamento: a poda de 3 dias remove
-# arquivos, e entradas órfãs saem quando o teto é atingido.
-_MAX_EMBUTIDAS_EM_CACHE = 120
-_EMBUTIDAS: dict[str, str] = {}
-
-
 def imagem_embutida(nome: str | None) -> str | None:
-    """O JPEG como `data:` URI, para o `<img>` da web.
+    """O JPEG das quedas como `data:` URI, para o `<img>` da web.
 
-    A página roda em `file://` e o WebView2 recusa `<img src>` apontando para
-    outro arquivo local -- a imagem precisa viajar embutida.
+    `PASTA` é lida AQUI, na chamada, e não presa no `_HISTORICO`: é o que deixa
+    o teste de S13-05 apontar a pasta para outro lugar.
     """
-    if not nome:
-        return None
-    em_cache = _EMBUTIDAS.get(nome)
-    if em_cache is not None:
-        return em_cache
-    try:
-        import base64
-
-        dados = (PASTA / nome).read_bytes()
-        uri = "data:image/jpeg;base64," + base64.b64encode(dados).decode()
-        if len(_EMBUTIDAS) >= _MAX_EMBUTIDAS_EM_CACHE:
-            _EMBUTIDAS.clear()
-        _EMBUTIDAS[nome] = uri
-        return uri
-    except OSError:
-        return None
+    return historico.imagem_embutida(PASTA, nome)
 
 
 def registrar(
@@ -353,20 +256,80 @@ def registrar(
         "print": None,
     }
     try:
-        nome = (f"{datetime.fromtimestamp(carimbo).strftime('%Y%m%d-%H%M%S')}"
-                f"-{conta or 'conta'}.jpg")
-        if _salvar_print(quadro, PASTA / nome):
-            registro["print"] = nome
-
-        PASTA.mkdir(parents=True, exist_ok=True)
-        with _TRAVA_DO_ARQUIVO:
-            with ARQUIVO.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(registro, ensure_ascii=False) + "\n")
-            podar(agora=carimbo)
+        _HISTORICO.gravar(registro, quadro, carimbo, conta or "conta")
     except Exception:
         logging.getLogger("blazes").debug(
             "Não consegui gravar o histórico de quedas", exc_info=True)
     return registro
+
+
+def registrar_retorno(*, conta: str, funcao: str | None = None,
+                      agora: float | None = None) -> None:
+    """A conta que caiu VOLTOU: login concluído, de volta à função (usuário,
+    22/10/2026). Vira a última linha do cartão da queda -- não é cartão novo.
+
+    Fica no MESMO arquivo, com `tipo: "retorno"`, e é casado com a queda na
+    leitura (`listar`). Se o bot fecha antes de voltar, não há linha, e o cartão
+    fica sem o "voltou". Nunca levanta, como `registrar`.
+    """
+    carimbo = agora if agora is not None else time.time()
+    registro = {"tipo": "retorno", "quando": carimbo, "conta": conta,
+                "funcao": funcao or None}
+    try:
+        _HISTORICO.gravar(registro, None, carimbo, conta or "conta")
+    except Exception:
+        logging.getLogger("blazes").debug(
+            "Não consegui gravar o retorno no histórico de quedas", exc_info=True)
+
+
+def sem_retorno(conta: str) -> bool:
+    """A última linha desta conta no arquivo é uma queda ainda sem o "voltou"?
+
+    Pergunta ao ARQUIVO, não a uma marca na memória do supervisor: a marca
+    morria com o Parar->Iniciar e com a reabertura do bot entre a queda e o
+    relogin, e o cartão ficava sem o "voltou" (medido em 27-28/11/2026: 15
+    quedas seguidas sem retorno, todas com o bot reaberto no meio).
+    Nunca levanta: na dúvida, `False` (não inventa retorno).
+    """
+    try:
+        registros = _HISTORICO.listar(conta)
+    except Exception:
+        return False
+    return bool(registros) and registros[0].get("tipo") != "retorno"
+
+
+def _casar_retornos(registros: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Tira as linhas de retorno e pendura cada uma na queda dela.
+
+    A queda dela é a ÚLTIMA queda da mesma conta antes do retorno -- várias
+    quedas seguidas sem voltar (relogin falhando) dão um só retorno, na última.
+    """
+    quedas_: list[dict[str, Any]] = []
+    ultima_por_conta: dict[str, dict[str, Any]] = {}
+    for r in sorted(registros, key=lambda r: r.get("quando", 0)):
+        if r.get("tipo") == "retorno":
+            queda = ultima_por_conta.pop(r.get("conta"), None)
+            if queda is not None:
+                queda["voltou"] = {"quando": r.get("quando"), "funcao": r.get("funcao")}
+            continue
+        queda = dict(r)
+        quedas_.append(queda)
+        ultima_por_conta[r.get("conta")] = queda
+    return quedas_
+
+
+def frase_do_retorno(queda: dict[str, Any]) -> str | None:
+    """'Voltou a ficar online às 03:12:40, rodando BC (4min depois)'."""
+    voltou = queda.get("voltou")
+    if not voltou:
+        return None
+    quando = voltou.get("quando", 0)
+    hora = time.strftime("%H:%M:%S", time.localtime(quando))
+    funcao = voltou.get("funcao")
+    depois = frase_do_tempo(quando - queda.get("quando", quando))
+    return (f"Voltou a ficar online às {hora}"
+            + (f", rodando {funcao}" if funcao else ", só logada")
+            + (f" ({depois} depois)" if depois else ""))
 
 
 # ===========================================================================
@@ -374,53 +337,9 @@ def registrar(
 # ===========================================================================
 
 
-def _carregar() -> list[dict[str, Any]]:
-    if not ARQUIVO.exists():
-        return []
-    registros = []
-    try:
-        for linha in ARQUIVO.read_text(encoding="utf-8").splitlines():
-            if not linha.strip():
-                continue
-            try:
-                registros.append(json.loads(linha))
-            except ValueError:
-                continue          # linha truncada por escrita concorrente
-    except OSError:
-        return []
-    return registros
-
-
 def podar(agora: float | None = None) -> int:
-    """Apaga o que passou de `DIAS_GUARDADOS`. Devolve quantos saíram.
-
-    Apaga a LINHA e o JPEG juntos -- histórico sem imagem seria meio registro,
-    e imagem sem histórico seria lixo que ninguém encontra.
-    """
-    corte = (agora if agora is not None else time.time()) - DIAS_GUARDADOS * 86400
-    with _TRAVA_DO_ARQUIVO:
-        registros = _carregar()
-        ficam = [r for r in registros if r.get("quando", 0) >= corte]
-        if len(ficam) == len(registros):
-            return 0
-        try:
-            vivos = {r.get("print") for r in ficam}
-            for r in registros:
-                nome = r.get("print")
-                if nome and nome not in vivos:
-                    (PASTA / nome).unlink(missing_ok=True)
-                    (PASTA / nome_da_miniatura(nome)).unlink(missing_ok=True)
-            # ATÔMICO: `write_text` trunca antes de escrever, e o processo que
-            # morre no meio levaria o histórico inteiro. O `.tmp` + replace
-            # deixa quem lê ver o arquivo velho ou o novo, nunca a metade.
-            temporario = ARQUIVO.with_suffix(".jsonl.tmp")
-            temporario.write_text(
-                "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in ficam),
-                encoding="utf-8")
-            os.replace(temporario, ARQUIVO)
-        except OSError:
-            return 0
-        return len(registros) - len(ficam)
+    """Apaga o que passou de `DIAS_GUARDADOS`. Devolve quantos saíram."""
+    return _HISTORICO.podar(agora)
 
 
 def amigavel(registro: dict[str, Any],
@@ -437,8 +356,9 @@ def amigavel(registro: dict[str, Any],
         "quando_texto": frase_do_quando(registro.get("quando", 0), hoje),
         "motivo_texto": frase_do_motivo(registro.get("motivo")),
         "fazendo_texto": frase_da_fase(registro.get("fase")),
-        "onde_texto": _onde(registro.get("local"), pos),
+        "onde_texto": historico.onde(registro.get("local"), pos),
         "rodando_texto": frase_do_tempo(registro.get("segundos_rodando")),
+        "voltou_texto": frase_do_retorno(registro),
         "print_caminho": (str(PASTA / registro["print"])
                           if registro.get("print") else None),
         # Só a MINIATURA vai na listagem. O print inteiro é pedido à parte,
@@ -450,14 +370,6 @@ def amigavel(registro: dict[str, Any],
     }
 
 
-def _onde(local: str | None, pos: list | None) -> str:
-    """"no covil (80, -406)" — o lugar em palavras e a coordenada atrás."""
-    coord = f"({pos[0]}, {pos[1]})" if pos and len(pos) == 2 else ""
-    if local and coord:
-        return f"{local} {coord}"
-    return local or coord
-
-
 def listar(conta: str | None = None, hoje: date | None = None
            ) -> list[dict[str, Any]]:
     """As quedas dos últimos dias, da mais recente para a mais antiga.
@@ -465,18 +377,14 @@ def listar(conta: str | None = None, hoje: date | None = None
     `conta=None` (o padrão da tela) traz todas -- é a pergunta real, "o que
     aconteceu essa noite", que atravessa contas.
     """
-    podar()
-    registros = _carregar()
-    if conta:
-        registros = [r for r in registros if r.get("conta") == conta]
-    registros.sort(key=lambda r: r.get("quando", 0), reverse=True)
-    return [amigavel(r, hoje) for r in registros]
+    quedas_ = _casar_retornos(_HISTORICO.listar(conta))
+    quedas_.sort(key=lambda r: r.get("quando", 0), reverse=True)
+    return [amigavel(r, hoje) for r in quedas_]
 
 
 def contas_com_quedas() -> list[str]:
     """Logins que aparecem no histórico, para o seletor da tela."""
-    vistos = {r.get("conta") for r in _carregar() if r.get("conta")}
-    return sorted(vistos)
+    return _HISTORICO.contas()
 
 
 # ===========================================================================
@@ -514,6 +422,8 @@ def relatorio(registros: list[dict[str, Any]]) -> str:
             f"motivo_bruto={r.get('motivo')}",
         ]
         partes.append("  [técnico] " + " | ".join(detalhe))
+        if r.get("voltou_texto"):
+            partes.append(f"  [retorno] {r['voltou_texto']}.")
         if r.get("print_caminho"):
             partes.append(f"  [print] {r['print_caminho']}")
         linhas = r.get("log") or []

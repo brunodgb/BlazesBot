@@ -70,6 +70,7 @@ import time
 from ..core.quedas import frase_do_tempo
 from .context import BotContext
 from .mural import reseter_online, silencio_do_reseter
+from .rotina_de_cave import gravar_o_tempo_rodando
 
 # Cadência da espera pela conta de reset.
 #
@@ -132,9 +133,18 @@ def esperar_o_reseter(ctx: BotContext, onde: str) -> None:
                     "A conta de reset '%s' voltou. Parado %s esperando "
                     "por ela.", nick, frase_do_tempo(time.time() - comecou),
                 )
+                # O TEMPO RODANDO VOLTA A CONTAR: a cave é possível de novo.
+                ctx.tempo_rodando_desde = time.time()
             return
 
         agora = time.time()
+        if not proximo_aviso:
+            # O TEMPO RODANDO PARA (usuário, 26/10/2026): *"qualquer
+            # impossibilidade de fazer a cave, não faz sentido continuar
+            # contabilizando"*. Sem reseter o boss não renasce. Volta a contar
+            # acima, quando ele reconectar; se o farm for desligado no meio, o
+            # relógio já está parado.
+            gravar_o_tempo_rodando(ctx, parar=True)
         if agora >= proximo_aviso:
             proximo_aviso = agora + INTERVALO_DO_AVISO_DO_RESETER
             silencio = silencio_do_reseter(nick)
@@ -148,3 +158,37 @@ def esperar_o_reseter(ctx: BotContext, onde: str) -> None:
                 frase_do_tempo(agora - comecou),
             )
         ctx.tick(PASSO_DA_ESPERA_DO_RESETER)
+
+
+def so_com_o_reset(ctx: BotContext, tamanho: int, nomes: list[str], eu: str) -> bool:
+    """O time do jogo (`nomes`, minúsculos) é só a conta e a de reset? Sem time, não.
+
+    Time existe (`tamanho` > 0) e os nomes não se leem: "não sei" mantém o time.
+
+    Quem usa: o Hollow sozinho (`time_hollow._garantir_o_time`), para não seguir
+    num time com quem não faz a etapa (usuário, 10/12/2026: no LW, a Fada que só
+    faz o Hollow sai e entra a conta de reset).
+    """
+    if tamanho <= 0:
+        return False
+    reset = ctx.settings.reset_nick.strip().lower()
+    return not nomes or set(nomes) <= {eu.lower(), reset}
+
+
+def montar_com_o_reset(ctx: BotContext, team, onde: str) -> str | None:
+    """Faz o time com a conta de reset: sai do time atual, espera o reseter e convida.
+
+    DEPENDÊNCIA CRUZADA (promovida do `hollow/time_hollow._montar_com_o_reset`
+    em 30/11/2026, quando o PCP solo precisou do mesmo): QUEM USA é o Hollow
+    (líder sozinha) e o PCP (conta sem time definido). Sair antes é a TROCA de
+    time que reseta a cave. `team` é o `TeamService` de quem chama, criado com
+    `nick_do_reset`. Devolve `None` com o time montado, ou o motivo da falha
+    (quem chama decide se é exceção ou estado de falha). NÃO subiu: o momento
+    de desfazer o time depois de entrar, que é de cada cave.
+    """
+    if team.in_team and not team.sair_do_time():
+        return "não saí do time antes de chamar a conta de reset."
+    esperar_o_reseter(ctx, onde=onde)
+    if not team.montar_time():
+        return f"não consegui montar time com {ctx.settings.reset_nick}."
+    return None

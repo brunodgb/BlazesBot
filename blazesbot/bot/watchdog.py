@@ -26,9 +26,13 @@ import subprocess
 import time
 from enum import Enum
 
+import cv2
 import psutil
 
+from ..core.clientes_abertos import client_pids as client_pids  # reexportado
 from ..core.coords import coords_for_size
+from ..core.inputs import NOME_DO_PROCESSO_DO_JOGO, _nome_do_processo
+from ..core.resolucao import tamanhos
 from ..core.vision import capture_window, find_template
 from .context import BotContext, GameState
 
@@ -76,6 +80,38 @@ RAIO_DA_BUSCA_DO_AVISO = 120
 # Ainda assim é bem mais barato que verificar a cada tick.
 VISUAL_CHECK_SECONDS = 10.0
 
+# VIGIA DO ESPREMIDO (13/10/2026) -- SÓ LOGA, não decide nada. O jogo só
+# desenha num tamanho e mostra noutro quando a janela muda SEM o fim de arraste
+# (o Windows encolhendo a que não cabe no monitor; um arraste humano refaz a
+# tela). `core/resolucao.tamanhos` decide isso pelo monitor; este vigia confere
+# pela IMAGEM se a barra de atalhos do quadro que o bot vê está na altura
+# nativa. Medido em FausTOP 1024x749: espremido, 35 linhas 0,851 x 34 linhas
+# 0,973; nativo, 0,995 x 0,891. Ver docs/decisoes/cliques-e-resolucao.md.
+MOLDE_DA_BARRA = "state_in_world_bar.png"
+CADENCIA_DO_VIGIA_DO_ESPREMIDO = 60.0
+MARGEM_DO_ESPREMIDO = 0.05
+SCORE_MINIMO_DA_BARRA = 0.8
+LINHAS_A_MAIS_OU_A_MENOS = 3
+FAIXA_DE_BAIXO = 90  # a barra fica a ~41 px do fundo em todo tamanho medido
+
+
+def barra_fora_de_escala(quadro, molde) -> tuple[int, float, float] | None:
+    """(linhas, score, score nativo) se a barra casa melhor fora da altura
+    nativa do molde; None se casa melhor nela ou não está na tela."""
+    faixa = cv2.cvtColor(quadro[-FAIXA_DE_BAIXO:], cv2.COLOR_BGR2GRAY)
+    altura, largura = molde.shape[:2]
+    scores = {}
+    for d in range(-LINHAS_A_MAIS_OU_A_MENOS, LINHAS_A_MAIS_OU_A_MENOS + 1):
+        m = molde if d == 0 else cv2.resize(
+            molde, (largura, altura + d), interpolation=cv2.INTER_AREA)
+        scores[altura + d] = float(
+            cv2.matchTemplate(faixa, m, cv2.TM_CCOEFF_NORMED).max())
+    linhas = max(scores, key=scores.__getitem__)
+    if (linhas == altura or scores[linhas] < SCORE_MINIMO_DA_BARRA
+            or scores[linhas] - scores[altura] < MARGEM_DO_ESPREMIDO):
+        return None
+    return linhas, scores[linhas], scores[altura]
+
 
 class DcReason(str, Enum):
     NONE = "none"
@@ -85,6 +121,9 @@ class DcReason(str, Enum):
     # O QUARTO SINAL, e ele NÃO nasce em `avaliar_saude` -- ver o comentário
     # "QUEDA INSTANTÂNEA x QUEDA POR CONFIRMAÇÃO" logo abaixo.
     WINDOW_HUNG = "janela do cliente travada (parou de responder)"
+    # O QUINTO, também só do vigia: o cliente em sessão ficou sem conexão
+    # nenhuma com o servidor. Ver `core/conexao_do_cliente.py`.
+    CONNECTION_CLOSED = "conexão do cliente com o servidor fechada"
 
 
 # ===========================================================================
@@ -214,6 +253,7 @@ class Watchdog:
     def __init__(self, ctx: BotContext) -> None:
         self.ctx = ctx
         self._last_visual_check: float = 0.0
+        self._vigia_do_espremido: float = 0.0
 
     # Não existe `combat_grace`. Existia para suspender a detecção de inatividade
     # durante uma luta; a detecção foi removida (personagem parado NÃO é queda), e
@@ -247,6 +287,9 @@ class Watchdog:
         na_hora_de_olhar = now - self._last_visual_check >= VISUAL_CHECK_SECONDS
         if na_hora_de_olhar:
             self._last_visual_check = now
+        if now - self._vigia_do_espremido >= CADENCIA_DO_VIGIA_DO_ESPREMIDO:
+            self._vigia_do_espremido = now
+            self._vigiar_espremido()
 
         motivo, quadro = avaliar_saude(
             self.ctx.pid,
@@ -263,6 +306,22 @@ class Watchdog:
         if motivo in MOTIVO_PARA_HISTORICO:
             self.ctx.ultima_queda = (MOTIVO_PARA_HISTORICO[motivo], quadro)
         return motivo
+
+    def _vigiar_espremido(self) -> None:
+        molde = self.ctx.templates.load(MOLDE_DA_BARRA)
+        quadro = capture_window(self.ctx.hwnd)
+        if molde is None or quadro is None:
+            return
+        fora = barra_fora_de_escala(quadro, molde)
+        if fora is None:
+            return
+        linhas, score, nativo = fora
+        cliente, render = tamanhos(self.ctx.hwnd)
+        self.ctx.log.warning(
+            "ESPREMIDO? A barra de atalhos casa melhor com %s linhas (%.3f) "
+            "que com as %s nativas (%.3f): o jogo desenha num tamanho e o bot "
+            "lê noutro (cliente %s, resolução usada %s). Só registro.",
+            linhas, score, molde.shape[0], nativo, cliente, render)
 
     def _quadro_com_aviso_de_conexao(self):
         """O quadro COM o aviso de conexão interrompida, ou None.
@@ -329,6 +388,12 @@ def kill_client(pid: int, timeout: float = ESPERA_PELA_MORTE) -> bool:
         return True
     if not psutil.pid_exists(pid):
         return True
+    # PID RECICLADO (S04-07 da auditoria, 30/09/2026): o número pode ser de outro
+    # programa agora, e o kill roda como administrador. "Não sei" (None) segue
+    # para o kill, como na trava de envio -- cliente preso é o caso comum.
+    nome = _nome_do_processo(pid)
+    if nome is not None and nome != NOME_DO_PROCESSO_DO_JOGO:
+        return True
 
     # PRIMEIRO CAMINHO: `psutil.Process.kill()` é `TerminateProcess` no Windows.
     try:
@@ -368,19 +433,6 @@ def _morreu(pid: int, teto: float) -> bool:
         if time.monotonic() >= fim:
             return False
         time.sleep(PASSO_DA_CONFIRMACAO_DA_MORTE)
-
-
-def client_pids() -> set[int]:
-    """PIDs de todas as instâncias de client.exe em execução."""
-    found: set[int] = set()
-    for proc in psutil.process_iter(["pid", "name"]):
-        try:
-            name = (proc.info["name"] or "").lower()
-            if name == "client.exe":
-                found.add(proc.info["pid"])
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
-            continue
-    return found
 
 
 def backoff_delay(attempt: int, cap: int) -> float:

@@ -35,7 +35,8 @@ _CONJURANDO: dict[str, float] = {}
 # esperando alguns segundos a mais continua vivo; um morto esperando o farm
 # inteiro é uma conta zerada.
 #
-# 40 s e não 50: o morto se revive sozinho em 60 s (`morte.PRAZO_PARA_A_FADA`) e
+# 40 s e não 50: o morto se revive sozinho em 60 s (`morte.PRAZO_PARA_A_FADA`;
+# no APP, 150 s desde 25/11/2026 -- os 40 s ficaram, só sobra mais folga) e
 # a skill leva 5 s preparando. Com 50 a Fada começaria o feitiço encostada no
 # prazo, contando com a esticada para não desperdiçar mana; com 40 ela tem
 # folga de sobra.

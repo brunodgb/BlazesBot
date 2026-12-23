@@ -76,6 +76,18 @@ class TextoRecusado(ValueError):
     """
 
 
+# O que NÃO pode aparecer nem pelo TAMANHO (decisão do usuário, 30/09/2026:
+# "tudo relacionado a senha não pode aparecer em log nenhum"). Para estes
+# rótulos o log e a exceção dizem O QUE falhou, nunca quanto nem onde: tamanho,
+# posição e código de caractere já são informação sobre a senha.
+ROTULOS_SECRETOS = frozenset({"senha"})
+
+
+def _sobre(rotulo: str, informacao: str) -> str:
+    """`informacao` (tamanho, posição, códigos), ou nada se o rótulo é secreto."""
+    return "" if rotulo in ROTULOS_SECRETOS else f" ({informacao})"
+
+
 def _e_caractere_de_controle(ch: str) -> bool:
     """Caractere que NUNCA faz parte de login, senha ou nick.
 
@@ -103,8 +115,8 @@ def injetar_texto(entrada, text: str, per_char: float = 0.04,
                 podia ter trocado de dono.
 
     O LOG NUNCA MOSTRA O TEXTO. `rotulo` diz O QUE estava sendo digitado
-    ("login", "senha") e o número diz O TAMANHO. Senha em arquivo de log é
-    senha vazada.
+    ("login", "senha") e o número diz O TAMANHO -- menos para `ROTULOS_SECRETOS`,
+    em que nem o tamanho sai. Senha em arquivo de log é senha vazada.
     """
     # Import tardio: `inputs` importa este módulo, e o caminho contrário no topo
     # fecharia o ciclo. São dois nomes, e o `sys.modules` já resolveu o custo.
@@ -118,14 +130,15 @@ def injetar_texto(entrada, text: str, per_char: float = 0.04,
         return 0
     if len(text) > LIMITE_DE_CARACTERES:
         raise TextoRecusado(
-            f"{rotulo}: {len(text)} caracteres, acima do teto de "
-            f"{LIMITE_DE_CARACTERES}. Nada foi digitado. Texto deste tamanho "
-            "não vem de configuração -- vem de defeito.")
+            f"{rotulo}: acima do teto de {LIMITE_DE_CARACTERES} caracteres"
+            f"{_sobre(rotulo, f'{len(text)} caracteres')}. Nada foi digitado. "
+            "Texto deste tamanho não vem de configuração -- vem de defeito.")
     ruins = {ch for ch in text if _e_caractere_de_controle(ch)}
     if ruins:
         raise TextoRecusado(
-            f"{rotulo}: {len(ruins)} caractere(s) de controle no texto "
-            f"(códigos {sorted(ord(c) for c in ruins)}). Nada foi digitado.")
+            f"{rotulo}: caractere de controle no texto"
+            f"{_sobre(rotulo, f'códigos {sorted(ord(c) for c in ruins)}')}. "
+            "Nada foi digitado.")
 
     # O DESTINO, ANTES DA PRIMEIRA TECLA e alto. Sem isto a recusa sairia como
     # um bloqueio por mensagem, lá dentro, sem ninguém saber que a ação inteira
@@ -146,9 +159,9 @@ def injetar_texto(entrada, text: str, per_char: float = 0.04,
         # cliente cai com a senha sendo digitada.
         if not entrada._janela_confiavel():
             _logger.error(
-                "%s: interrompido no caractere %s de %s -- a janela deixou de "
-                "ser confiável no meio da digitação.",
-                rotulo, enviados + 1, len(text))
+                "%s: interrompido%s -- a janela deixou de ser confiável no meio "
+                "da digitação.", rotulo,
+                _sobre(rotulo, f"no caractere {enviados + 1} de {len(text)}"))
             break
         entrada._enviar_tecla(WM_CHAR, ord(ch))
         enviados += 1

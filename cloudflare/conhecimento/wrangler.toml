@@ -1,0 +1,10 @@
+name = "blazes-conhecimento"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+# Troque o id pelo que o `npx wrangler kv namespace create CONHECIMENTO` mostrar.
+[[kv_namespaces]]
+binding = "CONHECIMENTO"
+id = "882a12fad1a44ff0863e6b5ad7c96158"

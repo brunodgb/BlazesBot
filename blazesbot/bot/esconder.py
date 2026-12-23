@@ -42,7 +42,9 @@ digitar em vez de jogar.
 DEPENDÊNCIA CRUZADA
 ===========================================================================
 
-  * QUEM USA: `bc/routine.py` e `hh/routine.py`, na largada de cada uma.
+  * QUEM USA: `rotina_de_cave.py`, na largada de toda cave e na troca de
+    estado (`ESTADOS_SEM_F12`: Hollow e CWC mostram os aliados lá dentro);
+    `bc/routine.py` e `hh/routine.py`, na entrada; `conversa_com_npc.py`.
   * MORA EM `bot/` porque recebe `BotContext`. O critério é o que o módulo
     IMPORTA, não o quanto ele parece genérico.
   * O QUE **NÃO** SUBIU: nada de cave. Prender o F12 é sobre o cliente do
@@ -71,6 +73,7 @@ class EsconderOsJogadores:
         truque antigo, em que `False` queria dizer "o chat pode estar aberto".
         """
         ctx = self.ctx
+        ctx.aliados_a_vista = False
         preso = esconder_jogadores.prender_a_tecla(
             ctx.settings.keys.hide_players,
             ctx.segurar_para_sempre,
@@ -82,6 +85,18 @@ class EsconderOsJogadores:
                 "-- os outros personagens somem e ficam sumidos.",
                 o_que, ctx.settings.keys.hide_players)
         return preso
+
+    def soltar(self, o_que: str) -> None:
+        """KEYUP no F12: os aliados voltam a aparecer (medido em jogo, 19/12/2026).
+
+        Enquanto `ctx.aliados_a_vista` valer, a conversa com NPC não prende a tecla.
+        """
+        ctx = self.ctx
+        ctx.aliados_a_vista = True
+        tecla = (ctx.settings.keys.hide_players or "").strip()
+        if tecla and ctx.input.soltar_de_vez(tecla):
+            ctx.log.info("Esconder jogadores (%s): tecla %r SOLTA -- os aliados aparecem.",
+                         o_que, tecla)
 
 
 __all__ = ["EsconderOsJogadores"]

@@ -294,7 +294,7 @@ agora ela está travada também para a 5ª linha, que é onde a régua era curta
 
 ### Travado por
 
-`tests/test_deletador.py`:
+`test_deletador` (removido em 06/10/2026):
 
 * `test_a_geometria_medida_ainda_e_a_do_print` -- os números medidos envelhecem
   junto com o print de referência, em vez de mentir calados;
@@ -396,9 +396,9 @@ que o inventário está sendo fechado, mesmo quando o usuário deixou aberto."*
 
 ```
 21:05:34   as subpastas de categoria são criadas (data/templates/botao/, estado/, ...)
-21:06:14   [blazestpas] Sem o template btn_delete_item.png; não sei onde clicar para deletar.
+21:06:14   [conta08] Sem o template btn_delete_item.png; não sei onde clicar para deletar.
 ...        12.804 vezes, sem parar, por sete horas
-03:52:32   [blazestpas] A bolsa não apareceu em 2.0s depois da tecla 'I'.
+03:52:32   [conta08] A bolsa não apareceu em 2.0s depois da tecla 'I'.
 ```
 
 Quarenta segundos entre mover os arquivos e o primeiro erro.
@@ -536,7 +536,7 @@ preservados.**
 
 ### Travado por
 
-`tests/test_lixo_escolhido.py` (era `test_lixo_desativado.py` até a inversão de e4eebbe — a conta passou a ESCOLHER o que apagar) — a pasta escolhe o campo, a leitura é agora
+`test_lixo_escolhido` (removido em 06/10/2026) (era `test_lixo_desativado.py` até a inversão de e4eebbe — a conta passou a ESCOLHER o que apagar) — a pasta escolhe o campo, a leitura é agora
 (e não na montagem), nome órfão não atrapalha, lista suja não derruba a macro,
 e `_carregar` respeita a lista. Mais `test_config_ida_e_volta.py` (o campo
 sobrevive ao disco) e `test_app_config_campo_por_campo.py` (a ponte leva nos
@@ -855,3 +855,28 @@ não é): **item com uso ou valor não é lixo óbvio** — Golden Identify Gem 
 equipamento dourado, Jackstraw revive sem perder exp, as Fighting Potions são
 poção de combate, e Package of Courage Badge é moeda de missão. Esses vão para
 uma seção "confira antes", não para a lista de recortar.
+
+## O filtro de cor — 12/12/2026
+
+Pedido do usuário: o deletador continua escolhendo pela IMAGEM (o desenho e o
+nome são o que ele reconhece na janela), e três caixas (branco, verde, azul,
+marcadas por padrão) dizem quais cores podem ir embora. Dourado o jogo não
+deixa apagar. O mesmo PNG casa em cores diferentes (`Armor78.png` serve para a
+armadura branca e para a azul), então a cor tem de vir do item que está no
+quadrado, não do modelo.
+
+Como: `uiGetWidgetRect` dos botões `layWorld.frmItemEx.wtBag0..3.btItem<N>` dá o
+retângulo em pixels do cliente, o mesmo sistema da captura; o botão que contém o
+ponto do casamento dá o `ObjectId`, e `uiItemGetBagItemInfoByObjectId(id).Color`
+a cor. Medido na conta02 (11/12/2026): o quadrado 0 deu `2|true` (Loving Heart
+Chip, azul), o quadrado 4 `1|true` (Blue Flame Horse, verde), ponto fora da
+bolsa vazio.
+
+A alternativa de apagar pelo jogo (`uiItemDeleteItem(id)`, medido pela escuta)
+ficou de fora por decisão do usuário: quem apaga continua sendo o clique, com a
+caixa de confirmação na tela.
+
+Cor não lida (jogo sem resposta, ponto sem quadrado): apaga só com as três
+caixas marcadas, que é exatamente o deletador de antes; com alguma desmarcada,
+não apaga, porque apagar não tem volta. Ainda NÃO medido numa limpeza de
+verdade com caixa desmarcada.

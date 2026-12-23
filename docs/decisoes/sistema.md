@@ -56,6 +56,8 @@
   - **Regra de trabalho (pedido do usuário, valendo sempre):** ao investigar
     qualquer problema, analisar PRIMEIRO os logs atrás (o `logs/dev/blazes-dev.jsonl`)
     para ver se há indício que ajude, antes de mexer no código.
+- *(Histórico. Desde 14/12/2026 a tecla vem do Keys Setting do jogo e a página
+  é lida antes de agir: ver a entrada de 14/12/2026 no fim deste arquivo.)*
 - **A barra de atalhos tem uma TECLA opcional** (`KeyBinds.hotbar_page_1`,
   rotulada **"Atalho Hotbar 1"** na aba Teclas > Interface & Sistema, nas DUAS
   interfaces, com um "?" próprio explicando o passo a passo no jogo — ESC >
@@ -572,6 +574,64 @@ nome através da biblioteca, 257 modelos na pasta de deletar e `BotConfig.load()
 sem arquivo devolvendo 0 contas. O executável de teste foi apagado depois, e o
 ZIP conferido: 1593 arquivos, um `.exe`, nenhum `config.json`.
 
+## ATUALIZAÇÃO PELO GITHUB — o botão verde na barra (27/10/2026)
+
+Pedido do usuário: atualizar os amigos sem mandar ZIP na mão, *"executo o .bat
+e assim que finalizar já deve aparecer para os usuários"*. Detalhe técnico no
+cabeçalho de `core/atualizador.py`; aqui fica o porquê.
+
+- **Publicar:** `22-PUBLICAR-ATUALIZACAO.bat` = `21-GERAR-EXE.bat /publicar`.
+  O `empacotar` grava `versao.txt` (`vAAAA.MM.DD-HHMM`) ao lado do `.exe`, e o
+  `tools/publicar.py` cria a RELEASE com essa tag via `gh`. O `21` sozinho
+  nunca publica.
+- **Mais nova, não diferente:** a versão é data e hora do build, de largura
+  fixa, então comparar o texto é comparar o tempo. Comparar por "diferente"
+  rebaixaria um `.exe` do `21` mandado na mão, mais novo que a release
+  (apontado pelo usuário em 27/10/2026, antes de qualquer publicação).
+- **Repositório à parte e PÚBLICO** (`brunodgb/BlazesBot-releases`, só ZIPs;
+  decisão do usuário). Privado obrigaria o `.exe` a levar um token, e token
+  dentro de `.exe` se extrai.
+- **Release, não commit numa pasta:** o ZIP (~93 MB) ficaria no histórico do
+  git para sempre, e o git do GitHub recusa arquivo acima de 100 MB.
+- **No app:** confere ao abrir e a cada 5 min (`TitleBar.vue`; provisório,
+  "depois aumentamos" -- 12/h, o limite sem token é 60/h por IP), assíncrono:
+  o pywebview roda cada chamada da tela numa thread própria
+  (`webview/util.py`, `Thread(target=_call)`), e a consulta tem teto de 10 s.
+  Versão nova = faixa fixa abaixo da barra até "Atualizar agora" ou "depois"
+  (o bot roda por horas sem ninguém olhando; um toast sumia antes), mais o
+  botão verde na barra. "Depois" cala até reabrir o app: ao reabrir, avisa de novo (pedido do usuário). Clicou: baixa, confere tamanho e `.exe` ANTES de fechar, para as
+  contas e solta o `atualizar.bat`, que espera o processo morrer, copia e reabre.
+- **Preservado (pedido do usuário):** configurações e logs. O ZIP não traz
+  `data/config.json`, estatísticas nem `logs/`, e a cópia é sem expurgo -- o PNG
+  que o amigo pôs na pasta de deletar sobrevive. Só `_internal/` e `dist/` são
+  espelhados (saída de build pura).
+- **Nada baixado fica (pedido do usuário):** o ZIP sai logo após descompactar,
+  e o `.bat` apaga a pasta temporária inteira no fim, com sucesso ou falha.
+
+**Medido em 27/10/2026** (`.bat` real, desacoplado e sem console, pasta com
+"João" no nome): sem console o `timeout.exe` sai na hora e o `find.exe` fica
+preso para sempre -- o laço `tasklist | find` virou `Wait-Process -Timeout 60`.
+Com o Git no PATH, `find` resolvia para o do Git: os utilitários vão por
+caminho absoluto. Depois disso: esperou o PID, preservou config/estatísticas/
+logs/PNG do amigo, espelhou `_internal/`, reabriu, e a pasta temporária sumiu.
+
+**Primeiro teste ao vivo (27/10/2026): fechava e não atualizava.** O log do
+`.bat` parava na 1ª linha e a temporária ficava. O `cmd` herdava os canais de
+entrada/saída do app e morria quando o app saía -- o teste anterior não pegou
+porque nele o pai ESPERAVA o `.bat`. Com `stdin/stdout/stderr=DEVNULL`, e o pai
+saindo por `os._exit`, 3 de 3 trocaram e reabriram. Teste de atualizador tem
+que ter o pai MORRENDO, como no app.
+
+**Auditoria antes da primeira release (27/10/2026):** o ZIP levava 7 recortes
+do nick dos personagens (`aprendidos/block_<nick>.png`), 17 prints de tela
+cheia em `entrada/` (nick `WizzOfBlazes4`, guild, chat com nomes de outros
+jogadores) e um `.claude-flow/` de ferramenta. Nenhum é carregado pelo bot
+(o maior template usado tem 9 KB; o print mais leve, 107 KB), então saem pelo
+`empacotar._fora_do_pacote`. Uma release pública é permanente.
+
+**Primeira vez:** quem tem uma cópia de antes desta data não tem o botão. A
+primeira versão com atualizador vai na mão; daí em diante, pelo botão.
+
 ### SEM CONSOLE — e as duas coisas que isso obrigou (19/09/2026)
 
 *"É possível fazer não abrir um terminal de fundo? Preferia que fosse só o bot
@@ -593,6 +653,83 @@ Medido: lançado de um shell (que tem console), o processo HERDA o console e
 prova real precisou de `Start-Process` (destacado, como o duplo-clique): aí sim
 `logs/console.txt` nasceu, com a saída completa e acentuação certa. E a caixa
 foi confirmada pelo processo ficar VIVO esperando o OK.
+
+## 14/12/2026 — as teclas de função do jogo saem da tela e vêm do Keys Setting
+
+Pedido do usuário. As 8 teclas de função do jogo (Sentar, Selecionar a si mesmo,
+Seguir, Próximo alvo, Inventário, Lista de amigos, Página 1 da barra, Esconder
+jogadores) saíram da aba Teclas. Na chegada ao mundo, `core/teclas_do_jogo.
+sincronizar` lê cada uma pelo Lua (`uiHotkeyGetHotkeyCodeInfo`) e a usa. Quem
+troca a tecla no jogo (System > Keys Setting) é acompanhado no próximo login e,
+desde a releitura (abaixo), na próxima saída da cave ou limpeza da bolsa.
+Isto **substitui** o "Atalho Hotbar 1" cadastrado na aba Teclas, descrito mais
+acima neste arquivo: a tecla da página 1 agora vem do jogo.
+
+- **Por que não se aceita combinação (medido na Igni004, 14/12/2026).** SHIFT
+  postado (só `keydown`, segurado 300 ms com repetição, com scan code) disparou
+  só o número, e o jogo respondeu "You are in riding status, you can't operate".
+  O jogo lê o modificador do teclado real, que mensagem sintética não toca. Por
+  isso função que só tem combinação fica sem tecla e o log avisa. A página 1 com
+  SHIFT+1 (padrão do jogo) segue pelos dois cliques no botão de subir.
+- **Onde o jogo guarda as teclas.** Um arquivo por conta,
+  `misc\account\<login>\account_key_setting.dat`, em texto (`bind <TECLA> <Ação>`),
+  só com o que difere do padrão. Há também `role_key_setting.dat`, por
+  personagem; que ele seja o da opção "Character's Exclusive Setting" é
+  dedução, não medida.
+- **O ajuste do jogo.** O bot tira a tecla de `ChangePkMode()` (CTRL+X no padrão,
+  ao lado do X de sentar) e as de `MainShortcutPage(2)`/`(3)`, nos dois espaços
+  de tecla. A página 1 nunca. `uiHotkeySetHotkeyCode` devolveu `true` 6 vezes e
+  `uiHotkeySave` gravou só o arquivo da conta16 (a própria conta). Só grava se mudou algo. Interruptores `AJUSTAR_O_JOGO` e
+  `TECLAS_PELO_JOGO` (`core/teclas_do_jogo.py`).
+- **A página da barra é lida antes de agir** (`core/hotbar.PAGINA_PELO_JOGO`):
+  qual `MainBarShortcutGroup1..3` está visível. Medida nas três páginas na
+  Igni004 (14/12/2026): 3, 2 e 1 certos, e o botão de subir desce um degrau por
+  clique e para na 1.
+- **A Fada.** A tecla de Seguir vinha vazia em todas as contas. Onde o jogo tem
+  P = `FollowTarget` (padrão), a Fada da HH/PCP passa a seguir o líder por ela.
+  Não medido ao vivo.
+- **Alternativa reprovada (não medida): disparar `MainShortcutPage` pelo
+  despachante de ação do gate.** O `client.exe` do disco é empacotado e o objeto
+  de evento só existe na memória viva, então não deu para ler como montá-lo.
+  Fica como pendência.
+
+### A releitura no meio da sessão: o ponto que o ciclo já atravessa
+
+Decisão do usuário (14/12/2026): a troca no Keys Setting tem de valer sem
+relogin, **sem botão na tela e sem relógio**, num ponto que o bot já atravessa.
+A leitura, a gravação no config e o esconder jogadores ficam numa função só,
+`core/teclas_do_jogo.atualizar(pid, hwnd, keys, config, farms, log)`, que mora
+no `core/` porque tudo o que ela importa é do `core/`. A chegada ao mundo e os
+dois pontos abaixo chamam a mesma. Na releitura o log só fala se algo mudou.
+
+Candidatos medidos no log (`logs/dev/blazes-dev.jsonl`, 14/12/2026 02h–06h):
+
+| ecossistema | candidato | frequência medida | escolhido |
+|---|---|---|---|
+| BC, HH, Hollow, PCP | passagem de um estado DENTRO da cave para um FORA (`bot/rotina_de_cave.py`, depois do estado) | HH conta02 31 em 4 h (`sair`→`manutencao`); BC conta01 26 em 4 h (`sair`→`ate_a_entrada`); Hollow conta03 4 em ~1,3 h (`at_ssc`→`decidir`, 13/12 22h–23h); PCP sem rodada no log | **sim** |
+| HH | `manutencao` / venda | só a HH; a venda não roda toda run | não |
+| APP | limpeza da bolsa (`bot/chegada_ao_mundo.limpeza_que_rele_as_teclas`) | 62–64 em 4 h em cada uma das 4 contas (~16/h, a cada 16 voltas) | **sim** |
+| APP | antes de cada volta (`antes_de_cada_volta`) | ~250 voltas/h: um relógio disfarçado | não |
+
+Por quê:
+
+- **A saída da cave serve às quatro caves num lugar só.** É o laço comum, e o
+  estado novo está fora de `ESTADOS_DENTRO_DA_CAVE`: fora do boss e do último
+  trecho da HH (os dois são estados de dentro, ver `_pode_reiniciar_agora`),
+  sem combate. Uma leitura por passagem, entre estados, sem espera nova (a
+  leitura é uma chamada ao gate). A `manutencao` e a venda seriam um ponto por
+  cave, e a venda não roda toda run.
+- **No APP, a limpeza da bolsa.** O APP não tem cidade; a limpeza roda entre
+  voltas, conta tentativas e sempre anda. A tecla do inventário passou a ser
+  lida a cada limpeza: posta no jogo depois do começo, a limpeza liga sozinha.
+- **Teclas guardadas antes da leitura.** Só duas: a da página 1 em
+  `garantir_barra` e a do inventário na limpeza do APP (`supervisor.py`). As
+  duas passaram a ler `keys` na hora. O TAB do APP já era função
+  (`tecla_de_alvo=lambda: teclas.next_target`).
+- **Limite.** APP com a limpeza desligada (`apagar_lixo_a_cada` 0) ou com o
+  deletador desligado não relê: só no relogin. Conta parada, fora de cave e de
+  APP, também só no relogin. Tecla de esconder jogadores trocada: a antiga
+  fica presa até o relogin.
 
 ### O build falhava uma vez sim, uma não
 
@@ -632,7 +769,7 @@ o defeito foi achado lendo o código, não o registro.)
 Agora a limpeza é só na SAÍDA LIMPA (farm desligado, limite de runs): as saídas
 do laço são `break`, e o `limpar` fica depois do `try`/`finally` — uma exceção
 o pula. Travado por
-`tests/test_rotina_de_cave.py::test_numa_QUEDA_a_fase_fica_para_o_historico`.
+`test_rotina_de_cave` (removido em 06/10/2026).
 
 ### O que mudou de comportamento
 
@@ -641,7 +778,7 @@ o pula. Travado por
 - O BC grava a fase em minúsculas no JSON de dev, como a HH. A frase do
   Histórico não muda: `quedas.frase_da_fase` compara em maiúsculas.
 - O despacho é pela convenção `_do_<estado>`; o `_HANDLERS` do BC saiu.
-  `tests/test_rotina_de_cave.py::test_todo_estado_tem_o_seu_handler` trava as
+  `test_rotina_de_cave` (removido em 06/10/2026) trava as
   duas caves.
 - Os passos do BC entre estados (0,06/0,15 s) eram literais dentro de uma
   expressão e não apareciam no `TEMPOS.md`; viraram `PASSO_DENTRO_DA_CAVE` e
@@ -671,6 +808,324 @@ conferir algo entre elas, umas cinco linhas) com quatro contratos diferentes.
 | entre fatias | `_continuar()` e o pulso do time | pausa, watchdog e `raise_if_stopped` |
 
 Unificar pediria uma função com quatro chaves para dois chamadores — pior que as
-duas. E o relógio somado não é detalhe: `tests/test_laco_simples_do_app.py`
+duas. E o relógio somado não é detalhe: `test_laco_simples_do_app` (removido em 06/10/2026)
 troca o `time.sleep` do executor por `dormidas.append` e confere a soma; com
 prazo em `monotonic()`, a espera giraria até o relógio de verdade andar.
+
+## A captura nunca foi PrintWindow — `captura.TENTAR_PRINTWINDOW` (27/09/2026)
+
+Achado A16 da auditoria. O pywin32 do `.venv` (312, Python 3.14.6) **não expõe
+`win32gui.PrintWindow`** (`hasattr` = False, também no Python do sistema). Toda
+captura levantava `AttributeError` no primeiro degrau, o `except` transformava
+isso em "quadro indisponível" e a cascata caía no BitBlt. O BitBlt devolve o
+conteúdo certo de cada janela (7/7 janelas distintas par a par, medido), então
+não havia dano funcional. O custo era o GdiPool trocar de modo duas vezes por
+captura: `GdiPool.ensure` n=1180 em ~3 min, 37% do custo de
+`_capture_with_pool` (3,74 ms de média).
+
+**A correção é um interruptor calculado, não um número:**
+`TENTAR_PRINTWINDOW = hasattr(win32gui, "PrintWindow")`. As quatro cascatas
+repetidas viraram uma (`_cascata`). Se um pywin32 futuro trouxer o PrintWindow
+de volta, o degrau religa sozinho. Travado por
+`test_captura_sem_printwindow` (removido em 06/10/2026), que força o interruptor ligado.
+
+**Leitura dos comentários antigos:** onde o código diz "o PrintWindow devolve
+quadro preto em cliente DirectX fora de primeiro plano" (`login.py`, `team.py`,
+`ui_do_jogo.py`, `memory.py`, `main.py`), leia "a CAPTURA devolve preto". O
+sintoma é real e foi medido, mas quem o produz é o BitBlt. A regra da sonda
+antes da captura (`INVARIANTES.md`, "Login e relogin") continua valendo: ela
+descreve o `WM_PRINT` síncrono do Win32 e protege o vigia se o degrau religar.
+
+---
+
+## 19/10/2026 — Texto do jogo independente da suavização de fonte do Windows
+
+**O pedido:** o bot tem de funcionar com qualquer configuração de fonte do
+Windows. No PC de um amigo a "suavização de bordas das fontes de tela" foi
+desligada em 17/10 (~19h, visível nos recortes de aviso guardados pelo bot) e
+o login travou: o nome do servidor caiu para 0,777 e o "Connection succeed."
+deixou de ser reconhecido. Em 18/10 o time também não se formou: quem convida
+não achou a aba Block 24 vezes (código ANTERIOR às correções da caixa do nick).
+
+**A receita proposta foi binarizar a captura (Otsu) e baixar o limiar.**
+Medida antes, nos pares reais — o mesmo elemento com a fonte suavizada e sem
+suavização, todos PNG capturados pelo bot — com a margem entre o PIOR
+positivo e o MELHOR negativo (o elemento ausente):
+
+| técnica | "succeed." | título Block List | caixa do nick |
+|---|---|---|---|
+| cinza (o de hoje) | 0,194 | 0,329 | 0,197 |
+| máscara de texto ≥200 | 0,214 | 0,210 | 0,345 |
+| desfoque σ=1 | 0,163 | 0,154 | **−0,059** |
+| Otsu | 0,116 | 0,155 | **0,055** |
+| modelo "endurecido" sintetizado | 0,189 | 0,301 | 0,291 |
+
+Nenhuma transformação aplicada igual aos dois lados converte uma aparência na
+outra: o Windows sem suavização desenha **outra forma de letra**, não outro
+tom. Elas sobem a nota do positivo E a do negativo — o desfoque chega a casar
+mais a tela SEM a caixa do nick do que a tela com ela. Binarizar globalmente
+deixaria o bot pior; reprovado.
+
+**O que entrou (`vision.VARIANTES_DE_FONTE`):** o modelo de cada aparência,
+recortado de quadro REAL no mesmo ponto do de fábrica, consultado com o mesmo
+limiar (`TemplateLibrary.variantes`). Hoje: caixa do nick, "Connection
+succeed." e o título Block List. O nome do servidor ficou de fora de
+propósito: ali a decisão é relativa (o nome que VENCE a linha, folga ≥0,39 lá).
+Onde ainda não há captura da outra aparência — título "Friend List" e a caixa
+de convite na conta de reset — o bot **grava o quadro** quando não acha o
+elemento (`logs/avisos/*-nao-vist*.png`): a falha seguinte traz o modelo.
+
+**ClearType:** este PC está em ClearType e o texto do JOGO sai em tons de cinza
+(sem franja colorida nos recortes) — o jogo não usa subpixel. Na prática são
+duas aparências. O início de toda sessão grava qual era
+(`core/fonte_do_windows.py`).
+
+## A cave presa sem fechar run: vai-e-volta da janela, depois para (23/10/2026)
+
+Log de um amigo: a BC ficou 6h46 na porta sem abrir o diálogo do Skull Herald
+(o contador de falhas zerava a cada volta, e o teto de 60 min se repetiu seis
+vezes) e, depois da run 4, 55 min com uma caixa na frente da venda e a Fay sem
+abrir — até ele parar o bot. Decisão do usuário: NUNCA fechar o jogo com o
+personagem no mundo (a fila de login dele custou 3h45 na mesma noite);
+primeiro "mexer na resolução", um vai-e-volta da janela em degraus lentos que
+devolve o tamanho que ele deixou; se nem isso destravar, PARAR e avisar.
+
+`RotinaDeCave._vigiar_o_progresso`, a cada volta do laço: run fechada zera o
+relógio; `TETO_SEM_FECHAR_RUN` (BC e HH: 1 h, o mesmo de
+`bc/routine.MAX_SEGUNDOS_ENTRADA`) estourado a 1ª vez faz o vai-e-volta
+(`_mexer_na_resolucao`, 64 px em 4 degraus de 0,5 s, ida e volta, pelo
+`core/janelas.arrastar_o_cliente` que subiu do login); a 2ª guarda a prova
+(`bot/prova_de_travamento`) e para a conta com o motivo (`_desligar_a_funcao`).
+Na porta da BC o laço interno da entrada já dura 1 h, então o pior caso é ~2 h,
+não 8. O PCP não declara o teto (fica de fora). Não medido: se o vai-e-volta
+destrava alguma coisa — é a hipótese do usuário; o log vai dizer.
+
+**13/11/2026, decisão do usuário:** desligar só com **480 min** sem fechar run
+(`HORAS_SEM_FECHAR_RUN_PARA_DESLIGAR`), contados do mesmo começo; o vai-e-volta
+continua em 1 h. Motivo: o corte de 2 h desligou o BC do Bob às 02:48 num laço
+que já foi corrigido (`docs/decisoes/venda.md`, 13/11/2026); "tem que ficar
+rodando, a menos que dê erro ou seja parado manualmente".
+
+## Um clique no console congelava todas as contas (27/10/2026)
+
+- **Sintoma:** a conta01 parada no fim da cave depois do boss, "sem gerar log", e
+  as contas do APP mudas junto. O processo vivo.
+- **Medido:** cada conta escreveu UMA linha a mais no log de dev e parou para
+  sempre (APP 12:57:53-55, conta01 12:58:25, conta12 13:02:41). O registro
+  passa primeiro pelo handler do logger `blazes` (o jsonl de dev) e depois sobe
+  para a raiz, cujo PRIMEIRO handler é o console (`main.setup_logging`). Com a
+  janela preta do bot em modo "Selecionar" -- QuickEdit, basta um clique nela --
+  o Windows congela a escrita no console, e todo thread que loga fica preso ali.
+- **Correção:** `main.desligar_a_selecao_do_console()` tira o
+  `ENABLE_QUICK_EDIT_MODE` ao montar o log. Copiar texto do console continua pelo
+  menu da janela (Editar > Marcar). Destravar na hora, sem a correção: Esc na
+  janela do console.
+
+**Relógio fino do processo (`core/relogio_fino.py`, 01/11/2026).** O Windows
+arredondava toda espera para o tique de ~15,6 ms: `Event.wait(0,05)` durava
+62,2 ms medido no processo do bot (61,9 ms na auditoria), `(0,25)` 263 ms. Com
+`timeBeginPeriod(1)` (ligado ao importar `core/cronometro.py`, que o
+`BotContext` importa; devolvido no `atexit`): 50,4 ms. Desde o Windows 10 2004
+vale só para o processo do bot. Estimativa da auditoria: 1-6 s por run entre
+combate (volta de golpe ~179 -> ~167 ms) e navegação. Interruptor `RELOGIO_FINO`.
+
+## Pausa de teste por conta, por arquivo (07/11/2026)
+
+**Problema.** O teste ao vivo feito pela IA precisa tirar o bot de cima de UMA
+conta. O botão Pausar é global (um `threading.Event` do `BotManager` passado a
+todos os supervisores) e mora na janela pywebview, que a IA não alcança; não
+havia canal externo nenhum (nem CDP em produção, nem vigia do `config.json`).
+
+**Escolha.** Arquivo de arrendamento `data/pausa_de_teste/<login>` com o prazo
+em epoch, lido a cada `is_set()` por `PausaDaConta` (global OU arquivo). O
+`BotContext.wait_if_paused` já pergunta a pausa antes de toda tecla e clique, e
+o login usa o mesmo `pause_check`, então a pausa de teste segura tudo que a
+global segura.
+
+**Alternativas reprovadas.** (1) Pausa global por arquivo: congelaria o farm de
+todas as contas para testar uma. (2) Desmarcar `enabled` no `config.json`: o
+gerente só sincroniza por chamada da interface, não lê o arquivo. (3) Pausa sem
+prazo: um teste que morre deixaria a conta parada até alguém notar.
+
+**Custo.** Um `read_text` de arquivo inexistente por `is_set()` (FileNotFoundError,
+microssegundos); o caminho quente é `wait_if_paused` antes de cada tecla.
+
+## Memória do próprio bot: o OpenBLAS do numpy com uma thread (15/11/2026)
+
+**Sintoma (usuário).** "Antes o BlazesBot usava em torno de 100 MB e agora está
+em quase 300 MB." Medido no `blazesbot.web_app`: 223 MB de conjunto de trabalho,
+969 MB de memória privada e 86 threads com só 13 min de vida (com 5,1 h eram
+1.103 MB). Quase tudo é custo de ARRANQUE, não vazamento que cresce.
+
+**Causa medida.** Mapa de regiões do processo (`VirtualQueryEx`, elevado): 23
+alocações privadas de exatamente 32 MB (~736 MB). É o OpenBLAS do numpy
+(`libscipy_openblas64`): no `import numpy` ele cria uma thread e um buffer de
+32 MB por núcleo, e esta máquina tem 28. Só o `import numpy` leva um processo
+de 9 MB para 758 MB de privada e de 4 para 27 threads. Os suspeitos do
+ClientGate (imagem de 15 MB do client.exe, handle e mutex por gate,
+`_Win32Coleta`) foram lidos e não retêm nada.
+
+**Correção.** `blazesbot/__init__.py` faz
+`os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")` antes de qualquer import
+de numpy. Medido: `import blazesbot.web_app` + numpy = 30 MB de privada e 4
+threads. O bot não faz álgebra linear (OpenCV e numpy elemento a elemento), e
+uma multiplicação 1024×1024 continua levando 20 ms. `setdefault` deixa a
+variável de ambiente sobrescrever.
+
+**Alternativa reprovada.** `threadpoolctl` em tempo de execução: os buffers já
+foram alocados no import, e seria dependência nova para um caso que a variável
+de ambiente resolve.
+
+## Guild Token: 4 tentativas antes do Return Charm (23/11/2026)
+
+`vendedor.TENTATIVAS_DO_TOKEN` 10 -> 4 (primeiro 2; o usuário pediu 4 logo depois). Usuário: *"o bot tenta quantas vezes o
+guild token? (...) está tentando usar várias vezes e não está indo, então o
+ideal era usar o return charm; se tentou algumas vezes desiste e troca para o
+return charm"*. Medido na conta01 (Hollow, porta do SSC, 23/11 00:23): 10
+tentativas do token em recarga, 82 s parada, e a pedra chegou a Stone City em
+2 s. Vale para BC, HH e Hollow (`bot/retorno_a_cidade.voltar`). A regra das 3
+pedras não mudou.
+
+**Token em recarga, pelo jogo (30/11/2026).** Mesmo com 4, 26 de 94 retornos de
+28 a 30/11 (log de dev arquivado) gastaram as 4 tentativas, ~32 s, com o token
+em recarga (ex.: conta01 17:48 e 17:53, poucos minutos depois de usá-lo). O jogo
+diz isso antes de apertar: `uiItemGetBagItemMaskValueByObjectId(obj)` (de 1, acabou
+de usar, a 0, pronto; `docs/LUA-DO-CLIENTE.md`, "Escuta"). Com o token achado na
+bolsa e a recarga dele pendente, `retorno_a_cidade._token_em_recarga` pula direto
+para a pedra (interruptor `RECARGA_DO_TOKEN_PELA_MEMORIA`). A recarga GLOBAL (~1 s
+depois de qualquer skill ou item) também aparece na máscara: na conta01 lutando o
+token leu 0,898 e a pedra 0,435 no mesmo minuto; por isso relê até 1,5 s antes de
+decidir. Só pula se a recarga que falta (fração x 600 s) passa das 4 tentativas
+(~32 s: 2 de 94 retornos chegaram pelo token na 2ª, no fim da recarga), se a
+leitura é menor que 0,99 (1 pode ser "indisponível": a skill 201 ficou em 1) e se
+o jogo mostra pedra na bolsa. Fora disso, tenta o token como antes. Não contraria o "não esperar a contagem" de 23/11: aquela era o
+relógio interno do bot; esta é a do jogo. A pedra que falhou agora diz quando o
+jogo mostra 0 na bolsa (a conta02 estava com 0 em 30/11 23:40).
+
+## Atualização ao vivo no DEV, disparada pelo commit (24/11/2026)
+
+Usuário: *"existe alguma forma de fazer atualizações em tempo real, para que
+não precise ficar reabrindo o bot? só aqui no nosso ambiente DEV"*; depois:
+*"a ideia é nunca precisar reabrir mesmo em mudança grande (...) desde que não
+quebre o bot e nem faça ter testes errados"*.
+
+COMO FICOU (`core/recarga_ao_vivo.py`, ligado pelo `web_automacao._aquecer`):
+- O gatilho é o COMMIT, nunca o salvar: o código já passou pelo portão, e o
+  fonte sai do próprio commit (`git show`). Edição não commitada, nossa ou da
+  sessão vizinha, nunca chega ao bot.
+- `core/recarga_classificador.py` decide pelo AST; o vigia confere no processo
+  vivo a constante copiada (`from x import NOME`), o `self.X` que os objetos
+  vivos não têm e a função em execução (espera até 60 s). Seguro: o `jurigged`
+  troca o código no lugar, e os objetos mantêm o estado.
+- O resto -- e a dúvida -- vira REINÍCIO EM PONTO SEGURO (`core/reinicio_seguro.py`):
+  as caves devolvem o controle entre estados (`rotina_de_cave.run`) e esperam;
+  a APP segue; quando nenhuma cave está no meio de um estado (teto 600 s, não
+  medido), `tools/relancar_o_bot.py` espera o processo sair e abre o bot com
+  `--iniciar`. Os clientes do jogo nunca fecham (conferido em
+  `logs/dev/relancar.txt`). A contagem de venda do BC foi para o disco no
+  mesmo dia (`bc/runs_desde_a_venda.py`) para o reinício não lotar a bolsa.
+- Log `blazes.recarga`: "vigia ligado no commit X", "commit X aplicado a
+  quente: ...", "reinício pedido (...)". Análise de antes/depois separa por
+  essas linhas.
+- Teste ao vivo de outra sessão: `data/dev/SEGURAR_RECARGA` existe = nada é
+  aplicado; os commits saem juntos quando ele some.
+- No `.exe`, nunca (`sys.frozen`); sem `jurigged` instalado, todo commit do
+  bot reinicia.
+
+PROVADO fora do jogo (repo git temporário, thread chamando as funções, texto
+acentuado e CRLF): corpo e constante trocados a quente; edição não commitada
+ignorada; `__init__`, `self.X` novo, função em execução e constante copiada
+pedindo reinício. Mudança de waypoint em `mapa_hh` REINICIA: as rotas são lidas
+na carga por `TRECHOS_DOS_BOSSES`.
+
+REPROVADO: troca a quente de tudo (objeto vivo segura a forma velha da classe e
+a thread segura o frame velho; erra calado) e processo por conta com
+reinício um a um (refatoração de memória, ClientGate, config e ponte).
+
+## Entrar em cave pela aba própria (07/12/2026)
+
+Origem: o "Enter Cave" da aba Caves do RaaskiBot 4.13 e o `CaveEnter` do FaustoBot
+(`RequestIntoEctype:cave?id=N` até o personagem sair da porta). Lista das 23 caves e
+ids iguais aos deles; todos os ids têm NPC em `dados_do_mundo.ENTRADAS_DE_CAVE`.
+
+- **Decidido:** módulo `bot/entrar_na_cave.py` (sem `BotContext`, roda com o bot parado),
+  uma thread por personagem; ponte em `web_entrar_em_cave.py`; métodos do pywebview no
+  mixin `PonteDaEntrada` (`web_automacao.py`), porque `web_app.py` está no teto herdado.
+- **Cadência e reciclagem do chat iguais às do bot (usuário, 07/12/2026):** usa
+  `pedido_de_entrada.PASSO_DA_DISPUTA` e a `Rajada` (desde 11/12/2026) e chama
+  `reciclagem_do_chat.reciclar` no começo e a cada `RECICLAR_O_CHAT_A_CADA` (1 min, pedido do usuário; desde o mesmo dia o Zelador usa a mesma cadência, antes 5), no lugar do
+  `Zelador` (que só existe com o supervisor). Antes eu tinha posto 0,12 s por medo do
+  vazamento de 14/11 (`hh.md`); sem a reciclagem esse medo valia, com ela não. O teto de
+  5 min da fonte SAIU (usuário, 07/12/2026): fica tentando até entrar ou o usuário parar.
+- **Sem trava do bot (pedido do usuário, 07/12/2026):** lista TODOS os personagens pelo nick
+  (`last_char_name`, nunca o login) e deixa entrar mesmo os que o bot está usando; a recusa
+  global com o bot rodando saiu. Risco: o bot e a aba disputam o mesmo cliente.
+- **A mais que a fonte:** `Interact` no NPC da porta se ele está na lista de entidades.
+- **NÃO medido ao vivo:** nenhuma entrada foi feita no jogo por esta aba. Código pronto e
+  não medido é hipótese (regra "memória e comando primeiro").
+
+## Vários pedidos de entrada no mesmo quadro: a Rajada (11/12/2026)
+
+Pedido do usuário: *"o maior número de tentativas por segundo em todas as caves
+… o que der para ser para todas as caves é o que vai prevalecer"*. Antes, a
+disputa mandava um `RequestIntoEctype` por chamada ao ClientGate, e o gate roda
+UMA chamada por quadro do cliente: a cadência era o FPS na porta.
+
+Medido (log `entrada/MEDIÇÃO`, sondas `fps`, `saude` e `entrar --lua N`):
+
+| onde | como | quadros/s | pedidos/s |
+|---|---|---|---|
+| BC, conta01 | 33 ms (horário de 30 FPS) | 30,5 | 30,0 |
+| BC, conta01 | 16 ms (60 FPS) | 34,5 | 34,4 |
+| HH, conta02 | 33 ms | 30 | 30,2 |
+| HH, conta02 | 16 ms (60 FPS) | 62,4 | 61,8 |
+| BC, conta01, 20 s cada | Lua com N `uiPost`, N = 1 / 2 / 4 | 30,3 | 29,6 / 59,3 / 119,4 recusas no chat |
+| PC do Bob (log de 29/11) | 1 por chamada + pausa fixa antiga | ~15 | 9,9 |
+
+- **Por que não o FPS:** na porta da BC o quadro custa ~29 ms (muita gente
+  carregada); 60 FPS dá só +15% lá, e no PC do Bob o quadro é ~66 ms. O FPS
+  depende da cave e do PC; a Rajada não.
+- **O que ficou:** `pedido_de_entrada.Rajada` manda N pedidos num trecho Lua
+  (`for i=1,N do uiPost("RequestIntoEctype:cave?id=X") end`), N = alvo por
+  segundo × tempo médio da chamada, entre 1 e `MAX_PEDIDOS_POR_QUADRO`. Alvo
+  `ALVO_DE_PEDIDOS_POR_SEGUNDO = 240` (era 120 no primeiro commit): 8 por
+  quadro a 30 FPS, 4 a 60, 16 no PC do Bob. Vale para BC, HH, PCP, Hollow/LW (`PedidoDeEntrada`) e para a aba
+  Entrar em cave. Falhou a Lua: o pedido de sempre, 1 por quadro. Reserva:
+  `PEDIDOS_PELA_LUA = False`.
+- **O servidor responde a cada um:** as linhas de recusa no chat
+  ("Scenario just reached maximum amount limit") acompanharam os pedidos
+  (119,4 de 121,2/s), sem erro e sem corte de conexão.
+- **Risco vigiado:** cada recusa é uma linha no chat (o vazamento de 14/11,
+  `hh.md`); o Zelador recicla a cada minuto. A linha `entrada/MEDIÇÃO` agora
+  traz pedidos/s reais, os pedidos por chamada e os MB do cliente.
+- **`uiPost` com outro comando já derrubou** (aceite de quest, WBOT). Com o
+  pedido de entrada, não. Não use a Rajada para outro comando sem medir.
+- **No bot, ao vivo (conta02, HH, 11/12/2026 23:34-23:36):** 119,5-120,7
+  pedidos/s, 4 por chamada, volta 33,2 ms, cliente parado em 781 MB; a lista
+  do chat chegou a 7.197 linhas no minuto, quando o Zelador pediu a reciclagem.
+- **Sonda, 2 min (conta01, BC, 4 por quadro):** 121,1 pedidos/s, 120,6 recusas/s,
+  0 erro; cliente 860 -> 877 MB. Hipótese: o teto da lista do chat entre duas
+  reciclagens (~7 mil linhas), reaproveitado depois. A conferir: os MB da linha
+  `entrada/MEDIÇÃO` em disputas longas; subindo sem parar, baixe o alvo.
+- **O teto (sonda, conta01, BC, 20 s cada):** N=8 241,5 pedidos/s, 238,8
+  recusas/s, 30,2 quadros/s, 882 -> 882 MB, 0 erro; N=16 466,3 e 462,5/s, 0
+  erro, mas 29,1 quadros/s e p90 da chamada 61 ms (46 com N=8). O servidor não
+  mostrou limite; o cliente, sim. Ficou 240.
+- **Não está provado** que pedir mais vezes faça entrar antes (`pedido_de_entrada`,
+  docstring). Régua: segundos de disputa por entrada (sonda `disputas`).
+
+**Atualização de 15/12/2026:** o A/B N=1 x N=8 mostrou mais entradas por hora
+pedindo com N=8. O alvo adaptativo de 240 pedidos/s foi substituído por N=8
+fixo por quadro; em 30 FPS isso equivale a ~240 pedidos/s. O detalhe e os
+limites da comparação estão em `docs/decisoes/hh.md`.
+
+## 13/12/2026 — `client_pids()` lenta travava login, tela e vigia
+
+O `ef293f2d` passou a pedir `num_threads` no `psutil.process_iter`, para não
+tomar a cópia congelada da limpeza de memória por um cliente. No Windows esse
+atributo consulta o sistema inteiro uma vez por processo: a chamada foi de
+0,02 s para 4,5 s (456 processos). O login reconhece as janelas dentro de
+`_LOCK_JANELAS`, uma conta por vez: depois de cada reinício a 12ª conta esperou
+até 90 s parada (às 21:16 eram ~1 s). A tela e o vigia chamam a mesma função,
+e a janela do bot ficou lenta até para arrastar. Agora as threads são contadas
+só dos `client.exe`: 0,14 s para 12 clientes.

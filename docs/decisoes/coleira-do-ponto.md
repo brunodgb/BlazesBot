@@ -62,7 +62,7 @@ para o de antes da coleira.
 ## Os 12 são medidos?
 
 O número é do usuário; o que foi medido é que ele **não atrapalha a rotina**. No
-log de 03→04/09/2026, 7 h de APP em duas contas (`blazestpas`, `gamerblazes`):
+log de 03→04/09/2026, 7 h de APP em duas contas (`conta08`, `conta09`):
 
 | medida | valor |
 |---|---|
@@ -183,3 +183,73 @@ apertar quando houver mob ao alcance), ou não existir.
 E o *"não andar longe do ponto"* nunca precisou dela: quem faz isso é a **trava
 de posição**, que devolve o personagem ao ponto quando a luta acaba, sem gastar
 TAB nenhum.
+
+## A medição também desligou — `MEDIR_A_CORRIDA = False` (27/09/2026)
+
+Achado A8 da auditoria. Depois do HOTFIX, o `medir` ficou sendo o único
+trabalho do módulo: uma linha `ALVO ACEITO ... corrida=... mob->base=...` por
+alvo aceito, em toda conta de APP. No log de dev de 26/09 foram 40.604 linhas e
+16,1 MB, ou 10,8% dos bytes. Cada uma passava por 6 handlers síncronos e
+entrava na conta das podas. A justificativa era alimentar "o número certo, se
+um dia houver régua de novo", mas nenhuma decisão pendente consome esse dado.
+
+O código fica, atrás do interruptor: se a régua voltar (e ela só pode voltar
+como pergunta ANTES do TAB, ver acima), religue `MEDIR_A_CORRIDA` e colete.
+Travado por `test_coleira_do_ponto_no_app` (removido em 06/10/2026), que força o interruptor
+ligado e confere que, desligado, nada é gravado.
+
+## 16/10/2026 — o "andar a esmo" era clique de andar NÃO OBEDECIDO
+
+Medido com o `DIAG: CAMINHADA` (14 a 16/10): posição antes do clique, pixel,
+posição no fim da espera, batalha e alvo — cerca de 1.500 cliques de trava.
+
+| conta | chegou | aproximou | ignorado (parado) | afastou |
+|---|---|---|---|---|
+| conta01 | 243 | 45 | 38 | **106** |
+| conta09 | 216 | 7 | 6 | 0 |
+| conta08 | 195 | 13 | 6 | 0 |
+| conta11 | 205 | 6 | 12 | 0 |
+| conta10 | 210 | 7 | 1 | 0 |
+
+- **A conta do minimapa está certa.** Centenas de cliques a 0°; o mesmo pixel
+  (911/912, 108), na mesma posição, ora obedece, ora não. Não é escala, não é
+  direção, não é câmera (o APP não grava câmera), não é loot (1 em 92), não é o
+  pet bug (já estava aplicado na conta01 antes de 14/10).
+- **O clique se perde em TODA conta.** Nas outras o personagem fica parado; na
+  conta01, que já vem andando atrás do bando, ele SEGUE andando para fora em
+  linha reta — a distância andada não depende do clique (1,4 pedidos, 8
+  andados). O bot não conferia, dava TAB e lutava mais longe. O clique seguinte
+  é obedecido: 69/69 recolhimentos do perímetro andaram na direção certa.
+- **O motivo dentro do jogo NÃO está provado.** Não se chuta.
+- **O perímetro falhava por construção.** Com raio 20 (o valor da época), um
+  clique limitado anda ~17,6 (`ALCANCE_DO_MINIMAPA`) e a chegada exigia 1
+  unidade: 77 recolhimentos, 1 "de volta ao ponto", 17 desistências de "parede"
+  que não existia.
+
+**Correção:** `_esperar_chegar_na_base` confere e repete
+(`volta_ao_ponto.RECLICAR_A_CAMINHADA`). Distância acima da melhor vista +
+`MARGEM_DE_AFASTAMENTO` (2, dobro do ruído de ±1), ou sem melhorar 1 unidade em
+`SEGUNDOS_SEM_PROGRESSO` (0,6 s = pior latência medida de clique postado ~0,3 s
++ 1 unidade a 4,8 u/s, p10 de 1.069 chegadas; mediana 5,5 u/s) ⇒ reclique da
+posição atual, até `RECLIQUES_POR_CAMINHADA` (3). A trava para de reclicar se a
+batalha começar. O teto da trava foi de 2 s para `SEGUNDOS_PARA_CHEGAR`. A
+desistência do perímetro só conta o recolhimento que NÃO encurtou o caminho.
+
+No mesmo dia o usuário baixou `RAIO_DO_PERIMETRO` de 20 para 14 (vai virar
+configuração da aba Personagem — ver `TAREFAS.md`).
+
+**O que conferir no log:** linhas `CAMINHADA reclique`, "de volta ao ponto"
+subindo, "3 recolhimentos seguidos" sumindo, e nenhum "trava: fim da espera"
+mais longe que o clique.
+
+### 18/10/2026 — a ida ao ponto da CURA também confere
+
+O reclique de 16/10 cobriu a trava e o perímetro, mas a cura tinha espera
+própria. Em 18/10 14:57:05 o clique da cura saiu a 7,1 da base, não foi
+obedecido, e em 5 s a conta01 estava a **28** — a espera viu a distância subir e
+não agiu. Logo depois o perímetro, já com o reclique, recolheu: 28 → 10
+(trecho limitado), reclique "parado" → 5. A cura passou a usar
+`volta_ao_ponto.esperar_chegar`, com o pulso do time em cada passo
+(`a_cada_passo`).
+
+25/11/2026, pedido do usuário: o raio virou configuração, o campo "Lonjura" da aba APP, logo abaixo da coordenada fixa (`app.raio_do_perimetro`, de 2 a 50, padrão 14 = o `RAIO_DO_PERIMETRO` de sempre). Porquê: cada spot pede um raio, uns mais, outros menos. No time manda o líder: o executor lê a lonjura do dono da macro (`supervisor._dono_da_macro`) a cada conferência, então mudar na tela vale sem religar, e a seguidora não vê o campo. O log do perímetro ("limite N") mostra o valor em uso.

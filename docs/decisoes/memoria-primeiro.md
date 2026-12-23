@@ -211,26 +211,45 @@ Foi assim que a charada caiu, e é receita para a próxima:
 
 ## O que ainda decide por imagem — o mapa do que dá para migrar
 
-Inventário de 25/08/2026. Nada aqui é dívida a pagar às pressas: cada migração
-precisa da mesma prova que o alvo teve.
+Inventário de 25/08/2026, revisto em 12/12/2026 contra o código. Nada aqui é
+dívida a pagar às pressas: cada migração precisa da mesma prova que o alvo teve.
 
 | onde | o que decide por imagem | dá para memória? |
 |---|---|---|
-| `bot/login_states.py` | telas de login (usuário/senha, fila, erro) | **talvez** — `queue_text` e `modal_open` já existem em memória e ainda não decidem |
-| `bot/team.py` | painel de time | `team_size` **já existe** em memória; falta o `state_team_member.png` para comparar |
-| `bot/bc/vendor.py` | janela de venda, caixa "precious" | `bag_open`/`bag_count` existem; a janela de venda não |
-| `bot/bc/ui_service.py` | diálogo de NPC, painel Surroundings | `dialog_open` e `surroundings_first` **já existem** e estão EM VALIDAÇÃO |
-| `bot/bc/routine.py` | entrada da cave, link | — |
-| `bot/app/deletador.py` | linha de abas, ícone de deletar | — |
+| `bot/login_states.py` | telas de login (usuário/senha, fila, erro) | **em parte** — `modal_open` e `queue_text` já decidem (`login.py`, `login_avisos.py`) e `core/login_pelo_lua` age no servidor, na seleção e na entrada; o reconhecimento da TELA continua por template |
+| `bot/team.py` | painel de time | **sim, e já está** — `Memory.tamanho_do_time` decide (98,6% em 361 convites); a reserva é `uiTeamHaveTeam` pelo Lua (`_time_pelo_jogo`, 12/12/2026). O `state_team_member.png` nunca existiu e saiu |
+| `bot/bc/vendor.py` | ícone do Rich, `return_charm.png` | **sim, e já está** — `venda_pela_memoria`, `compra_pela_memoria` e `bolsa_pela_memoria` decidem; a imagem só acha o Rich de reserva |
+| `bot/bc/ui_service.py` | diálogo de NPC, painel Surroundings | `dialog_open` e `surroundings_first` **já existem** e estão EM VALIDAÇÃO. `dialog_open` é MEDIDO ao lado da imagem desde 24/10/2026 (`bot/medicao_do_dialogo.py`, linhas `MEDIÇÃO/DIÁLOGO` no log); o RaaskiBot decide a conversa com NPC só por esse valor (`dialogWindow == 0x4187` = 16775) e espera 200 ms depois dele antes de clicar o link. **Desde 31/10/2026 a memória VETA o clique no link** (`rajada_de_npc.MEMORIA_VETA_O_LINK`, na rajada e no portão antes do clique esquerdo): a imagem ainda decide "abriu", mas `dialog_open() is False` impede o clique esquerdo — medido na porta da BC, 82 de 434 cliques saíam com o quadro velho mostrando o diálogo e a memória dizendo fechado (o personagem andava); o clique que disparou cada entrada tinha a memória em True. **Desde 11/12/2026 a MEMÓRIA decide "abriu"** (`dialogo_pela_memoria.DIALOGO_PELA_MEMORIA`): nos logs, 1550 discordâncias imagem F / memória T contra 13 ao contrário, todas em transição; `None` da memória cai na imagem. Não confirmado ao vivo: o resumo com o contador de discordâncias estáveis nunca saiu no log |
+| `bot/bc/routine.py` | entrada da cave, link | **sim, em boa parte** — `bot/entrar_na_cave` (Interact pelo id do NPC), `caminho_do_jogo` e `core/lugar_pelo_jogo` |
+| `bot/app/deletador.py` | linha de abas, ícone de deletar | **bolsa aberta: sim, desde 30/11/2026** — `deletador.inventario_esta_aberto` pergunta ao Lua do jogo (`core/janelas_da_ui.visivel_pelo_jogo`, `frmItemEx:getVisible()`) e o ícone virou reserva; medido na conta16 abrindo e fechando pela tecla, 5 de 5 iguais ao ícone. As abas e o ícone para CLICAR continuam por imagem |
 | `bot/watchdog.py` | "Connection interrupted" e afins | — |
-| `bot/bc/combat.py` | `cemetery_guard.png` (único template que sobrou no combate) | **sim, e já está** — o nome da entidade responde |
+| `bot/bc/combat.py` | `cemetery_guard.png` (único template que sobrou no combate) | **sim, mas a imagem ainda roda** — o nome da entidade (`NOME_DO_ALVO_PROIBIDO`) já trava, e o template continua capturando depois de cada TAB na fase dos guardas (`_verificar_cemetery_guard`). Não desligado em 12/12/2026: a fase com TAB não aparece no log de 10–12/12, então não há medição de que o nome cobre o mesmo instante |
+| `bot/pacote_de_coragem.py` | ícone do pacote (reserva) | **sim, e já está** — o uso é pelo TableId (`USAR_PELO_JOGO`); a reserva pergunta a bolsa aberta ao jogo (`frmItemEx:getVisible()`, 12/12/2026), não ao `bag_open()`, que nunca respondeu True |
+| `bot/hollow/conversa.py`, `bot/hollow/time_hollow.py` | janelas de quest, ícone do convite minimizado | **candidato** — `janelas_da_ui.janelas_visiveis` e `convite_pelo_jogo`; falta medir o nome de layout de cada janela |
+| `bot/pcp/correio.py`, `bot/pcp/loot.py` | janela do correio, janela do dado | **candidato** — `janelas_da_ui`; falta o nome de layout |
+| `core/mapa_grande.py` | mapa grande (M) aberto: rodapé `mapa_aberto.png` | **sim, e já está** (21/10/2026) — a janela "layWorld.frmWorldMapEx" (achada pelo nome) tem um relógio em +0x33C que só anda aberta; 32/32 contra a tela em 8 clientes; a tela virou reserva |
 
-**Os candidatos mais maduros** são os que o `2-DIAGNOSTICO` já imprime sob o
-rótulo *"UI por memória — EM VALIDAÇÃO, não decide nada ainda"*: `dialog_open`,
-`surroundings_first`, `bag_open`, `modal_open`, `loot_window_open`,
-`system_menu_open`, `queue_text`. Eles estão prontos para virar decisão assim
-que alguém rodar contra a tela e o resultado casar — exatamente o caminho que o
-alvo percorreu.
+**O MÉTODO DO MAPA serve a QUALQUER JANELA da interface** (21/10/2026): as
+janelas são objetos de vtable 0xF33CC4 com o NOME do layout em +0x20C
+(`layWorld.frmWorldMapEx`, `layWorld.lbReleaseProgressEx`...), e o relógio de
+desenho em +0x33C diz se ela está na tela. O bit 0 de +0x240 parece "visível",
+mas PISCA com a janela aberta — reprovado. O endereço 0x12CE3D8 guarda a
+janela do topo (0 sem nenhuma).
+
+**Os candidatos de 25/08** eram os que o `2-DIAGNOSTICO` imprime sob o rótulo
+*"UI por memória — EM VALIDAÇÃO"*. Em 12/12/2026: `dialog_open` (via
+`dialogo_pela_memoria`), `surroundings_first` (`navegacao`, `ui_do_jogo`),
+`modal_open` e `queue_text` (login) **já decidem**; `bag_open` nunca respondeu e
+foi trocado pelo Lua (`janelas_da_ui.visivel_pelo_jogo`); `loot_window_open` e
+`system_menu_open` não têm chamador que decida. O rótulo do `main.py` ficou para
+trás.
+
+**Leitores e comandos pelo jogo que nasceram depois do inventário** (procure
+aqui antes de escrever um novo): `core/janelas_da_ui`, `core/lugar_pelo_jogo`,
+`core/login_pelo_lua`, `core/reviver_pelo_jogo`, `core/time_pelo_jogo`,
+`core/hotbar` (`usar_pelo_jogo`), `core/loot_do_boss`, `core/tab_pelo_jogo`,
+`bot/convite_pelo_jogo`, `bot/compra_pela_memoria`, `bot/venda_pela_memoria`,
+`bot/rajada_de_npc`, `bot/dialogo_pela_memoria`, `bot/entrar_na_cave`.
 
 ## Compartilhado e específico — a regra que atravessa os ecossistemas
 
@@ -401,7 +420,7 @@ mesmos ~200 ms) e não a do bot — numa leitura só, com a janela em segundo pl
   do leitor é a única coisa honesta a fazer com um caso que ninguém viu;
 - **dois golpes dentro dos mesmos 200 ms** contam como um.
 
-Travado por `tests/test_mapa_medido.py`, que reprova o retorno de
+Travado por `test_mapa_medido` (removido em 06/10/2026), que reprova o retorno de
 `espelho_confere` — o nome do leitor que tratava o atraso como erro de leitura.
 
 ---
@@ -541,3 +560,67 @@ Inverter essa ordem custa uma varredura inteira para descobrir que nada mudou.
   `Villager of White Bear Village`, `Auctioneer` e outros jogadores — a conta
   estava numa **cidade**, e TAB não seleciona NPC. **Antes de declarar ponteiro
   morto, confira se o ESTÍMULO existia.**
+
+
+## 13/10/2026 — "DIVERGEM" na chegada da BC é atraso de ~2 s, não nome preso
+
+Na linha `DENTRO da cave ... (423, 53) | memória=... | DIVERGEM`, o nome lido
+ainda é o do mapa de ANTES do teleporte. Medido nos logs de 13/10: 36 de 78
+entradas divergiam no instante da entrada (29 `'Secret Cemetery'`, da
+instância anterior; 7 `'Ghost Din Woods'`, de fora) e **nenhuma** continuava
+divergindo no `[preparo de entrada]`, 1-2 s depois (17:48:56,6 → 17:48:58,4
+num caso olhado inteiro). É o cliente reescrevendo o campo com atraso depois
+da carga do mapa — diferente da "forma 2" de `bc/localizacao.py`, em que o nome
+fica preso até a próxima troca de mapa.
+
+NÃO precisa de conserto: a entrada é confirmada pela coordenada de chegada
+(`chegou_na_cave`, sinal 2), e a trava entre os dois cliques da porta
+(`ui_service._ainda_estou_fora`) lê só a posição. O único ponto que lê o nome
+nessa janela é `_decidir_se_esta_na_cave` (com `'Ghost Din Woods'` responde
+"fora" por ~2 s); o pior caso é uma tentativa de porta a mais, cujo clique
+direito cai no chão da cave e cujo link a trava não deixa sair.
+
+**19/10/2026 — no PC lento o pior caso foi maior.** O teleporte terminou depois
+da janela do `_reconhecer_entrada`; na volta seguinte o laço perguntava só
+`dentro_da_cave` ('Ghost Din Woods' em (423, 53) → "fora"), concluiu que tinha
+saído da porta e voltou para ela 3 vezes — nunca chegou ao `sair_do_time`, e
+a run correu em time. O laço do `_do_entrar` agora também pergunta
+`chegou_na_cave(antes)`, que reconhece a chegada pela coordenada.
+
+## Histórico dos endereços por versão do cliente (movido do código em 02/11/2026)
+
+A versão atual do cliente mora só em `docs/REGRAS-DO-JOGO.md` (usuário, 02/11/2026). Os
+comentários do código dizem "versão antiga" e "cliente atual"; o que os números significavam:
+
+- `PLAYER_BASE_RVA`: ver.5135 `0x00D1EB80`; ver.6139 `0x00D450EC`; ver.6400 `0x00D4514C`.
+- "Versão antiga" nos comentários é a 6139, dos bots T-R0XX e GhostBot.
+- O `+0x60` é o rebase medido entre a 6139 e a 6400: `TARGET_ID` `0x0115CB20` -> `0x0115CB80`.
+- Nos comentários, "cliente atual" é a 6400 em diante: da 6400 à 6402 os ponteiros não mudaram (usuário, 02/11/2026).
+- Os offsets dentro da struct do personagem são os mesmos desde a ver.5135.
+
+## 07/12/2026 — O nome do lugar: aqui o JOGO vence a memória
+
+`Memory.location()` (cadeia `[PLAYER_BASE]+0x7F8+0xF4+0x44C`) fica preso a cada
+troca de cena e só se corrige ao cruzar a próxima sub-área. Medido com a sonda
+`comando --sem-foto` (900 s por conta, memória e Lua no mesmo segundo, contas no
+ciclo delas, sem pausar): a memória errou 449 s na conta01 (BC; 320 s seguidos na
+porta lendo "Secret Cemetery") e 476 s na conta02 (HH; 74 s na porta lendo
+"Happiness Hall Main Hall", e dentro "Black Wind Camp Dungeon", que é o nome da
+porta). O jogo (`uiAreaGetCurrentAreaInfo`, `uiWorldMap_GetSelfCurSceneInfo`)
+acertou as 1.800 leituras, sem falha do gate, e chega 1 s antes nas bordas.
+
+Daí `core/lugar_pelo_jogo` (técnica do WBOT) e `caminho_do_jogo.nome_do_lugar`,
+que trocaram a fonte onde o nome DECIDE: etapa da HH, Stone City e fora da rota
+da BC, região do mapa do Navigator, grade da rota segura, pet da largada, e a
+chegada, a largada e o Clear Water Dam do Hollow. A memória segue de reserva
+("não sei" do gate) e nos logs.
+
+FICARAM na memória, de propósito:
+- `aprendiz_de_rotas`/`censo_de_mobs` (gravam com o nome preso): rodam a cada
+  0,5 s no `tick` de toda conta; pelo gate seriam 2 pedidos/s por conta, carga
+  constante no cliente que ninguém mediu.
+- O LW (`hollow/andador.etapa_do_lw`): o nome e a cena do jogo DENTRO do LW
+  ainda não foram medidos, e o LW divide o mapa com a HH.
+- Os remendos antigos (`stone_city.nome_desmentido_pela_posicao`,
+  `mapa_hollow.lugar_lido` pela rota da porta, a coordenada da HH) continuam: são
+  reserva para quando o gate não responde.

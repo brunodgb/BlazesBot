@@ -2,7 +2,7 @@
 
 **Data**: 2026-08-14 a 2026-08-16  
 **Status**: **ABANDONADA** — código e binários removidos do repositório  
-**Alternativa adotada**: Mouse Shield (hook externo WH_MOUSE_LL) — `USAR_MOUSE_SHIELD = True`
+**Alternativa adotada**: Mouse Shield (hook externo WH_MOUSE_LL) — `USAR_MOUSE_SHIELD` (hoje `False`, amarrado a `postmessage_puro`; ver `docs/REGRAS.md`)
 
 ---
 
@@ -95,7 +95,7 @@ A DLL foi **abandonada**. Todo o código e binários foram removidos:
 
 ## Solução Final
 
-**Mouse Shield** (hook externo `WH_MOUSE_LL`, `USAR_MOUSE_SHIELD = True`):
+**Mouse Shield** (hook externo `WH_MOUSE_LL`, `USAR_MOUSE_SHIELD` -- hoje `False`, amarrado a `postmessage_puro`):
 - ✅ Cursor parado sobre janela: 100% sucesso
 - ⚠️ Cursor em movimento sobre janela: 95-98% sucesso
 - ✅ Zero injeção no jogo (não invasivo)

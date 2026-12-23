@@ -71,7 +71,7 @@ A correção é lembrar. Na PRIMEIRA tentativa o bot localiza o NPC e o link por
 imagem e GUARDA as duas coordenadas. Da segunda em diante ele só repete os dois
 cliques e confere a localização: clique direito, confere o diálogo, clique no
 link, olhar o resultado -- cerca de 1 segundo por volta. A redescoberta só volta a
-acontecer se três tentativas seguidas falharem, o que indica que a câmera ou a
+acontecer se `FALHAS_ANTES_DE_REDESCOBRIR` (5) tentativas seguidas falharem -- câmera ou a
 posição mudaram.
 
 DUAS CONFERÊNCIAS QUE A TENTATIVA RÁPIDA NÃO PODE DISPENSAR
@@ -84,27 +84,35 @@ perdida custa um segundo; um clique no chão condena todas as seguintes.
 """
 from __future__ import annotations
 
-import math
 import time
-from collections import deque
 from collections.abc import Callable
 from contextlib import contextmanager
 
-from ..core import esconder_jogadores, espera, halo, janelas_abertas
+from ..core import esconder_jogadores, espera, halo, janelas_abertas, stone_city
 from ..core import pet as pet_core
-from ..core.coords import TEMPLATE_ANCHORS
+from ..core.coords import ANCHOR_THRESHOLD, TEMPLATE_ANCHORS
 from ..core.rota import distancia
 from ..core.vision import capture_window, find_template
 from ..core.zones import distancia_linear
-from . import rajada_de_npc
+from . import dialogo_pela_memoria, medicao_do_dialogo, rajada_de_npc
 from .context import BotContext, StopRequested
+from .espiral_de_dialogo import EspiralDeDialogo
+from .medicao_do_dialogo import MedicaoDoDialogo
 from .navegacao import Navigator
-
-ANCHOR_THRESHOLD = 0.80
+from .teto_do_dialogo import (
+    _ABERTURAS_DO_DIALOGO,
+    DEGRAUS_ATE_O_DESESPERO,
+    FALHAS_SEGUIDAS_ANTES_DE_AFROUXAR,
+    FATOR_DE_AFROUXAMENTO,
+    TETO_DO_DESESPERO,
+    limite_da_espera_do_dialogo,
+    limite_da_espera_do_dialogo_lenta,
+)
 
 # O ponto do link do diálogo: coordenada fixa, ou uma função que a descobre
 # com o diálogo JÁ ABERTO -- ver `_abrir_dialogo_e_clicar`.
 PontoDoLink = tuple[int, int] | Callable[[], tuple[int, int] | None]
+
 
 
 # Falhas seguidas na tentativa rápida antes de redescobrir tudo por imagem.
@@ -148,143 +156,6 @@ FALHAS_ANTES_DE_REDESCOBRIR = 5
 # diálogo abria em 60 ms. Cada volta custa uma captura de tela, por isso o passo
 # não é menor que isto.
 PASSO_DA_ESPERA_DO_DIALOGO = 0.08
-# ZOOM DO MINIMAPA -- cinco níveis, o padrão no meio.
-#
-# Do padrão até um extremo são 2 cliques; de um extremo ao outro, 4. Os botões
-# PARAM no batente, e é isso que permite padronizar sem ler o estado atual.
-#
-# CINCO cliques até o batente e não quatro: quatro bastam vindo de qualquer
-# nível, e o quinto é a folga para um clique engolido pelo cliente. Custa 0,05 s
-# e a alternativa é ficar um nível fora do padrão sem ninguém perceber.
-CLIQUES_ATE_O_BATENTE = 5
-CLIQUES_DO_BATENTE_ATE_O_PADRAO = 2
-ENTRE_CLIQUES_DE_ZOOM = 0.025
-
-# ===========================================================================
-# TETO DA ESPERA DO DIÁLOGO -- ajustado pelo que foi MEDIDO, não chutado
-# ===========================================================================
-#
-# O PROBLEMA, medido no `logs/dev/blazes-dev.jsonl` da entrada na cave:
-#
-#     cliques DIREITOS       272
-#       não abriram diálogo  167   (61%)
-#     cliques ESQUERDOS      105
-#
-# Sessenta e um por cento das tentativas eram jogadas fora. Havia duas
-# explicações possíveis e o log não separava as duas: ou o clique errou o NPC
-# (nada a fazer), ou o diálogo ABRIU e o teto de 0,35 s expirou antes -- e aí a
-# tentativa foi desperdiçada por impaciência.
-#
-# POR QUE UM TETO FIXO NÃO RESOLVE NENHUM DOS DOIS LADOS: curto demais joga
-# fora tentativa boa; longo demais paga o teto inteiro em toda tentativa que
-# nunca ia abrir. E o valor certo depende da máquina e de quantos clientes estão
-# abertos -- não existe número universal para cravar aqui.
-#
-# ENTÃO O TETO APRENDE. Começa PERMISSIVO (não se joga fora tentativa por causa
-# de um palpite) e vai apertando conforme as aberturas de verdade são
-# cronometradas: fica um pouco acima da pior abertura já vista. Se o diálogo
-# sempre abre em 120 ms, o teto desce sozinho e as falhas ficam baratas; se de
-# vez em quando ele demora 700 ms, o teto sobe e essas tentativas param de ser
-# desperdiçadas.
-LIMITE_INICIAL_DA_ESPERA_DO_DIALOGO = 0.65
-
-# Piso: o valor que valia antes. Abaixo disto não se aperta nem com evidência --
-# a medição é por captura de tela, que tem granularidade própria.
-LIMITE_MINIMO_DA_ESPERA_DO_DIALOGO = 0.180
-
-# Teto do teto. Passado disto, o diálogo não vai abrir mesmo, e insistir só
-# atrasa a tentativa seguinte -- que na disputa da cave é o que importa.
-LIMITE_MAXIMO_DA_ESPERA_DO_DIALOGO = 0.60
-
-# Folga sobre a pior abertura observada. 1,6 dá espaço para uma variação sem
-# reabrir a porta para o teto inteiro.
-FOLGA_SOBRE_O_PIOR_DIALOGO = 2.0
-
-# Quantas aberturas guardar. Poucas de propósito: o que interessa é a condição
-# ATUAL da máquina (quantos clientes abertos, quanto o servidor está demorando),
-# não a média histórica.
-MEMORIA_DE_ABERTURAS_DO_DIALOGO = 12
-
-_ABERTURAS_DO_DIALOGO: deque[float] = deque(maxlen=MEMORIA_DE_ABERTURAS_DO_DIALOGO)
-
-# ===========================================================================
-# O TETO TAMBÉM APRENDE COM A FALHA -- 07/09/2026
-# ===========================================================================
-#
-# MEDIDO NO LOG DE PRODUÇÃO (13 h, conta `creubo`): a partir das 08:14 o teto
-# congelou em 427 ms e ficou IDÊNTICO por 3 h 51 min e 13.449 tentativas
-# seguidas, com ZERO entradas na cave. Teto adaptativo que não se mexe é a
-# assinatura de uma realimentação que morreu.
-#
-# A CAUSA É ESTRUTURAL, não é o número: a amostra só entra quando o diálogo
-# ABRE. Se a latência real sobe acima do teto, toda tentativa é reprovada, e
-# uma tentativa reprovada não produz amostra. **A medição que levantaria o teto
-# só pode ser feita pelo sucesso que o próprio teto impede.**
-#
-# A auditoria inteira das 13 h: `docs/decisoes/madrugada-07-09-2026.md`.
-#
-# ENTÃO A FALHA TAMBÉM PASSA A INFORMAR. Falhas CONSECUTIVAS afrouxam o teto,
-# em degraus, até um limite de desespero; qualquer abertura zera a contagem e
-# devolve o teto aprendido. É a única saída que não depende de sorte.
-#
-# POR QUE 5 FALHAS: é o mesmo número de `FALHAS_ANTES_DE_REDESCOBRIR`, e pela
-# mesma razão -- abaixo disso é ruído normal de disputa (o clique erra o NPC, o
-# servidor engasga), acima disso é padrão. Nas horas saudáveis nunca houve 5
-# falhas seguidas sem uma abertura no meio.
-FALHAS_SEGUIDAS_ANTES_DE_AFROUXAR = 5
-
-# Quanto o teto dobra a cada degrau de falhas.
-FATOR_DE_AFROUXAMENTO = 2.0
-
-# O teto do desespero. Passado daqui não é mais latência: é NPC errado, cliente
-# preso ou tecla que não chega -- e nenhum deles se resolve esperando.
-#
-# 1,2 s, e o número é do council (06/09/2026): *"teto duro de 1,0-1,2 s, não
-# 2 s, para um NPC competitivo"*. Bate com o medido -- o maior teto que o
-# aprendizado já produziu foi 650 ms (o `LIMITE_INICIAL`), então o dobro disso
-# cobre qualquer abertura legítima com folga. Passado daí não é lentidão, e
-# esperar 2 s só faz a conta perder a disputa duas vezes.
-TETO_DO_DESESPERO = 1.2
-
-# O DEGRAU MÁXIMO -- existe porque o `**` ESTOUROU EM PRODUÇÃO: o contador só
-# zera quando um diálogo ABRE, chegou a 5.120 na saída da HH em 11/09/2026, e
-# `2.0 ** 1024` matou o estado 962x numa hora. Passado o degrau em que o teto já alcança `TETO_DO_DESESPERO` o `min` vence sempre, então limitar aqui
-# não muda espera nenhuma -- só tira a capacidade de estourar. DERIVADO do pior
-# caso, o teto partindo do piso. Porquê medido: `docs/decisoes/hh.md` §33.
-DEGRAUS_ATE_O_DESESPERO = math.ceil(math.log(
-    TETO_DO_DESESPERO / LIMITE_MINIMO_DA_ESPERA_DO_DIALOGO,
-    FATOR_DE_AFROUXAMENTO))
-
-
-def limite_da_espera_do_dialogo() -> float:
-    """O teto de agora, derivado das aberturas já cronometradas."""
-    if not _ABERTURAS_DO_DIALOGO:
-        return LIMITE_INICIAL_DA_ESPERA_DO_DIALOGO
-    alvo = max(_ABERTURAS_DO_DIALOGO) * FOLGA_SOBRE_O_PIOR_DIALOGO
-    return min(LIMITE_MAXIMO_DA_ESPERA_DO_DIALOGO,
-               max(LIMITE_MINIMO_DA_ESPERA_DO_DIALOGO, alvo))
-
-# Diálogo aparecer na REDESCOBERTA, depois de cada clique direito. Era `tick(1.3)`
-# fixo, quatro vezes -- 5,2 s por tentativa no pior caso. O teto continua largo
-# porque ali o clique pode ter errado o NPC de verdade, mas quando acerta a volta
-# termina na primeira leitura.
-LIMITE_DA_ESPERA_DO_DIALOGO_LENTA = 0.65
-
-# Folga da REDESCOBERTA sobre o teto normal. Ali o clique pode ter errado o NPC
-# de verdade, então cabe esperar mais -- mas não um valor fixo e cego.
-#
-# Medido no log: `Diálogo NÃO abriu em 1300 ms (teto)` e, no clique seguinte, no
-# MESMO ponto, `Diálogo abriu em 314 ms`. Os 1300 ms não compraram nada: o
-# diálogo daquele clique não ia abrir. Como é o mesmo diálogo e o mesmo cliente,
-# a latência real já está medida -- basta dar folga sobre ela.
-FOLGA_DA_REDESCOBERTA = 1.5
-
-
-def limite_da_espera_do_dialogo_lenta() -> float:
-    """Teto da redescoberta: o teto normal com folga, limitado ao valor antigo."""
-    return min(LIMITE_DA_ESPERA_DO_DIALOGO_LENTA,
-               limite_da_espera_do_dialogo() * FOLGA_DA_REDESCOBERTA)
-
 # Servidor processar o pedido de entrada. Zero na disputa: quem confirma a entrada
 # é o laço da rotina, que já fica lendo a posição em fatias curtas -- essa leitura
 # É a espera, e ela termina no instante em que a entrada acontece. O valor abaixo
@@ -365,11 +236,10 @@ INTERVALO_DO_GUARDA_DE_JANELA = 3.0
 # Passo e teto da espera pelo painel aparecer. Cada volta custa uma captura de
 # tela mais um casamento de template, por isso o passo não é menor que isto.
 PASSO_DA_ESPERA_DO_PAINEL = 0.08
-# O teto é EXATAMENTE a espera fixa que havia antes (1,2 s), e isso é de propósito:
-# assim a mudança transforma um CUSTO em um LIMITE. No caminho comum o painel abre
-# em duas leituras; no pior caso gasta o mesmo que gastava antes. Com um teto maior
-# o caminho de falha ficaria mais lento que o original, porque `abrir_surroundings`
-# tenta três vezes -- 3 x 2,0 s seria pior que os 3 x 1,2 s de antes.
+# O teto nasceu igual à espera fixa que havia antes (1,2 s) -- a mudança trocou um
+# CUSTO por um LIMITE -- e hoje é 0,80 s, abaixo dela (redução anterior ao
+# repositório, sem medição registrada). No caminho comum o painel abre em duas
+# leituras. (S09-06: o texto ainda dizia "EXATAMENTE 1,2 s".)
 LIMITE_DA_ESPERA_DO_PAINEL = 0.80
 
 # Assentar depois de clicar na aba NPC. Não é "esperar a aba renderizar": é só dar
@@ -377,8 +247,8 @@ LIMITE_DA_ESPERA_DO_PAINEL = 0.80
 ESPERA_DA_TROCA_DE_ABA = 0.05
 
 # ENTRE CLICAR NO CAMPO E DIGITAR NÃO HÁ ESPERA, e isso não é otimismo: o input
-# deste bot é `SendMessage`, que é SÍNCRONO -- quando `click` retorna, o cliente já
-# processou a mensagem e o foco já está no campo. Os 0,15 s que havia aqui eram
+# deste bot vai POSTADO na mesma fila (FIFO) -- o jogo processa o clique antes das
+# teclas, na ordem enviada, e o foco chega ao campo antes do texto. Os 0,15 s eram
 # perda pura. Se algum dia isso se mostrar errado, a conferência do resultado
 # reprova a busca e a tentativa seguinte redigita.
 
@@ -421,9 +291,9 @@ LIMITE_DA_ESPERA_DO_RESULTADO = 0.80
 # ainda mostra o resultado ANTERIOR manda o personagem para outro lugar.
 ESPERA_CEGA_DO_RESULTADO = 0.300
 
-# Quantas buscas seguidas sem a memória responder antes de desistir dela. Duas, e
+# Quantas buscas seguidas sem a memória responder antes de desistir dela. Três, e
 # não uma, porque uma busca pode estourar o teto por lentidão momentânea da lista;
-# duas seguidas significam que o leitor não vale neste cliente.
+# três seguidas significam que o leitor não vale neste cliente.
 BUSCAS_ANTES_DE_DESISTIR_DA_LEITURA = 3
 
 # O QUE JÁ SE SABE SOBRE ESTE CLIENTE, por hwnd e válido pelo PROCESSO INTEIRO.
@@ -509,17 +379,12 @@ LEITURAS_PARA_CONSIDERAR_PARADO = 3
 # principalmente na hora de ir para a Fay, aí fica entrando em loop e andando
 # para lugar errado."*
 #
-# A causa provável está em `Memory._coord`: a posição do personagem é lida e
-# DIVIDIDA POR 20, enquanto o `[x,y]` do painel vem do texto da interface.
-# Ninguém provou que os dois vivem no mesmo espaço -- e se não vivem, a
-# distância nunca fecha, toda chegada vira "longe", e cada reabertura é mais um
-# clique com chance de cair fora do painel e mandar o personagem andar.
-#
-# COMO LIGAR COM SEGURANÇA: a linha `Auto-path até ...` grava, a cada chegada, a
-# posição em que o personagem parou e a coordenada que o painel prometeu. Se em
-# algumas runs a distância aparecer consistentemente pequena, os dois espaços
-# são o mesmo e este interruptor pode ir para `True`. Ligar antes disso é
-# reintroduzir o loop.
+# A ESCALA JÁ FOI MEDIDA e não era a causa (docs/decisoes/navegacao.md, "Mas o
+# interruptor continua desligado"): painel e `Memory.position()` estão no mesmo
+# espaço -- as chegadas param a <= 8 unidades do que o painel promete (6 de 6 em
+# 29/09). O que falta para ligar é DESENHO: ligado, distância grande vira "reabre
+# tudo" em vez de "espera mais um pouco". As reaberturas param em
+# `ABERTURAS_POR_TRAJETO` (S09-05 da auditoria, 30/09/2026).
 CONFIRMAR_CHEGADA_POR_COORDENADA = False
 
 # ===========================================================================
@@ -592,7 +457,6 @@ PASSO_DA_ESPERA_DO_FECHAMENTO = 0.04
 LIMITE_DA_ESPERA_DO_FECHAMENTO = 0.40
 ESPERA_DEPOIS_DE_FECHAR = 0.20
 
-ESPERA_ANTES_DE_CONFERIR = 0.15  # a localização mudar
 
 
 # ===========================================================================
@@ -621,8 +485,8 @@ TEMPLATE_DA_SETA_DE_ROLAGEM = "dialogo_seta_baixo.png"
 PASSOS_DE_ROLAGEM = 12
 
 # A lista redesenhar depois do clique na seta. Uma volta de laço do cliente, não
-# uma animação: `SendMessage` é síncrono, então quando o clique retorna a
-# mensagem já foi processada.
+# uma animação. (O clique vai POSTADO: o retorno não prova que o jogo já o
+# processou -- a espera curta cobre a volta do laço dele. S01-09.)
 ESPERA_DA_ROLAGEM = 0.08
 
 # ===========================================================================
@@ -648,9 +512,18 @@ ESPERA_DA_ROLAGEM = 0.08
 # exato; alguns passos de distância já giram o NPC na tela.
 TOLERANCIA_DA_POSICAO = 4
 
+# "O DIÁLOGO ABRIU?" OLHA ONDE ELE ABRIU DA ÚLTIMA VEZ (13/10/2026). É a pergunta
+# do caminho quente -- 2,65 por tentativa de entrada -- e custava 39 ms medidos
+# na BC (a moldura procurada na tela inteira); na região em volta, 0,13 ms. Errar
+# a região só dá "não abriu" (o link NÃO é clicado, o lado seguro), e depois de
+# `ERROS_NA_REGIAO_ANTES_DE_OLHAR_TUDO` seguidos a tela inteira é lida de novo.
+REGIAO_DO_DIALOGO_PRIMEIRO = True
+MARGEM_DA_REGIAO_DO_DIALOGO = 24
+ERROS_NA_REGIAO_ANTES_DE_OLHAR_TUDO = 3
 
 
-class UIDoJogo:
+
+class UIDoJogo(EspiralDeDialogo):
     """Opera o painel de arredores, os diálogos de NPC, a câmera e o minimapa.
 
     Não sabe de cave nenhuma. Quem sabe é quem herda -- `bc.ui_service.UIService`
@@ -682,6 +555,15 @@ class UIDoJogo:
         # POR INSTÂNCIA, e não global como a amostra de aberturas: com duas
         # contas rodando, uma saudável zeraria a contagem da travada.
         self._dialogos_seguidos_sem_abrir = 0
+        # Onde a moldura do diálogo casou da última vez, e os erros seguidos ali.
+        # Ver `REGIAO_DO_DIALOGO_PRIMEIRO`.
+        self._dialogo_estava_em: tuple[int, int] | None = None
+        self._erros_na_regiao_do_dialogo = 0
+        # Imagem x memória do diálogo, lado a lado. Só mede.
+        self._medicao_do_dialogo = MedicaoDoDialogo(ctx)
+        # Ponto da espiral que abriu um diálogo, à espera da prova do link pelo
+        # texto (`_abrir_varrendo` / `_link_do_dialogo`).
+        self._ponto_em_teste: tuple[tuple[int, str], tuple[float, float]] | None = None
         self._visao_resetada_em = 0.0
         # Quando o guarda de janela rodou pela última vez. Estrangulado porque
         # janela não aparece sozinha -- ver `INTERVALO_DO_GUARDA_DE_JANELA`.
@@ -693,43 +575,6 @@ class UIDoJogo:
     # ==================================================================
     # Câmera
     # ==================================================================
-
-    def padronizar_zoom_do_minimapa(self) -> None:
-        """Leva o zoom do minimapa ao PADRÃO, venha de onde vier.
-
-        =================================================================
-        POR QUE ISTO IMPORTA MAIS DO QUE PARECE
-        =================================================================
-
-        O bot move o personagem clicando DENTRO do minimapa, e converte
-        coordenada de jogo em pixel por `zones.MINIMAP_SCALE` (1,7 px por
-        unidade). Esse número foi MEDIDO com o jogo no zoom em que ele abre --
-        o padrão --, porque estes botões nunca tinham sido usados.
-
-        Se o usuário mexer no zoom, a escala real deixa de ser 1,7 e todo
-        clique de movimento passa do alvo (ou fica curto). Não dá erro, não
-        aparece no log: o personagem simplesmente para de chegar onde deveria.
-
-        =================================================================
-        COMO SE CHEGA AO PADRÃO SEM SABER DE ONDE SE ESTÁ
-        =================================================================
-
-        São cinco níveis, o padrão no meio, e os botões PARAM no extremo. Então
-        não é preciso ler o zoom atual: basta ir até o batente e voltar o que se
-        sabe. `CLIQUES_ATE_O_BATENTE` afasta até o máximo de onde quer que
-        esteja, e `CLIQUES_DO_BATENTE_ATE_O_PADRAO` traz de volta ao meio.
-
-        É a mesma ideia do botão da barra de atalhos: quando o controle tem
-        batente, não se precisa reconhecer o estado -- basta encostar nele.
-        """
-        ctx = self.ctx
-        for _ in range(CLIQUES_ATE_O_BATENTE):
-            ctx.click(ctx.coords.minimap_zoom_out)
-            ctx.tick(ENTRE_CLIQUES_DE_ZOOM)
-        for _ in range(CLIQUES_DO_BATENTE_ATE_O_PADRAO):
-            ctx.click(ctx.coords.minimap_zoom_in)
-            ctx.tick(ENTRE_CLIQUES_DE_ZOOM)
-        ctx.log.debug("Zoom do minimapa padronizado")
 
     def resetar_visao(self, forcar: bool = False) -> None:
         """Aperta o View Reset para recentrar a câmera.
@@ -829,12 +674,17 @@ class UIDoJogo:
             templates=ctx.templates,
             clicar=ctx.click,
             esperar=ctx.tick,
+            apertar_esc=lambda: ctx.press("ESC"),
+            painel_aberto=ctx.memory.algum_painel_aberto,
             log=ctx.log,
         )
         if veredito is False:
             ctx.log.warning(
                 "Tem janela na frente e eu não consegui tirá-la antes de %s. "
                 "O clique pode ser engolido.", motivo)
+            from .prova_de_travamento import guardar
+
+            guardar(ctx, "janela-na-frente")
         elif veredito is None:
             ctx.log.debug("Não sei dizer se há janela na frente antes de %s", motivo)
         return veredito
@@ -1193,9 +1043,9 @@ class UIDoJogo:
             # resultado é lido e comparado com o que se procurava. Se um caractere
             # cair, a comparação reprova e a tentativa seguinte redigita -- antes
             # não havia como saber, e a lentidão era o único seguro.
-            # CLICAR E DIGITAR, sem nada no meio. `SendMessage` é síncrono: quando
-            # `click` retorna o cliente já processou o clique e o campo já tem o
-            # foco. Não há estado a aguardar.
+            # CLICAR E DIGITAR, sem nada no meio. Clique e teclas vão POSTADOS na
+            # mesma fila (FIFO): o jogo processa o clique antes do texto, e o
+            # campo tem o foco quando as teclas chegam. Não há estado a aguardar.
             ctx.click(pontos["search_field"])
             ctx.input.clear_field(LIMPEZA_DO_CAMPO)
             ctx.input.type_text(texto, per_char=DIGITACAO_POR_CARACTERE)
@@ -1299,10 +1149,10 @@ class UIDoJogo:
         semântica que volta aqui.
 
         A COORDENADA CONTINUA SENDO LIDA, e vira LOG: a cada chegada sai a
-        distância entre onde o personagem parou e o que o painel prometeu. Se em
-        algumas runs ela convergir para perto de zero, os dois espaços são o
-        mesmo e `CONFIRMAR_CHEGADA_POR_COORDENADA` pode ser ligado com medição
-        atrás. Enquanto isso, ninguém decide nada com ela.
+        distância entre onde o personagem parou e o que o painel prometeu. A
+        escala já foi medida e bate (docs/decisoes/navegacao.md): o que falta
+        para ligar `CONFIRMAR_CHEGADA_POR_COORDENADA` é redesenhar a reação à
+        distância grande. Enquanto isso, ninguém decide nada com ela.
         """
         ctx = self.ctx
         pontos = self._pontos("surroundings")
@@ -1445,11 +1295,14 @@ class UIDoJogo:
         descoberta de que a UI não escala. Ver o comentário de `npc_padrao`:
         a 1024x768 o número é idêntico, nas outras resoluções o antigo errava.
 
-        Os dois deslocamentos continuam em PIXELS, e isso está certo: elemento
-        de tamanho fixo, deslocamento de tamanho fixo.
+        Os dois deslocamentos são PIXELS DE 1024x768 na cena 3D, e escalam com
+        ela (`Coords.escala_do_mundo`, 13/10/2026) -- o NPC padrão também.
         """
-        x_base, y_base = self.ctx.coords.npc_padrao
-        return (x_base + larguraDif, y_base + alturaDif)
+        coords = self.ctx.coords
+        x_base, y_base = coords.npc_padrao
+        escala = coords.escala_do_mundo
+        return (x_base + round(larguraDif * escala),
+                y_base + round(alturaDif * escala))
 
     def falar_com_npc(self, ponto_npc: tuple[int, int] | None = None,
                       tentativas: int = 4, larguraDif: int = 0, alturaDif: int = 0,
@@ -1467,6 +1320,8 @@ class UIDoJogo:
 
         # Aqui você repassa os parâmetros recebidos para a função que calcula o ponto
         ponto_calculado = self._ponto_padrao_do_npc(larguraDif=larguraDif, alturaDif=alturaDif)
+        # `halo_px` é em pixels de 1024x768: a cena escala pela altura.
+        halo_px = round(halo_px * ctx.coords.escala_do_mundo)
         miras = (halo.pontos_em_volta(ponto_npc, halo_px)
                  if ponto_npc and halo_px > 0 else [ponto_npc])
         candidatos = [p for p in (*miras, ponto_calculado) if p]
@@ -1483,14 +1338,18 @@ class UIDoJogo:
                 return candidatos[0]
             alvo = candidatos[min(volta, len(candidatos) - 1)]
             #ctx.log.debug("Clique direito no NPC em %s", alvo)
-            ctx.right_click(alvo)
-            # ESPERA POR EVENTO, e não `tick(1.3)` fixo.
-            #
-            # Eram 1,3 s gastos por inteiro depois de CADA clique, quatro vezes --
-            # 5,2 s numa tentativa, e é isso que aparece no log das 14:36:04 a
-            # 14:36:10. O diálogo, quando abre, abre em uma fração disso; o teto
-            # largo continua valendo para quando o clique errou o NPC de verdade.
-            resposta = self._esperar_o_dialogo(limite_da_espera_do_dialogo_lenta())
+            # A RAJADA PERGUNTA entre os cliques (`bot/rajada_de_npc.py`, achado
+            # P2): era `right_click` com os 10 cliques cegos -- o mesmo teto,
+            # agora parando no que abriu. Abriu = zera as falhas seguidas (A21).
+            resposta = rajada_de_npc.clicar_ate_abrir(ctx, alvo,
+                                                      self.dialogo_esta_aberto)
+            if resposta is True:
+                self._dialogos_seguidos_sem_abrir = 0
+            else:
+                # ESPERA POR EVENTO, e não `tick(1.3)` fixo: eram 1,3 s por
+                # clique, quatro vezes. O teto largo vale para o clique que errou.
+                resposta = self._esperar_o_dialogo(
+                    limite_da_espera_do_dialogo_lenta())
             if resposta is True:
                 return alvo
             if resposta is None:
@@ -1501,9 +1360,26 @@ class UIDoJogo:
                 # descoberta impossível em cliente sem captura.
                 ctx.tick(limite_da_espera_do_dialogo())
                 return alvo
+        # O CLIQUE ENGOLIDO É O EVENTO, como em `_abrir_dialogo_e_clicar`. Aqui
+        # faltava: o Zé passou 2 h nesta descoberta com um guarda só, o da largada.
+        self._desobstruir_se_faz_tempo("falar com o NPC")
         return None
 
     def dialogo_esta_aberto(self) -> bool | None:
+        """O diálogo de NPC está na tela? A MEMÓRIA responde; a imagem quando ela
+        não sabe (`dialogo_pela_memoria.aberto`). Com a medição ligada
+        (`bot/medicao_do_dialogo.py`) a imagem é lida sempre; desligada, só
+        quando a memória não sabe -- uma captura a menos por pergunta.
+        """
+        if not medicao_do_dialogo.MEDIR_DIALOGO_PELA_MEMORIA:
+            pela_memoria = dialogo_pela_memoria.aberto(self.ctx, None)
+            if pela_memoria is not None:
+                return pela_memoria
+        resposta = self._dialogo_pela_imagem()
+        self._medicao_do_dialogo.comparar(resposta)
+        return dialogo_pela_memoria.aberto(self.ctx, resposta)
+
+    def _dialogo_pela_imagem(self) -> bool | None:
         """O diálogo de NPC está na tela?
 
         TRÊS respostas, e a terceira é o ponto:
@@ -1521,12 +1397,30 @@ class UIDoJogo:
         """
         ctx = self.ctx
         nome_template, _ = TEMPLATE_ANCHORS["dialogue"]
-        if ctx.templates.load(nome_template) is None:
+        template = ctx.templates.load(nome_template)
+        if template is None:
             return None
         quadro = capture_window(ctx.hwnd)
         if quadro is None:
             return None
-        return self._pontos("dialogue", quadro=quadro) is not None
+        onde = self._dialogo_estava_em if REGIAO_DO_DIALOGO_PRIMEIRO else None
+        if onde is not None:
+            th, tw = template.shape[:2]
+            m = MARGEM_DA_REGIAO_DO_DIALOGO
+            regiao = (max(0, onde[0] - tw // 2 - m), max(0, onde[1] - th // 2 - m),
+                      tw + 2 * m, th + 2 * m)
+            if find_template(quadro, template, threshold=ANCHOR_THRESHOLD,
+                             region=regiao) is not None:
+                self._erros_na_regiao_do_dialogo = 0
+                return True
+            self._erros_na_regiao_do_dialogo += 1
+            if self._erros_na_regiao_do_dialogo < ERROS_NA_REGIAO_ANTES_DE_OLHAR_TUDO:
+                return False
+        self._erros_na_regiao_do_dialogo = 0
+        base = find_template(quadro, template, threshold=ANCHOR_THRESHOLD)
+        if base is not None:
+            self._dialogo_estava_em = base
+        return base is not None
 
     def _afrouxar_o_teto(self, limite: float) -> float:
         """O teto de agora, esticado pelas falhas seguidas. Ver `TETO_DO_DESESPERO`.
@@ -1540,6 +1434,30 @@ class UIDoJogo:
         # LIMITADO: ver `DEGRAUS_ATE_O_DESESPERO` -- sem isto a potência estoura.
         degraus = min(degraus, DEGRAUS_ATE_O_DESESPERO)
         return min(TETO_DO_DESESPERO, limite * FATOR_DE_AFROUXAMENTO ** degraus)
+
+    def _registrar_cursor_e_alvo(self) -> None:
+        """DIAGNÓSTICO, só leitura: onde estava o cursor físico e o que ficou
+        selecionado quando o diálogo não abriu (17/10/2026).
+
+        Separa as hipóteses do log de um amigo (6 h sem abrir a entrada): mira
+        errada, cursor físico dentro da janela, jogador na frente. Uma linha na
+        1ª falha seguida e a cada 25 -- a entrada falha ~240 vezes por minuto.
+        """
+        seguidas = self._dialogos_seguidos_sem_abrir
+        if seguidas != 1 and seguidas % 25:
+            return
+        ctx = self.ctx
+        cursor = ctx.input.cursor_no_cliente()
+        try:
+            alvo = ctx.memory.alvo_atual()
+        except Exception:
+            alvo = None
+        ctx.log.info(
+            "Diálogo sem abrir (%s seguida(s)): cursor físico %s | alvo "
+            "selecionado %s", seguidas,
+            "ilegível" if cursor is None else
+            f"em {cursor[:2]}, {'DENTRO' if cursor[2] else 'fora'} da janela",
+            "nenhum" if not alvo else f"{alvo.get('nome')!r} em {alvo.get('pos')}")
 
     def _esperar_o_dialogo(self, limite: float) -> bool | None:
         """Espera o diálogo APARECER, preservando as três respostas.
@@ -1594,6 +1512,7 @@ class UIDoJogo:
                     "Diálogo NÃO abriu em %.0f ms (teto). Tentativa perdida. "
                     "(%s seguida(s))", limite * 1000,
                     self._dialogos_seguidos_sem_abrir)
+                self._registrar_cursor_e_alvo()
                 return False
             # Dorme o que falta, não o passo inteiro: passar do teto em até um
             # passo, numa volta que se repete seis vezes por dez segundos, sai do
@@ -1607,8 +1526,17 @@ class UIDoJogo:
         o_que: str,
         esperar_depois: float = ESPERA_DEPOIS_DO_LINK,
         ainda_vale: Callable[[], bool] | None = None,
+        varrer: str | None = None,
+        npc: str | None = None,
     ) -> bool:
         """O par de cliques de NPC, com o diálogo CONFERIDO no meio.
+
+        `npc` (nome exato do NPC) tenta ANTES abrir o diálogo pela memória
+        (`dialogo_pela_memoria`, ClientGate): sem clique na cena 3D. Só se isso
+        não abrir é que o clique direito em `ponto_npc` sai, como reserva.
+
+        `varrer` (nome do NPC) troca a rajada num ponto só pela espiral em volta
+        dele (`_abrir_varrendo`).
 
         Clique direito no NPC, confere que o diálogo abriu, e só então o clique
         esquerdo no link. É o único jeito seguro de fazer esse par: o clique no
@@ -1636,7 +1564,8 @@ class UIDoJogo:
 
         `ainda_vale` é chamado DEPOIS de o diálogo abrir e ANTES do clique no
         link. Devolvendo False, o diálogo é fechado e nada mais é clicado.
-        Sem o gancho o comportamento é o de antes -- por isso a BC não muda.
+        Sem o gancho o comportamento é o de antes. A BC passou a usá-lo em
+        13/10/2026, quando a janela de reconhecimento dela encurtou.
 
         =================================================================
         `ponto_link` PODE SER UMA FUNÇÃO, E ISSO CONSERTA A VENDA DA HH
@@ -1675,11 +1604,16 @@ class UIDoJogo:
         # O `with` solta a tecla em QUALQUER saída, inclusive exceção. Tecla presa
         # que não é solta faz o bot passar o resto da sessão jogando com ela
         # apertada.
-        with esconder_jogadores.segurado(
-                tecla=ctx.settings.keys.hide_players,
-                segurar=ctx.key_down, soltar=ctx.key_up, log=ctx.log):
-            return self._clicar_no_npc_e_no_link(
-                ponto_npc, ponto_link, o_que, esperar_depois, ainda_vale)
+        try:
+            with esconder_jogadores.segurado(
+                    tecla=ctx.settings.keys.hide_players,
+                    segurar=ctx.key_down, soltar=ctx.key_up, log=ctx.log):
+                return self._clicar_no_npc_e_no_link(
+                    ponto_npc, ponto_link, o_que, esperar_depois, ainda_vale,
+                    varrer, npc)
+        finally:
+            # Ponto da espiral não confirmado nesta conversa morre com ela.
+            self._ponto_em_teste = None
 
     def _clicar_no_npc_e_no_link(
         self,
@@ -1688,20 +1622,36 @@ class UIDoJogo:
         o_que: str,
         esperar_depois: float,
         ainda_vale: Callable[[], bool] | None = None,
+        varrer: str | None = None,
+        npc: str | None = None,
     ) -> bool:
         """O par de cliques em si. Separado só para o `with` acima ficar legível."""
         ctx = self.ctx
         #ctx.log.info("Clique DIREITO no NPC em %s (%s)", ponto_npc, o_que)
         # A rajada PERGUNTA entre os cliques (`bot/rajada_de_npc.py`).
-        aberto = rajada_de_npc.clicar_ate_abrir(ctx, ponto_npc,
-                                                self.dialogo_esta_aberto)
-        if aberto is not True:
+        link_da_espiral = None
+        if npc and dialogo_pela_memoria.abrir(
+                self, npc, o_que, limite_da_espera_do_dialogo_lenta()):
+            aberto = True
+        elif varrer:
+            aberto, link_da_espiral = self._abrir_varrendo(
+                ponto_npc, varrer, ponto_link if callable(ponto_link) else None)
+        else:
+            aberto = rajada_de_npc.clicar_ate_abrir(ctx, ponto_npc,
+                                                    self.dialogo_esta_aberto)
+        # A rajada que abriu o diálogo também zera as falhas SEGUIDAS (achado
+        # A21, 27/09/2026): sem isto, falhas esparsas somavam e dobravam o teto
+        # na porta (158 afrouxamentos falsos, +86,9 s em ~10 h, conta01 26/09).
+        if aberto is True:
+            self._dialogos_seguidos_sem_abrir = 0
+        else:
             aberto = self._esperar_o_dialogo(limite_da_espera_do_dialogo())
         if aberto is False:
             ctx.log.info(
                 "O clique direito em %s não abriu o diálogo (%s). NÃO vou clicar "
                 "no link: esse clique cairia no chão e o personagem sairia "
-                "andando da coordenada certa.", ponto_npc, o_que,
+                "andando da coordenada certa. [diálogo pela memória: %s]",
+                ponto_npc, o_que, ctx.memory.dialog_open(),
             )
             # O CLIQUE ENGOLIDO É O EVENTO. Ver o bloco
             # `INTERVALO_DO_GUARDA_DE_JANELA`: a tentativa seguinte encontra a
@@ -1728,7 +1678,8 @@ class UIDoJogo:
         # O LINK, RESOLVIDO AGORA -- com o diálogo na tela. Ver a docstring de
         # `_abrir_dialogo_e_clicar`: quem acha o link por imagem só consegue
         # aqui, e coordenada fixa passa direto sem mudar nada.
-        alvo = ponto_link() if callable(ponto_link) else ponto_link
+        alvo = link_da_espiral or (ponto_link() if callable(ponto_link)
+                                   else ponto_link)
         if alvo is None:
             ctx.log.warning(
                 "O diálogo de %s abriu, mas não achei o link na tela. NÃO vou "
@@ -1737,7 +1688,18 @@ class UIDoJogo:
             self.fechar_dialogo()
             return False
 
-        #ctx.log.info("Clique ESQUERDO no link %s (%s)", alvo, o_que)
+        # Última palavra da memória (`rajada_de_npc.MEMORIA_VETA_O_LINK`). NÃO
+        # fecha o diálogo: sem diálogo, o clique de fechar também cai no chão.
+        if rajada_de_npc.memoria_diz_fechado(ctx):
+            ctx.log.debug("VETO: memória diz o diálogo de %s fechado; NÃO clico "
+                          "no link %s", o_que, alvo)
+            return False
+
+        # MEDIÇÃO (30/10/2026): o clique esquerdo é o único que ANDA se cair no
+        # chão; com a posição e a memória do diálogo dá para provar ou refutar.
+        ctx.log.debug("Clique ESQUERDO no link %s (%s) | posição %s | diálogo "
+                      "pela memória %s", alvo, o_que, ctx.memory.position(),
+                      ctx.memory.dialog_open())
         ctx.click(alvo)
         if esperar_depois > 0:
             ctx.tick(esperar_depois)
@@ -1749,8 +1711,7 @@ class UIDoJogo:
             self.ctx.click(pontos["close"])
             self.ctx.tick(0.3)
 
-    def clicar_link(self, template: str,
-                    tentativas: int = 3) -> tuple[int, int] | None:
+    def clicar_link(self, template: str, tentativas: int = 3) -> tuple[int, int] | None:
         """Clica num link do diálogo, localizado pelo texto. Devolve o ponto.
 
         Os links do diálogo mudam de posição conforme o texto do NPC, por isso
@@ -1758,6 +1719,10 @@ class UIDoJogo:
         é guardado por quem chama: para o MESMO NPC com o MESMO texto ele não
         muda, e repetir a busca por imagem em cada tentativa é o que fazia a
         entrada na cave custar mais de 10 segundos.
+
+        NÃO DORME depois do clique (13/10/2026, resto do achado P1): eram 0,75 s
+        cegos, e todo chamador já confere o efeito logo em seguida (a chegada do
+        teleporte, a entrada da HH, o laço de reconhecimento da porta da BC).
         """
         ctx = self.ctx
         for _ in range(tentativas):
@@ -1766,7 +1731,6 @@ class UIDoJogo:
             if ponto is not None:
                 ctx.log.info("Clicando no link em %s", ponto)
                 ctx.click(ponto)
-                ctx.tick(0.75)
                 return ponto
             ctx.tick(0.4)
         ctx.log.warning("Link %s não encontrado no diálogo", template)
@@ -2048,8 +2012,18 @@ class UIDoJogo:
         teto_do_teleporte: float,
         passo_da_espera: float,
         rolar: bool = False,
+        comando: str | None = None,
+        posicao_do_npc: tuple[int, int] | None = None,
+        alcance_do_npc: float = 0.0,
     ) -> bool:
         """Vai até um NPC de transporte e viaja por um dos destinos dele.
+
+        `posicao_do_npc`/`alcance_do_npc` (medidos) com `comando`: anda pelo
+        mapa-múndi até o alcance e viaja dali, sem Surroundings (21/11/2026).
+
+        `comando` (o GHTTP que o link do destino dispara) é tentado DIRETO, sem
+        diálogo, antes de andar e de novo perto do NPC: ver
+        `dialogo_pela_memoria.viajar_direto`.
 
         É a sequência inteira, e ela é a mesma nas duas caves: procura o NPC no
         painel de arredores, deixa o pathfinding do jogo caminhar até perto,
@@ -2072,15 +2046,11 @@ class UIDoJogo:
             return self._viajar_pelo_transporte(
                 busca, confirma, link, ponto_do_npc, precisao, tentativas,
                 segundos_por_tentativa, chegou, teto_do_teleporte,
-                passo_da_espera, rolar)
+                passo_da_espera, rolar, comando, posicao_do_npc, alcance_do_npc)
 
-    def _viajar_pelo_transporte(
-        self, busca, confirma, link, ponto_do_npc, precisao, tentativas,
-        segundos_por_tentativa, chegou, teto_do_teleporte, passo_da_espera,
-        rolar,
-    ) -> bool:
+    def _ate_o_npc_pelo_painel(self, busca, confirma) -> bool:
+        """A reserva: o Surroundings acha o NPC e o auto-path do painel leva."""
         ctx = self.ctx
-
         ctx.log.info("Procurando o NPC de transporte (%s)", confirma)
         self.resetar_visao()
         # O TRAJETO É O DONO DO PAINEL: ele zera o orçamento de aberturas e
@@ -2088,23 +2058,49 @@ class UIDoJogo:
         # exceção. Ver `trajeto_pelo_painel`.
         with self.trajeto_pelo_painel("NPC de transporte"):
             info = self.buscar_npc(busca, confirmar=confirma)
-            if info is None:
-                return False
-            if not self.ir_para_resultado(
-                    confirma, coords=info.get("coords"),
-                    max_seconds=120.0 * ctx.settings.time_factor):
-                return False
+            return info is not None and self.ir_para_resultado(
+                confirma, coords=info.get("coords"),
+                max_seconds=120.0 * ctx.settings.time_factor)
 
-        # O ÚLTIMO PASSO, APERTADO -- igual ao vendedor. Ver `encostar_no_ponto`.
-        if not self.encostar_no_ponto(ponto_do_npc, precisao, tentativas,
-                                      segundos_por_tentativa,
-                                      f"falar com o {confirma}"):
-            return False
+    def _viajar_pelo_transporte(
+        self, busca, confirma, link, ponto_do_npc, precisao, tentativas,
+        segundos_por_tentativa, chegou, teto_do_teleporte, passo_da_espera,
+        rolar, comando=None, posicao_do_npc=None, alcance_do_npc=0.0,
+    ) -> bool:
+        ctx = self.ctx
 
-        self.resetar_visao(forcar=True)
-        if self.falar_com_npc() is None:
-            ctx.log.warning("Não abri o diálogo do %s", confirma)
+        def direto(onde: str) -> bool:
+            return bool(comando) and dialogo_pela_memoria.viajar_direto(
+                ctx, comando, chegou, f"transporte ({onde}, de {ctx.memory.position()})")
+        # PELO MAPA-MÚNDI E PELA MEMÓRIA (21/11/2026): com a posição e o alcance
+        # medidos do NPC, anda pelo `goto` (sem tela) até o alcance e age dali:
+        # o comando direto, ou o diálogo pela memória. O Surroundings só se o
+        # `goto` não chegou, ou sem a posição do NPC.
+        # Do lado do Rich, a reta até a Fay bate no muro: um trajeto só, contornando
+        # por `stone_city.DESVIO_ATE_A_FAY`, sem parar nele (28/11/2026).
+        desvio = (stone_city.desvio_ate_a_fay(ctx.memory.position())
+                  if posicao_do_npc == stone_city.POSICAO_DA_FAY else None)
+        perto = posicao_do_npc is not None and (
+            self.nav.follow_path([desvio, posicao_do_npc], tolerance=alcance_do_npc)
+            if desvio else self.nav.goto(posicao_do_npc, tolerance=alcance_do_npc))
+        if perto and direto("pelo mapa-múndi"):
+            return True
+        if not perto and not self._ate_o_npc_pelo_painel(busca, confirma):
             return False
+        if not perto and direto("perto do NPC"):
+            return True
+        # MEMÓRIA PRIMEIRO; ponto exato e clique são a reserva (`dialogo_pela_memoria`).
+        if not dialogo_pela_memoria.abrir(self, confirma, "transporte",
+                                          limite_da_espera_do_dialogo_lenta()):
+            # O ÚLTIMO PASSO, APERTADO -- igual ao vendedor. Ver `encostar_no_ponto`.
+            if not self.encostar_no_ponto(ponto_do_npc, precisao, tentativas,
+                                          segundos_por_tentativa,
+                                          f"falar com o {confirma}"):
+                return False
+            self.resetar_visao(forcar=True)
+            if self.falar_com_npc() is None:
+                ctx.log.warning("Não abri o diálogo do %s", confirma)
+                return False
 
         if rolar and self.rolar_o_dialogo(link) is None:
             self.fechar_dialogo()

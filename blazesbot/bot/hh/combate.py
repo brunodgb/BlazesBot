@@ -41,7 +41,10 @@ DEPENDÊNCIA CRUZADA
 """
 from __future__ import annotations
 
-from ..combate import CombatEngine
+import time
+
+from ..combate import CombatEngine, FimDeCombate
+from .mob_ocioso import UltimoBossFeito
 
 # ===========================================================================
 # A PROVA DE ESTAR FORA DA HH
@@ -75,9 +78,68 @@ def posicao_esta_fora_da_hh(pos: tuple[int, int] | None) -> bool:
 class CombateHH(CombatEngine):
     """O motor de `bot/combate.py` mais a caixa desta cave."""
 
+    # O ÚLTIMO BOSS DA RUN JÁ CAIU (usuário, 15/11/2026): daí em diante nenhum
+    # golpe na HH. A saída é por comando e funciona em batalha; a ida ao corpo
+    # para o loot chamava o laço de luta ("em batalha e a pé: matando") e ele
+    # matava os Elite Axe Monk Soldier parados nas laterais da sala do Purple
+    # (conta02, 15/11 01:31:40 a 01:32:31: três mortos, 236 golpes). Ligado
+    # pela rotina ao vencer o último trecho; desligado ao sair da cave.
+    ultimo_boss_feito = False
+    # O loot do ponto já saiu em batalha (`hh/dupla.py`); zerado por luta de ponto.
+    loot_catado_em_batalha = False
+
+    def comecar_luta_de_ponto(self) -> None:
+        """Começo de cada luta de ponto: esquece as mortes do episódio anterior e
+        zera `ultimo_boss_feito`.
+
+        A flag só voltava a False em batalha do lado de FORA. A conta01 saiu da
+        cave sem apanhar na porta (21/11/2026 15:50) e, na run seguinte, chegou
+        ao Fa-Yuan com a flag da run anterior: "em batalha com o último boss já
+        morto: não luto" e "Não conseguiu montar em 6s" no meio do pacote.
+        """
+        self._morte.esquecer()   # por episódio; ver `hh/bosses.py`
+        self.ultimo_boss_feito = False
+        self.loot_catado_em_batalha = False
+
     def _esta_fora_da_cave(self) -> bool:
         """A coordenada da HH responde. Ver o motor para o padrão."""
         return posicao_esta_fora_da_hh(self.ctx.memory.position())
+
+    def nao_luto_fora_da_cave(self, motivo: str) -> bool:
+        """Do lado de FORA da cave não há luta (usuário, 14/11/2026).
+
+        A saída por comando pode acontecer em batalha. A flag de combate ainda
+        fica alta por alguns segundos do lado de fora, e a navegação ("em
+        batalha e a pé: matando antes de andar") chamava o laço de luta: F1+TAB
+        pegava os Axe Monk Soldier da porta e matava um atrás do outro (conta01,
+        19:52:26 a 19:52:43: três mortos, 39 golpes). Fora da cave a flag baixa
+        sozinha; ninguém ali precisa morrer.
+        """
+        if self._esta_fora_da_cave():
+            self.ultimo_boss_feito = False
+            # UMA linha por saída da cave: eram 17.392 só na conta01 em 14/11.
+            if not getattr(self, "_avisei_fora", False):
+                self._avisei_fora = True
+                self.ctx.log.info("HH: em batalha do lado de FORA da cave (%s): não "
+                                  "luto aqui; a flag baixa sozinha.", motivo)
+            return True
+        self._avisei_fora = False
+        if self.ultimo_boss_feito:
+            self.ctx.log.info("HH: em batalha com o último boss já morto (%s): "
+                              "não luto; a saída é por comando.", motivo)
+            return True
+        return False
+
+    def atacar_ate_sair_de_combate(self, *args, **opcoes) -> FimDeCombate:
+        """O laço do motor, mais um fim que só a HH tem: o último boss morto e
+        o alvo novo longe (`mob_ocioso.UltimoBossFeito`). A luta termina como
+        vencida, ainda em batalha -- a saída da cave é por comando."""
+        inicio = time.monotonic()
+        try:
+            return super().atacar_ate_sair_de_combate(*args, **opcoes)
+        except UltimoBossFeito as feito:
+            self.ctx.log.info("HH: %s.", feito)
+            return FimDeCombate(True, str(feito), time.monotonic() - inicio, 0)
 
 
 __all__ = ["CombateHH", "posicao_esta_fora_da_hh"]

@@ -144,10 +144,11 @@ def marcador_de_morte(
     if rw <= 0 or rh <= 0:
         return None, None
 
-    cinza = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)[ry:ry + rh, rx:rx + rw]
-    if (cinza.shape[0] < template.shape[0]
-            or cinza.shape[1] < template.shape[1]):
+    recorte = frame[ry:ry + rh, rx:rx + rw]  # recorta ANTES do cinza (S03-03)
+    if (recorte.shape[0] < template.shape[0]
+            or recorte.shape[1] < template.shape[1]):
         return None, None
+    cinza = cv2.cvtColor(recorte, cv2.COLOR_BGR2GRAY)
 
     escore = float(cv2.minMaxLoc(
         cv2.matchTemplate(cinza, template, cv2.TM_CCOEFF_NORMED))[1])
@@ -298,3 +299,33 @@ def boss_na_segunda_fase(
     return bool(find_all_templates(frame, template,
                                    threshold=LIMIAR_DA_FASE_2_DO_BOSS,
                                    region=regiao, colorido=True))
+
+
+# O RETRATO NO QUADRO DO ALVO. Medido em 27/10/2026 (conta01, covil da BC, 1024x768):
+# com o `Blaze Skull Marshal` na mira o retrato casa 1,000 -- as duas fases têm
+# o MESMO retrato --, e com o `Gun Witch`, 0,381. O limiar fica longe dos dois.
+LIMIAR_DO_RETRATO_DO_ALVO = 0.9
+
+
+def retrato_na_mira(
+    frame: np.ndarray | None,
+    template: np.ndarray | None,
+    placar: list[float] | None = None,
+) -> bool | None:
+    """O retrato do quadro do alvo é este? `None` = não deu para olhar.
+
+    É a pergunta que o RaaskiBot faz depois de cada TAB (`npc\\<Nome>.bmp` no
+    quadro do alvo, `RaaskiBot_area_visao.md` §3) e é a RESERVA da memória
+    quando o nome do alvo não sai dela. Mesma faixa do `boss_na_segunda_fase`,
+    em COR: carregar o modelo com `load_color`. `placar` recebe a nota.
+    """
+    if frame is None or frame.size == 0 or template is None:
+        return None
+    altura, largura = frame.shape[:2]
+    x0, y0, x1, y1 = _regiao_quadro_alvo(largura, altura)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return bool(find_all_templates(frame, template,
+                                   threshold=LIMIAR_DO_RETRATO_DO_ALVO,
+                                   region=(x0, y0, x1 - x0, y1 - y0),
+                                   colorido=True, placar=placar))

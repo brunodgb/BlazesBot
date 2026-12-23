@@ -6,7 +6,7 @@ O DEFEITO QUE ORIGINOU ESTE ARQUIVO — 10/09/2026
 
 `core/memory.py` tinha **duas** atribuições de módulo para `ADDR_TARGET_ID`:
 
-    linha 166:  ADDR_TARGET_ID = 0x0115CB20          <- a 6139, MORTA na 6400
+    linha 166:  ADDR_TARGET_ID = 0x0115CB20          <- versão antiga, MORTA no cliente atual
     linha 522:  ADDR_TARGET_ID = IMAGE_BASE + 0x00D5CB80
 
 Era inofensivo **por acidente**: a de baixo vem depois e vence no import, então
@@ -42,6 +42,7 @@ MODULOS = [
     "blazesbot/core/memory.py",
     "blazesbot/core/target_hybrid.py",
     "blazesbot/core/patch_do_cliente.py",
+    "blazesbot/core/fps_do_cliente.py",
 ]
 
 
@@ -80,9 +81,9 @@ def test_nenhuma_constante_e_atribuida_duas_vezes():
 
 
 def test_ADDR_TARGET_ID_e_o_vivo_da_6400():
-    """O caso concreto: o valor que sobrou tem de ser o da 6400, não o da 6139.
+    """O caso concreto: o valor que sobrou tem de ser o do cliente atual, não o de uma versão antiga.
 
-    `0x0115CB20` é o da 6139 e lê ZERO nos seis clientes; `0x0115CB80` é o vivo,
+    `0x0115CB20` é o da versão antiga e lê ZERO nos seis clientes; `0x0115CB80` é o vivo,
     e a diferença é exatamente o rebase `+0x60` do banco de estáticos.
     """
     from blazesbot.core import memory as mem
@@ -101,7 +102,7 @@ def test_o_valor_MORTO_nao_volta_como_atribuicao():
         if nua.startswith("#"):
             continue
         assert "ADDR_TARGET_ID = 0x0115CB20" not in nua, (
-            "o endereço da 6139 voltou como atribuição: %r" % linha)
+            "o endereço da versão antiga voltou como atribuição: %r" % linha)
 
 
 def test_o_reexport_do_target_hybrid_segue_o_banco():

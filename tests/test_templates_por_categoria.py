@@ -33,6 +33,9 @@ from blazesbot.tools.reorganizar_templates import categoria_de, planejar
 
 RAIZ = Path(__file__).resolve().parent.parent
 PASTA = RAIZ / "data" / "templates"
+# `data/` não vai para o git: no clone novo e no portão de commit não há PNG.
+com_os_templates = pytest.mark.skipif(
+    not PASTA.is_dir(), reason="sem data/templates neste ambiente")
 
 
 def _pngs_das_categorias() -> list[Path]:
@@ -47,6 +50,7 @@ def biblioteca() -> TemplateLibrary:
     return TemplateLibrary(PASTA)
 
 
+@com_os_templates
 def test_todo_template_da_categoria_e_achado_pelo_NOME(biblioteca):
     """O contrato inteiro: quem chama diz o nome, não a pasta."""
     pngs = _pngs_das_categorias()
@@ -97,10 +101,9 @@ def test_os_nomes_que_o_CODIGO_pede_resolvem(biblioteca):
         literais.update(re.findall(r'"([A-Za-z0-9_.-]+\.png)"', texto))
 
     # O QUE ESTE TESTE **NÃO** COBRA, e é decisão, não esquecimento:
-    # template que o código pede e que NUNCA existiu no disco. São três hoje --
-    # `state_team_member.png`, `menu_leave_team.png` e `menu_team_up.png` --, e
-    # eles são GRAVADOS PELO USUÁRIO (`14-RECORTAR-TIME.bat` →
-    # `bot/recorte_do_time.py`). Exigir a presença deles aqui reprovaria um
+    # template que o código pede e que NUNCA existiu no disco. São dois hoje --
+    # `menu_leave_team.png` e `menu_team_up.png` --, e eles são GRAVADOS PELO
+    # USUÁRIO. Exigir a presença deles aqui reprovaria um
     # repositório recém-clonado, que é o estado correto.
     #
     # O que se exige é o contrário e é o que pega regressão: **arquivo que
@@ -146,6 +149,7 @@ def test_a_classificacao_e_a_esperada(nome, esperado):
 # A PASTA E O AVISO — as duas formas de o template sumir CALADO
 # ===========================================================================
 
+@com_os_templates
 def test_a_pasta_RELATIVA_e_resolvida_contra_a_raiz_do_projeto(monkeypatch,
                                                                tmp_path):
     """Todo chamador passa `Path("data") / "templates"`, que depende do CWD.

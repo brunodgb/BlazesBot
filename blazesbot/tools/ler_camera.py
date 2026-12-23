@@ -5,8 +5,8 @@ não dá para responder sem o jogo na frente:
 
     **QUAIS são os três números quando a câmera está na pose CERTA?**
 
-O bot nunca soube. Ele herdou `set_camera(380, 0, 40)` do T-R0XX da versão 6139
-e escrevia isso num ponteiro que, na 6400, resolve NULO -- ou seja, escrevia em
+O bot nunca soube. Ele herdou `set_camera(380, 0, 40)` do T-R0XX de uma versão antiga
+e escrevia isso num ponteiro que, no cliente atual, resolve NULO -- ou seja, escrevia em
 lugar nenhum, e ninguém tinha como saber porque a câmera nunca apareceu no
 diagnóstico.
 

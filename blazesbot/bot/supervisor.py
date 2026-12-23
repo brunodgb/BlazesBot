@@ -7,7 +7,7 @@ mata o processo, e alguém precisa reabrir o login manualmente.
 
 Aqui é um laço único e fechado:
 
-    lançar Client.bat -> descobrir PID -> achar janela -> logar
+    abrir client.exe -> PID -> achar janela -> logar
       -> ativar pet -> rodar boss-rush
       -> se cair: matar cliente, backoff, voltar ao começo
 
@@ -21,33 +21,78 @@ import os
 import threading
 import time
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import psutil
 import win32gui
 import win32process
 
-from ..config import CAVE_BC, CAVE_HH, MODO_FADA_DA_HH, Account, BotConfig
+from ..config import (
+    CAVE_BC,
+    CAVE_CWC,
+    CAVE_HH,
+    CAVE_HOLLOW,
+    CAVE_PCP,
+    MODO_FADA_DA_HH,
+    Account,
+    BotConfig,
+)
+from ..core import (
+    censo_de_mobs,
+    espera,
+    instrumentacao,
+    limpeza_de_timers,
+    logmodo,
+    patch_do_cliente,
+    quedas,
+    tab_pelo_jogo,
+    teclado_mudo,
+    vizinhanca,
+    volta_ao_ponto,
+)
 from ..core import cronometro as cronometro_mod
-from ..core import instrumentacao, logmodo, quedas, vizinhanca
 from ..core.coords import coords_for_window
 from ..core.memory import Memory
+from ..core.pausa_de_teste import PausaDaConta
 from ..core.target_hybrid import TargetHybrid
 from ..core.vision import TemplateLibrary
-from . import mural, sentinela
+from . import (
+    barras_do_time,
+    chegada_ao_mundo,
+    emprestimo,
+    faxina_de_pets,
+    guardas_da_sessao,
+    mural,
+    posicao_da_janela,
+    posicao_fixa,
+    sentinela,
+    sozinho,
+)
 from .app import ExecutorDeMacro
 from .app.sincronia import SincroniaDoTime
 from .bc.routine import BossRushRoutine
 from .context import BotContext, Disconnected, StopRequested
+from .cwc.routine import CwcRoutine, contas_da_cwc
+from .damage import montagem as damage_montagem
 from .fada import hp_critico
+from .fada_livre import montagem as fada_livre_montagem
+from .fada_que_segue import selecionador_do_lider
 from .hh.routine import HHRoutine
+from .hollow import HollowRoutine
+from .hollow import time_hollow as papeis_hollow
 from .login import (
     BadCredentials,
     ClientClosed,
     LoginError,
+    LoginRenderStale,
     LoginSequence,
     StopDuringLogin,
 )
+from .loot_do_chao import LootDoChao
+from .pcp import equipe as equipe_pcp
+from .pcp import fada as fada_pcp
+from .pcp.routine import PCPRoutine
 from .team import InviteAcceptor
 from .time_do_app import (
     aceitador_do_seguidor as _aceitador_do_seguidor,
@@ -56,7 +101,13 @@ from .time_do_app import (
     ancora_do_lider as _ancora_do_lider,
 )
 from .time_do_app import (
+    capturar_a_base_do_app as _capturar_a_base_do_app,
+)
+from .time_do_app import (
     esperar_o_lider_montar as _esperar_o_lider_montar,
+)
+from .time_do_app import (
+    montar_antes_da_macro as _montar_time_antes_da_macro,
 )
 from .time_do_app import (
     montar_se_for_a_hora as _montar_time_do_app,
@@ -84,6 +135,30 @@ StatusCallback = Callable[[str, str], None]  # (login, mensagem)
 _PIDS_CLAIMADOS: dict[int, str] = {}
 _LOCK_JANELAS = threading.Lock()
 
+# O BOT ABRE O client.exe ELE MESMO (07/10/2026, pedido do usuário), fazendo o
+# que o `Client.bat` da pasta do jogo fazia: (1) admin -- o bot já roda como
+# admin e o filho herda; (2) `cd` para a pasta do jogo -- vira o diretório de
+# trabalho do processo; (3) `start client.exe <argumentos>` -- a mesma linha de
+# comando, com o mesmo servidor. Ganho: o PID vem da própria criação, sem
+# adivinhar pela diferença de `client_pids()` (outra conta ou um cliente aberto
+# à mão no mesmo segundo podia ser adotado), sem janela de cmd/PowerShell e sem
+# o `.bat` na pasta. Reserva: `True` volta a lançar o `Client.bat` da pasta.
+LANCAR_PELO_CLIENT_BAT = False
+LINHA_DE_COMANDO_DO_CLIENTE = "client.exe ur;name=test;ip=54.84.182.198;port=8888"
+
+# Título da janela enquanto o jogo carrega ("Loading..."). Medido em 06/10/2026
+# num notebook 1366x768 (amigo do usuário, vídeo + log): 'Game' do processo
+# nascer até a tela de login, de 18 a 46 s, e então 'Talisman Online |
+# ver.XXXX'. Os 8 s cegos de então mais a âncora de 5 s do login não cobriam
+# isso. Medido de novo em 13/10/2026 (PC do usuário): 'Game' desde 0,3 s.
+TITULO_DO_JOGO_CARREGANDO = "Game"
+# Quanto o cliente pode ficar em 'Game', contado do NASCIMENTO do processo,
+# antes de ser fechado e trocado. É TETO, não gasto: sai no instante em que o
+# título muda. Valor do usuário (06/10/2026): PC fraco demora mais, e um cliente
+# carregando nunca é trocado antes disso.
+TETO_DO_CARREGAMENTO_DO_JOGO = 300.0
+FATIA_DA_ESPERA_DO_CARREGAMENTO = 0.5
+
 
 # Teto de uma fatia dentro de `_AnyEvent.wait`. É REDE, não o caminho normal --
 # ver o docstring do `wait`. Com o fan-out de `BotManager.stop()` a espera acorda
@@ -99,18 +174,8 @@ TETO_DA_FATIA_DE_ESPERA = 0.25
 # uma noite parado.
 TETO_DA_ESPERA_PELA_FADA = 60.0
 
-# Do CENTRO do template do convite até o "Ok" dele.
-#
-# `find_template` devolve o centro do casamento; o template é a fileira dos dois
-# botões (recortada de `data/templates/entrada/reviveu.png`), e o "Ok" fica à
-# esquerda do centro dela. Medido no recorte: template de 240x30, "Ok" centrado
-# em (50, 14) dentro dele, centro em (120, 15).
-DO_CENTRO_ATE_O_OK = (-70, -1)
-
-# Limiar do casamento do convite. Mais exigente que o limiar geral de telas
-# (0.85 é o do login) porque o custo do falso positivo aqui é um clique numa
-# janela que talvez seja a OUTRA -- e a outra tira o personagem do spot.
-LIMIAR_DO_CONVITE = 0.9
+# Caves despachadas pelo mapa: a rotina nasce na 1ª volta e é reaproveitada.
+ROTINAS_DE_GRUPO = {CAVE_PCP: PCPRoutine, CAVE_HOLLOW: HollowRoutine, CAVE_CWC: CwcRoutine}
 
 
 class _AnyEvent:
@@ -196,6 +261,11 @@ class AccountSupervisor(threading.Thread):
     # Protege apenas lançar + descobrir PID. Tudo o mais roda concorrente.
     _launch_lock = threading.Lock()
 
+    # Desde quando a sessão está no jogo -- o "rodando há" do cartão de queda.
+    # Era `stats.started_at`, que só o BC marca: APP, HH e conta online saíam
+    # com None (S04-08 da auditoria, 30/09/2026).
+    _sessao_desde: float | None = None
+
     def __init__(
         self,
         config: BotConfig,
@@ -214,14 +284,14 @@ class AccountSupervisor(threading.Thread):
         self.global_stop = stop_event or threading.Event()
         self.own_stop = threading.Event()
         self.stop_event = _AnyEvent(self.global_stop, self.own_stop)
-        self.pause_event = pause_event or threading.Event()
+        # A pausa global (botão Pausar) OU a pausa de teste SÓ desta conta,
+        # que a IA aciona por arquivo no teste ao vivo -- `core/pausa_de_teste`.
+        self.pause_event = PausaDaConta(
+            pause_event or threading.Event(), account.login)
         self.on_status = on_status
         self.max_runs = max_runs
 
         self.log = logging.getLogger(f"blazes.{account.login}")
-        # Template do convite de reviver, carregado UMA vez (ver
-        # `achar_o_convite_de_reviver`).
-        self._tpl_convite = None
         self.pid: int | None = None
         self.hwnd: int | None = None
         # A CONTA AINDA NÃO ESTÁ EM SESSÃO. Enquanto isto for `True`, o vigia
@@ -253,28 +323,47 @@ class AccountSupervisor(threading.Thread):
         # o cliente que outra conta acabou de abrir.
         self._primeira_sessao = True
         # A BASE DO APP É A FOTO DO ARRANQUE PEDIDO PELO USUÁRIO -- não do
-        # relogin. Ver `_capturar_a_base_do_app`.
+        # relogin. Ver `time_do_app.capturar_a_base_do_app`.
         self._base_do_app_capturada = False
         # O nick que a memória leu quando NÃO é o desta conta; a sessão fica
-        # online e parada. Ver `_aceitar_o_personagem_lido`.
+        # online e parada. Ver `guardas_da_sessao.aceitar_o_personagem_lido`.
         self._personagem_errado: str | None = None
         # O freio das 3 mortes seguidas, puxado pelo ciclo da morte do APP. Vale
         # até um novo Iniciar: um relogin não desarma um spot que virou armadilha.
         self._freio_da_morte = False
+        # A BOLINHA AMARELA da aba Contas (usuário, 13/10/2026), do lado do
+        # supervisor -- o da cave é `ctx.problema`. `_problema`: erro inesperado
+        # na sessão, que ele tenta resolver sozinho (piscando); apaga quando o
+        # login seguinte conclui. `_bloqueio`: o login que só VOCÊ resolve (senha
+        # errada), fixo; vale até a conta ser marcada de novo.
+        self._problema: str | None = None
+        self._bloqueio: str | None = None
         # O `Disconnected` da sessão foi QUEDA (e não leitura ruim)? Ver
-        # `_a_queda_esta_confirmada`.
+        # `guardas_da_sessao.a_queda_esta_confirmada`.
         self._queda_confirmada = False
+        # A contabilidade do teclado mudo do APP é da CONTA: o executor nasce a
+        # cada sessão, e o teto de relogins tem de atravessar o relogin.
+        self._teclado_mudo_da_conta = teclado_mudo.TecladoMudo()
+        # TargetHybrid compartilhado: usado pelo APP em `_rodar_modo_app` e PELA
+        # INTERFACE em `summary()`. Um por conta evita abrir dois handles de
+        # processo para o mesmo PID.
+        self._alvo_hybrid = TargetHybrid(logger=self.log)
 
     # -- utilidades --------------------------------------------------------
 
     def request_stop(self, motivo: str = "") -> None:
         """Encerra SOMENTE esta conta, sem tocar nas outras."""
         if motivo:
-            self._status(f"Encerrando: {motivo}")
+            self._status("Encerrando: %s", motivo)
         self.own_stop.set()
 
     def _aplicar_petbug(self) -> None:
-        """Esconde os jogadores e aplica o pet bug -- NESTA conta, por conta.
+        """Esconde os jogadores (F12 preso) -- SÓ CONTA DE CAVE, por conta.
+
+        DESDE 13/10/2026 O PET BUG NATIVO NÃO MORA MAIS AQUI: ele vale para
+        TODA conta e só com o personagem confirmado no mundo -- ver
+        `chegada_ao_mundo.aplicar_o_pet_bug`. Aqui ficou o F12 e o programa de terceiro
+        (desligado), que são de cave. O texto abaixo é o histórico.
 
         =================================================================
         POR CONTA, E ESSE É O PONTO -- 07/09/2026
@@ -303,7 +392,7 @@ class AccountSupervisor(threading.Thread):
         NUNCA DERRUBA A SESSÃO: uma conta logada e pronta para farmar não pode
         ser perdida porque um patch não pegou. Falha vira aviso.
         """
-        from ..core import esconder_jogadores, patch_do_cliente, petbug
+        from ..core import esconder_jogadores, petbug
         from ..core.inputs import Input as _Input
 
         # ESCONDER JOGADORES: a tecla PRESA, e nunca solta -- 07/09/2026.
@@ -327,14 +416,7 @@ class AccountSupervisor(threading.Thread):
             self.log.warning("Esconder jogadores: não deu para prender a "
                              "tecla (a sessão segue): %s", exc)
 
-        try:
-            nativo = patch_do_cliente.aplicar(self.pid, self.log)
-            if nativo.ok:
-                self.log.info("PET BUG (nativo): %s", nativo)
-            else:
-                self.log.warning("PET BUG (nativo): %s", nativo)
-        except Exception as exc:
-            self.log.warning("PET BUG (nativo) falhou (a sessão segue): %s", exc)
+        # O PET BUG NATIVO SAIU DAQUI em 13/10/2026 -- ver `chegada_ao_mundo.aplicar_o_pet_bug`.
 
         # O PROGRAMA DE TERCEIRO É A RESERVA, e está DESLIGADO
         # (`petbug.ATIVADO`). Ele continua aqui porque desligar não é apagar:
@@ -351,11 +433,26 @@ class AccountSupervisor(threading.Thread):
         else:
             self.log.debug("PetBug: %s", resultado)
 
-    def _status(self, message: str, erro: bool = False) -> None:
-        (self.log.error if erro else self.log.info)(message)
+    def _contar_relogin(self) -> str:
+        """Soma um relogin SÓ se a conta já estava no mundo. Devolve a frase.
+
+        Decisão do usuário (30/09/2026): *"relogin só deve contar a partir do
+        momento que já foi feito o login, fechar uma janela que ainda não fez
+        login não compensa contabilizar"*. `_login_em_curso` só vira `False`
+        quando a conta entrou no mundo. O Histórico de Quedas, desde 13/10/2026,
+        mostra o cliente que morreu no login (`_registrar_queda_no_login`, fase
+        "LOGIN", sem número de relogin) -- o CONTADOR continua sem contar.
+        """
+        if getattr(self, "_login_em_curso", False):  # nunca levanta: roda num except
+            return "Login ainda não concluído: tento de novo"
+        self.relogin_count += 1
+        return f"Relogin #{self.relogin_count}"
+
+    def _status(self, message: str, *args: object, erro: bool = False) -> None:
+        (self.log.error if erro else self.log.info)(message, *args)
         if self.on_status:
             try:
-                self.on_status(self.account.login, message)
+                self.on_status(self.account.login, message % args if args else message)
             except Exception:
                 pass
 
@@ -385,40 +482,6 @@ class AccountSupervisor(threading.Thread):
         """
         self._freio_da_morte = True
 
-    def _motivo_da_parada(self) -> str | None:
-        """Por que esta conta está online e PARADA, ou `None` se não está."""
-        if self._freio_da_morte:
-            return ("o freio das 3 mortes seguidas sem voltar ao ponto foi "
-                    "puxado -- o spot virou armadilha, ou o ponto inicial está "
-                    "errado. Pare e Inicie de novo para retomar.")
-        if self._personagem_errado is not None:
-            return (f"logada como '{self._personagem_errado}', que não é o "
-                    "personagem desta conta.")
-        return None
-
-    def _aceitar_o_personagem_lido(self, nome: str, *, renomear: bool = False) -> bool:
-        """Grava o nick LIDO DA MEMÓRIA -- a menos que seja OUTRO personagem.
-
-        Divergente do salvo: não grava, não renomeia a janela, marca a sessão
-        (o `_operate` a mantém online e parada) e avisa com ERRO. Sem nick salvo
-        grava como sempre. Devolve se aceitou. Achado C4 (27/09/2026); o porquê
-        em docs/INVARIANTES.md, "Login e relogin".
-        """
-        esperado = (self.account.last_char_name or "").strip()
-        lido = (nome or "").strip()
-        if esperado and lido and lido.casefold() != esperado.casefold():
-            self._personagem_errado = lido
-            self._status(
-                f"ERRO: o login entrou como '{lido}', mas esta conta é de "
-                f"'{esperado}'. NÃO gravei nick nem base e a conta fica online "
-                "PARADA. Confira a posição do personagem (Left/Center/Right) na "
-                "edição da conta; se a troca foi de propósito, atualize o nick "
-                "salvo e reinicie.", erro=True)
-            return False
-        if renomear:
-            self._batizar_janela(lido)
-        self._gravar_personagem(lido)
-        return True
 
     def _gravar_personagem(self, nome: str) -> None:
         """Guarda o nick desta conta NO ARQUIVO de configuração.
@@ -438,14 +501,13 @@ class AccountSupervisor(threading.Thread):
             # Falhar aqui não pode derrubar a sessão: o bot está logado e
             # farmando. O custo é só reconhecer a janela na próxima execução.
             self._status(
-                f"Personagem '{nome}' identificado, mas NÃO consegui gravar a "
-                f"configuração: {exc}. O bot continua normal; na próxima "
-                "execução ele pode não reconhecer esta janela."
+                "Personagem '%s' identificado, mas NÃO consegui gravar a configuração: %s. O bot continua normal; na próxima execução ele pode não reconhecer esta janela.",
+                nome, exc
             )
             return
         self._status(
-            f"Personagem '{nome}' guardado em {destino} — na próxima execução "
-            "eu reconheço esta janela sem passar pela fila"
+            "Personagem '%s' guardado em %s — na próxima execução eu reconheço esta janela sem passar pela fila",
+            nome, destino
         )
 
     def _gravar_grade_da_comida_do_app(self, vence: float) -> None:
@@ -480,6 +542,11 @@ class AccountSupervisor(threading.Thread):
         if not (self.hwnd and nome):
             return
         try:
+            # O DONO TEM DE SER ESTE CLIENTE (S01-06 da auditoria, 30/09/2026):
+            # o Windows recicla hwnd, e renomear a janela de outro programa (ou
+            # de outro client.exe) é o defeito do texto na janela errada.
+            if win32process.GetWindowThreadProcessId(self.hwnd)[1] != self.pid:
+                return
             atual = (win32gui.GetWindowText(self.hwnd) or "").strip()
             if atual == nome:
                 return
@@ -491,18 +558,20 @@ class AccountSupervisor(threading.Thread):
     # -- lançamento --------------------------------------------------------
 
     def _launch_client(self) -> int:
-        """Lança o Client.bat e devolve o PID da nova instância.
+        """Abre o client.exe e devolve o PID da nova instância.
 
-        Precisa lançar o .BAT e não o .exe: o .bat faz `cd` para a pasta do
-        jogo e se auto-eleva. Chamar client.exe direto de outro diretório
-        quebra o cliente.
+        O diretório de trabalho TEM de ser a pasta do jogo: chamar o client.exe
+        de outro diretório quebra o cliente (era por isso que se usava o .bat).
+        Ver `LANCAR_PELO_CLIENT_BAT`.
         """
         with self._launch_lock:
+            if not LANCAR_PELO_CLIENT_BAT:
+                return self._abrir_client_exe()
             before = client_pids()
             self._status("Lançando o cliente")
-            os.startfile(self.config.client_bat)
+            os.startfile(str(Path(self.config.pasta_do_jogo) / "Client.bat"))
 
-            deadline = time.time() + max(25.0, self.config.launch_delay * 3)
+            deadline = time.time() + 25.0
             while time.time() < deadline:
                 self._sleep_interruptible(1.0)
                 novos = client_pids() - before
@@ -513,9 +582,24 @@ class AccountSupervisor(threading.Thread):
                     # login" -- e o resultado era uma cascata de clientes.
                     with _LOCK_JANELAS:
                         _PIDS_CLAIMADOS[pid] = self.account.login
-                    self._status(f"Cliente iniciado (PID {pid})")
+                    self._status("Cliente iniciado (PID %s)", pid)
                     return pid
             raise RuntimeError("nenhuma instância nova de client.exe apareceu")
+
+    def _abrir_client_exe(self) -> int:
+        """`cd` na pasta do jogo + `start client.exe ...`, sem o `.bat`."""
+        pasta = self.config.pasta_do_jogo
+        self._status("Lançando o cliente")
+        processo, thread, pid, _ = win32process.CreateProcess(
+            str(self.config.caminho_do_client_exe()), LINHA_DE_COMANDO_DO_CLIENTE,
+            None, None, False, 0, None, pasta, win32process.STARTUPINFO())
+        processo.Close()
+        thread.Close()
+        # Registra o dono NA HORA -- ver o mesmo passo no caminho do `.bat`.
+        with _LOCK_JANELAS:
+            _PIDS_CLAIMADOS[pid] = self.account.login
+        self._status("Cliente iniciado (PID %s)", pid)
+        return pid
 
     def _find_window(self, pid: int, timeout: float = 60.0) -> int:
         """Localiza a janela de nível superior pertencente ao PID."""
@@ -542,9 +626,60 @@ class AccountSupervisor(threading.Thread):
 
             if found:
                 hwnd = found[0]
-                self._status(f"Janela localizada (hwnd {hwnd})")
+                self._status("Janela localizada (hwnd %s)", hwnd)
                 return hwnd
         raise RuntimeError(f"janela do PID {pid} não encontrada")
+
+    def _esperar_o_jogo_carregar(self) -> None:
+        """Espera o cliente sair do "Loading..." antes do login.
+
+        PERGUNTA AO TÍTULO, não ao relógio: carregando, a janela se chama
+        'Game'; na tela de login, 'Talisman Online | ver.XXXX'. Sem isto, num
+        PC lento o login começava no meio do "Loading...", a âncora não
+        aparecia em 5 s e o supervisor repetia o login sobre um cliente que
+        só estava carregando -- em laço (06/10/2026, notebook 1366x768). E o
+        `garantir_area_cliente_minima` do login também tem de rodar DEPOIS do
+        carregamento (o jogo desfazia o ajuste).
+
+        Enquanto for 'Game', o cliente NÃO é trocado (pedido do usuário): só
+        passado `TETO_DO_CARREGAMENTO_DO_JOGO` do nascimento do processo --
+        readotar a janela não zera o relógio -- ele é fechado, e a volta
+        seguinte abre outro.
+        """
+        try:
+            nascimento = psutil.Process(self.pid).create_time()
+        except Exception:
+            nascimento = time.time()
+        avisou = False
+        while True:
+            if not win32gui.IsWindow(self.hwnd) or not psutil.pid_exists(self.pid):
+                # Janela sumiu com o processo vivo: um cliente sem janela não
+                # serve -- fecha, para a próxima volta não deixar dois abertos.
+                kill_client(self.pid)
+                raise ClientClosed("o cliente fechou durante o carregamento")
+            try:
+                titulo = (win32gui.GetWindowText(self.hwnd) or "").strip()
+            except Exception:
+                titulo = ""
+            idade = time.time() - nascimento
+            # Título vazio ou ilegível é "não sei", e não sei não troca cliente:
+            # segue esperando, sob o mesmo teto.
+            if titulo and titulo != TITULO_DO_JOGO_CARREGANDO:
+                if avisou:
+                    self._status("Jogo carregado %.0f s depois de abrir (título %r)",
+                                 idade, titulo)
+                return
+            if idade > TETO_DO_CARREGAMENTO_DO_JOGO:
+                self._status(
+                    "O jogo ficou %.0f min em %r sem terminar de abrir; fechando o cliente (PID %s) para abrir outro",
+                    idade / 60, titulo, self.pid, erro=True)
+                kill_client(self.pid)
+                raise ClientClosed("o jogo não terminou de abrir no tempo limite")
+            if not avisou:
+                avisou = True
+                self._status("Aguardando o jogo terminar de abrir (título %r); fecho só se passar de %.0f min",
+                             titulo, TETO_DO_CARREGAMENTO_DO_JOGO / 60)
+            self._sleep_interruptible(FATIA_DA_ESPERA_DO_CARREGAMENTO)
 
     def _release(self) -> None:
         """Solta as referências SEM tocar no cliente.
@@ -629,6 +764,12 @@ class AccountSupervisor(threading.Thread):
             pass
         self.pid = None
         self.hwnd = None
+        # Limpeza cíclica: descarrega referências residuais de pools e buffers
+        try:
+            import gc
+            gc.collect(1)
+        except Exception:
+            pass
 
     # -- reaproveitar janelas já abertas ------------------------------------
 
@@ -692,7 +833,9 @@ class AccountSupervisor(threading.Thread):
              (diferente de `IsWindowVisible`; o bot minimiza os clientes);
           2. o hwnd pertence ao MESMO pid que salvamos (pega hwnd reciclado);
           3. esse pid é um cliente do jogo vivo, na lista `client_pids()`;
-          4. o título parece ser deste jogo (ou foi batizado por nós).
+          4. o título parece ser deste jogo (ou foi batizado por nós) -- ou é o
+             'Game' do "Loading...": cliente carregando é NOSSO e não se troca
+             (pedido do usuário, 06/10/2026).
 
         Qualquer falha = janela morta/reciclada: quem chama apaga o pino.
         """
@@ -712,9 +855,42 @@ class AccountSupervisor(threading.Thread):
             titulo = (win32gui.GetWindowText(hwnd) or "").strip()
         except Exception:
             return None
-        if not self._titulo_do_jogo_e(titulo, self._titulos_esperados()):
+        if (titulo != TITULO_DO_JOGO_CARREGANDO
+                and not self._titulo_do_jogo_e(titulo, self._titulos_esperados())):
             return None
         return pid
+
+    def _fechar_o_cliente_descartado(self) -> None:
+        """Fecha o cliente do pino recusado: o bot vai abrir outro no lugar.
+
+        Pedido do usuário (06/10/2026): a conta nunca fica com uma janela
+        esquecida aberta enquanto o bot usa outra. Medido no mesmo dia: o pino
+        recusava a janela ainda no "Loading..." (título 'Game'), o bot abria
+        um segundo cliente e o primeiro ficava órfão. 'Game' agora é aceito
+        pelo pino (carregando não se troca); o que chega aqui é o resto.
+
+        Só fecha com a identidade CONFIRMADA -- o hwnd do pino existe, é do PID
+        do pino, esse PID é um client.exe e não é de outra conta -- e sem
+        personagem na memória: janela LOGADA não se fecha aqui (pode ter sido
+        logada à mão). hwnd reciclado não passa da primeira checagem.
+        """
+        hwnd = int(self.account.last_hwnd or 0)
+        pid = int(self.account.last_pid or 0)
+        if hwnd <= 0 or pid <= 0 or not win32gui.IsWindow(hwnd):
+            return
+        try:
+            _, dono = win32process.GetWindowThreadProcessId(hwnd)
+        except Exception:
+            return
+        if dono != pid or pid not in client_pids():
+            return
+        if _PIDS_CLAIMADOS.get(pid, self.account.login) != self.account.login:
+            return
+        if self._personagem_de(pid):
+            return
+        if kill_client(pid):
+            self._status("Cliente PID %s desta conta fechado: ele não vai ser reaproveitado e outro será aberto no lugar",
+                         pid)
 
     def _gravar_janela(self, hwnd: int, pid: int) -> None:
         """Guarda o pino (hwnd, pid) desta conta e persiste só se mudou.
@@ -728,7 +904,7 @@ class AccountSupervisor(threading.Thread):
             self.config.save()
         except Exception as exc:
             self._status(
-                f"Não consegui gravar o pino da janela (hwnd {hwnd}): {exc}"
+                "Não consegui gravar o pino da janela (hwnd %s): %s", hwnd, exc
             )
 
     def _esquecer_janela(self) -> bool:
@@ -738,7 +914,7 @@ class AccountSupervisor(threading.Thread):
         try:
             self.config.save()
         except Exception as exc:
-            self._status(f"Não consegui apagar o pino da janela: {exc}")
+            self._status("Não consegui apagar o pino da janela: %s", exc)
         return True
 
     @staticmethod
@@ -823,6 +999,7 @@ class AccountSupervisor(threading.Thread):
                     "Pino de janela salvo, mas a janela não corresponde mais "
                     "(fechada ou hwnd reciclado) — apagando o pino"
                 )
+                self._fechar_o_cliente_descartado()
                 if self._esquecer_janela():
                     self._status("pino de janela apagado")
             elif pid_salvo is not None:
@@ -834,9 +1011,8 @@ class AccountSupervisor(threading.Thread):
                     # pino e deixa o fluxo abrir uma janela NOVA para nós, em
                     # vez de duas contas controlando o mesmo cliente.
                     self._status(
-                        f"O cliente (PID {pid_salvo}) já é de '{dono}'. O pino "
-                        "desta conta apontava para ele; apagando o pino para "
-                        "abrir uma janela própria."
+                        "O cliente (PID %s) já é de '%s'. O pino desta conta apontava para ele; apagando o pino para abrir uma janela própria.",
+                        pid_salvo, dono
                     )
                     if self._esquecer_janela():
                         self._status("pino de janela apagado")
@@ -848,9 +1024,8 @@ class AccountSupervisor(threading.Thread):
                         # janela (pode ter sido logada à mão com outra conta):
                         # apaga o pino e cai no fluxo normal por nick/título.
                         self._status(
-                            f"Janela do pino está logada como '{personagem}', "
-                            f"não como '{self.account.last_char_name}' — não é "
-                            "desta conta; apagando o pino"
+                            "Janela do pino está logada como '%s', não como '%s' — não é desta conta; apagando o pino",
+                            personagem, self.account.last_char_name
                         )
                         if self._esquecer_janela():
                             self._status("pino de janela apagado")
@@ -858,33 +1033,30 @@ class AccountSupervisor(threading.Thread):
                         _PIDS_CLAIMADOS[pid_salvo] = self.account.login
                         if personagem:
                             self._status(
-                                f"Reconheci a janela desta conta pelo pino "
-                                f"(PID {pid_salvo}, hwnd {hwnd_salvo}) logada "
-                                f"como '{personagem}' — assumindo sem passar "
-                                "pela fila"
+                                "Reconheci a janela desta conta pelo pino (PID %s, hwnd %s) logada como '%s' — assumindo sem passar pela fila",
+                                pid_salvo, hwnd_salvo, personagem
                             )
                             return pid_salvo, hwnd_salvo, True, personagem
                         self._status(
-                            f"Reconheci a janela desta conta pelo pino "
-                            f"(PID {pid_salvo}) no meio do login — assumindo"
+                            "Reconheci a janela desta conta pelo pino (PID %s) no meio do login — assumindo",
+                            pid_salvo
                         )
                         return pid_salvo, hwnd_salvo, False, None
 
             abertos = sorted(client_pids())
             self._status(
-                f"clientes abertos: {abertos or 'nenhum'} | "
-                f"já reivindicados: {dict(_PIDS_CLAIMADOS) or 'nenhum'} | "
-                f"títulos que reconheço: {sorted(esperados)}"
+                "clientes abertos: %s | já reivindicados: %s | títulos que reconheço: %s",
+                abertos or 'nenhum', dict(_PIDS_CLAIMADOS) or 'nenhum', sorted(esperados)
             )
             for pid in abertos:
                 if pid in _PIDS_CLAIMADOS:
                     self._status(
-                        f"  PID {pid}: já é de '{_PIDS_CLAIMADOS[pid]}', pulando"
+                        "  PID %s: já é de '%s', pulando", pid, _PIDS_CLAIMADOS[pid]
                     )
                     continue
                 janelas = self._janelas_de(pid)
                 if not janelas:
-                    self._status(f"  PID {pid}: sem janela visível, pulando")
+                    self._status("  PID %s: sem janela visível, pulando", pid)
                     continue
                 hwnd = janelas[0]
                 titulo = (win32gui.GetWindowText(hwnd) or "").strip()
@@ -892,16 +1064,15 @@ class AccountSupervisor(threading.Thread):
                 # 1. Nome do personagem na memória.
                 personagem = self._personagem_de(pid)
                 self._status(
-                    f"  PID {pid}: título={titulo!r} | "
-                    f"personagem na memória={personagem!r} | "
-                    f"tela de login={self._na_tela_de_login(titulo)}"
+                    "  PID %s: título=%r | personagem na memória=%r | tela de login=%s",
+                    pid, titulo, personagem, self._na_tela_de_login(titulo)
                 )
                 if personagem and alvo_personagem:
                     if personagem.strip().lower() == alvo_personagem:
                         _PIDS_CLAIMADOS[pid] = self.account.login
                         self._status(
-                            f"Reconheci '{personagem}' pela memória no PID {pid}"
-                            " — assumindo sem passar pela fila"
+                            "Reconheci '%s' pela memória no PID %s — assumindo sem passar pela fila",
+                            personagem, pid
                         )
                         return pid, hwnd, True, personagem
 
@@ -909,8 +1080,8 @@ class AccountSupervisor(threading.Thread):
                 if titulo in esperados:
                     _PIDS_CLAIMADOS[pid] = self.account.login
                     self._status(
-                        f"Reconheci a janela '{titulo}' (PID {pid})"
-                        " — assumindo sem passar pela fila"
+                        "Reconheci a janela '%s' (PID %s) — assumindo sem passar pela fila",
+                        titulo, pid
                     )
                     return pid, hwnd, True, personagem
 
@@ -924,18 +1095,19 @@ class AccountSupervisor(threading.Thread):
                     candidatos_login.append((pid, hwnd))
 
             if not candidatos_login:
-                extra = ""
+                aviso = "nenhuma janela reconhecida para esta conta"
                 if not self.config.reuse_login_screen_clients:
-                    extra = (" (aproveitar cliente livre na tela de login está "
-                             "DESLIGADO — vou abrir uma janela nova)")
+                    aviso = ("nenhuma janela reconhecida para esta conta (aproveitar cliente livre "
+                             "na tela de login está DESLIGADO — vou abrir uma janela nova)")
                 elif not self._primeira_sessao:
-                    extra = " (aproveitar cliente livre só vale na 1ª sessão)"
-                self._status("nenhuma janela reconhecida para esta conta" + extra)
+                    aviso = ("nenhuma janela reconhecida para esta conta "
+                             "(aproveitar cliente livre só vale na 1ª sessão)")
+                self._status(aviso)
             if candidatos_login:
                 pid, hwnd = candidatos_login[0]
                 _PIDS_CLAIMADOS[pid] = self.account.login
                 self._status(
-                    f"Aproveitando um cliente parado na tela de login (PID {pid})"
+                    "Aproveitando um cliente parado na tela de login (PID %s)", pid
                 )
                 return pid, hwnd, False, None
 
@@ -949,7 +1121,14 @@ class AccountSupervisor(threading.Thread):
         cheio, então fechar um cliente que está logado ou na fila custa uma tarde.
         Se algo der errado, é melhor o bot avisar e tentar de novo na mesma janela.
 
-        A ÚNICA exceção é a desconexão CONFIRMADA -- ver `_encerrar_caido`.
+        As exceções de encerramento são a desconexão confirmada (inclusive a
+        conta do APP sozinha no spot, `bot/sozinho.py`) e o cliente
+        não logado que o bot vai trocar por outro
+        (`_fechar_o_cliente_descartado`). A renderização desatualizada
+        (`LoginRenderStale`) NÃO encerra o cliente: o ajuste de tamanho basta
+        uma única vez por processo, que é feito no primeiro login; nas
+        subsequentes o cliente é preservado e o backoff recomeça sobre a
+        mesma janela.
         """
         if self.pid:
             self._status("Soltando o controle (o jogo continua aberto)")
@@ -959,7 +1138,7 @@ class AccountSupervisor(threading.Thread):
         """Encerra o cliente DESTA conta porque a sessão dele morreu.
 
         =================================================================
-        A ÚNICA SITUAÇÃO EM QUE O BOT FECHA O JOGO
+        ENCERRAMENTO POR QUEDA DURANTE UMA SESSÃO ATIVA
         =================================================================
 
         Uma janela que caiu não volta sozinha. Com o aviso "Connection
@@ -973,8 +1152,11 @@ class AccountSupervisor(threading.Thread):
         FILA, que custa horas para recuperar. Uma janela caída não é nem uma nem
         outra.
 
-        Só esta conta é afetada. As outras janelas continuam intactas -- por isso
-        o encerramento é pelo PID desta, e nunca uma varredura de client.exe.
+        A recuperação de renderização antes das credenciais não encerra o
+        cliente — o ajuste de tamanho basta uma vez por processo. Este método
+        continua reservado à queda confirmada de uma sessão ativa. Só esta
+        conta é afetada: o encerramento é pelo PID dela, nunca por uma varreda
+        de client.exe.
         """
         pid = self.pid
         if not pid:
@@ -983,15 +1165,15 @@ class AccountSupervisor(threading.Thread):
             self._release()
             return
         self._status(
-            f"{motivo} — encerrando SOMENTE o cliente desta conta (PID {pid}) "
-            "para poder abrir uma janela nova. As outras contas não são tocadas."
+            "%s — encerrando SOMENTE o cliente desta conta (PID %s) para poder abrir uma janela nova. As outras contas não são tocadas.",
+            motivo, pid
         )
         if kill_client(pid):
-            self._status(f"cliente PID {pid} encerrado")
+            self._status("cliente PID %s encerrado", pid)
         else:
             self._status(
-                f"não consegui encerrar o PID {pid}. A próxima tentativa vai "
-                "reaproveitar a janela se ela ainda existir."
+                "não consegui encerrar o PID %s. A próxima tentativa vai reaproveitar a janela se ela ainda existir.",
+                pid
             )
         # O cliente foi morto: o pino dele deixou de valer. Apagar agora evita
         # reconhecer, na próxima run, uma janela morta — ou reciclada pelo
@@ -1009,10 +1191,16 @@ class AccountSupervisor(threading.Thread):
         # `sentinela.SO_FATO_DO_SISTEMA_DURANTE_O_LOGIN`.
         self._login_em_curso = True
         self._personagem_errado = None        # cada sessão confere de novo
-        self._queda_confirmada = False        # ver `_a_queda_esta_confirmada`
+        self._queda_confirmada = False        # ver `guardas_da_sessao.a_queda_esta_confirmada`
         self._status("procurando uma janela do jogo para esta conta")
         ja_logado = False
         personagem_adotado: str | None = None
+        # O ajuste de tamanho (`garantir_area_cliente_minima`) só funciona na
+        # primeira chamada por processo — o renderizador do jogo atualiza o
+        # framebuffer apenas no primeiro `SetWindowPos`. Nas demais, a janela
+        # volta a atualizar sozinha. Por isso o redimensionamento é feito SÓ
+        # quando lançamos um cliente novo, nunca ao readotar ou reutilizar.
+        redimensionar = False
         adotada = self._adotar_janela_existente()
         if adotada is not None:
             self.pid, self.hwnd, ja_logado, personagem_adotado = adotada
@@ -1020,21 +1208,44 @@ class AccountSupervisor(threading.Thread):
             # Trava contra abrir mais de um cliente para a mesma conta: se ainda
             # há um processo vivo registrado para nós, ele é reaproveitado.
             if self.pid and psutil.pid_exists(self.pid):
-                self._status(f"reusando o cliente já aberto (PID {self.pid})")
+                self._status("reusando o cliente já aberto (PID %s)", self.pid)
                 self.hwnd = self._find_window(self.pid)
             else:
                 self._status(
                     "nenhuma janela reconhecida para esta conta — vou abrir uma"
                 )
+                redimensionar = True
                 self.pid = self._launch_client()
-                self._sleep_interruptible(self.config.launch_delay)
-                self.hwnd = self._find_window(self.pid)
+                try:
+                    self.hwnd = self._find_window(self.pid)
+                except RuntimeError:
+                    # Cliente que acabamos de abrir e nunca mostrou janela não
+                    # serve -- fecha, para a volta seguinte não deixar dois.
+                    kill_client(self.pid)
+                    raise
+                # Pino JÁ, antes de qualquer espera: Parar no meio do
+                # carregamento não pode deixar um cliente sem dono.
+                self._gravar_janela(self.hwnd, self.pid)
+                # Sem espera cega aqui (eram 8 s, 13/10/2026): o título 'Game'
+                # já vale desde 0,3 s depois de abrir, e quem espera é o
+                # `_esperar_o_jogo_carregar` logo abaixo, mais a primeira tela
+                # do `LoginSequence` (`TETO_DA_PRIMEIRA_TELA`).
         # Guarda o pino (hwnd, pid) desta janela, nos TRÊS caminhos de aquisição
         # (adotou existente, reutilizou o cliente aberto, ou lançou um novo).
         # Persistir agora é o que permite reconhecer a MESMA janela lá na
         # frente — inclusive no meio do login — depois de o bot ser fechado.
         if self.hwnd and self.pid:
             self._gravar_janela(self.hwnd, self.pid)
+        # Depois do pino, de propósito: Parar no meio do "Loading..." deixa o
+        # pino gravado, e a próxima execução readota a janela e continua
+        # esperando. Vale para TODO cliente não logado (recém-aberto, reusado
+        # ou readotado pelo pino); quem já saiu de 'Game' passa direto.
+        if not ja_logado:
+            self._esperar_o_jogo_carregar()
+        # O LUGAR SALVO DA JANELA (botão "Salvar posições"), depois do
+        # carregamento -- o jogo ainda mexe na janela enquanto carrega.
+        posicao_da_janela.restaurar(self.hwnd, self.account.janela_x,
+                                    self.account.janela_y)
 
         self._primeira_sessao = False
 
@@ -1046,16 +1257,19 @@ class AccountSupervisor(threading.Thread):
             char_name = (personagem_adotado
                          or self.account.last_char_name
                          or self.account.login)
+            # ...desde que seja O PERSONAGEM DESTA CONTA: a adoção (pino ou
+            # título) também entrega janela em outro personagem da conta, e
+            # gravar aqui repetia o C4 depois de um Parar->Iniciar.
             if personagem_adotado:
-                self._gravar_personagem(personagem_adotado)
-                self._batizar_janela(personagem_adotado)
-            self._status(f"Janela já logada como '{char_name}'; pulando o login")
+                guardas_da_sessao.aceitar_o_personagem_lido(self, personagem_adotado, renomear=True)
+            self._status("Janela já logada como '%s'; pulando o login", char_name)
         else:
             login = LoginSequence(
                 self.config, self.pid, self.hwnd, self.account,
                 self.log,
                 stop_check=self.stop_event.is_set,
                 pause_check=self.pause_event.is_set,
+                redimensionar=redimensionar,
             )
             try:
                 char_name = login.run()
@@ -1065,28 +1279,45 @@ class AccountSupervisor(threading.Thread):
             # Só grava o que veio da MEMÓRIA. Se o nome foi deduzido (login da
             # conta, porque a memória não abriu ainda), gravar sobrescreveria o
             # nick bom por um palpite -- e o palpite não reconhece janela nenhuma.
-            # E só se for O PERSONAGEM DESTA CONTA (`_aceitar_o_personagem_lido`).
+            # E só se for O PERSONAGEM DESTA CONTA (`guardas_da_sessao.aceitar_o_personagem_lido`).
             if nome_confirmado:
-                self._aceitar_o_personagem_lido(char_name)
+                guardas_da_sessao.aceitar_o_personagem_lido(self, char_name)
 
         # LOGIN CONCLUÍDO -- os dois caminhos acima chegam aqui, tanto a janela
         # adotada já logada quanto a sequência de login inteira. É o único sinal
         # honesto de que o backoff cumpriu o papel dele, então é aqui que ele
         # volta a zero. Ver `self.tentativas_de_login` no `__init__`.
         self.tentativas_de_login = 0
+        self._problema = None   # de volta ao mundo: o erro da sessão passou
+        # VOLTOU DEPOIS DE CAIR: a última linha do cartão da queda (usuário,
+        # 22/10/2026). Quem diz que falta o retorno é o arquivo do histórico, e
+        # não uma marca na memória: assim o bot reaberto no meio do relogin
+        # ainda fecha o cartão (`quedas.sem_retorno`).
+        if quedas.sem_retorno(self.account.login):
+            quedas.registrar_retorno(
+                conta=self.account.login,
+                funcao=("APP" if self.account.settings.app.enabled
+                        else self.account.cave_ligada.upper()))
         # E é o mesmo sinal honesto para o VIGIA GLOBAL voltar a opinar sobre a
         # tela: daqui em diante a janela mostra o JOGO, que é a população contra
         # a qual o limiar do aviso de queda foi medido.
         self._login_em_curso = False
+        self._sessao_desde = time.time()
 
         farm = {
             CAVE_HH: "com a HH ligada",
+            CAVE_PCP: "com o PCP ligado",
+            CAVE_HOLLOW: "com o Hollow ligado",
+            CAVE_CWC: "com a CWC ligada",
             CAVE_BC: "com BC farm",
         }.get(self.account.cave_ligada, "só online")
-        self._status(f"Logado como '{char_name}' ({farm})")
+        self._status("Logado como '%s' (%s)", char_name, farm)
 
-        # PETBUG: esconder jogadores + pet bug, num programa de terceiro.
+        # F12 (esconder jogadores) + o programa de terceiro desligado -- SÓ
+        # CAVE. O PET BUG NATIVO vale para toda conta e roda mais abaixo, quando
+        # a memória confirma o personagem no mundo (`chegada_ao_mundo.aplicar_o_pet_bug`).
         #
+        # Histórico do gatilho:
         # AQUI porque este ponto é alcançado no começo de TODA sessão -- a
         # primeira e cada uma depois de um relogin. O gatilho que o usuário pediu
         # é *"a cada vez que uma conta com Bot BC ativa cair"*, e uma conta que
@@ -1114,8 +1345,8 @@ class AccountSupervisor(threading.Thread):
             while time.time() < espera:
                 if memoria.critical_ok():
                     self._status(
-                        f"Memória legível: HP {memoria.hp()}/{memoria.max_hp()}, "
-                        f"posição {memoria.position()}"
+                        "Memória legível: HP %s/%s, posição %s",
+                        memoria.hp(), memoria.max_hp(), memoria.position()
                     )
                     # SEGUNDA CHANCE de descobrir o nick. No fim do login o mundo
                     # às vezes ainda está carregando e a string do nome não lê --
@@ -1128,19 +1359,25 @@ class AccountSupervisor(threading.Thread):
                         # uma janela batizada com o login por uma versão antiga
                         # passa a se identificar pelo nick -- se o nick for o
                         # desta conta.
-                        self._aceitar_o_personagem_lido(lido, renomear=True)
+                        guardas_da_sessao.aceitar_o_personagem_lido(self, lido, renomear=True)
+                    # PET BUG AQUI, e não junto do F12 lá em cima: este é o
+                    # instante em que o personagem está NO MUNDO de verdade
+                    # (HP e posição legíveis). Antes disso o patch não pega.
+                    chegada_ao_mundo.ao_chegar(self, memoria)
                     break
                 self._sleep_interruptible(1.5)
             else:
                 self._status(
                     "Não consegui ler HP e posição na memória em 30s. O login "
                     "está feito e a conta fica online; o farm só começa quando "
-                    "a leitura funcionar."
+                    "a leitura funcionar. O pet bug NÃO foi aplicado (sem "
+                    "personagem confirmado no mundo)."
                 )
         finally:
             memoria.close()
 
-        if self.config.minimize_clients:
+        if (self.config.minimize_clients
+                and win32process.GetWindowThreadProcessId(self.hwnd)[1] == self.pid):
             import win32con
             win32gui.ShowWindow(self.hwnd, win32con.SW_MINIMIZE)
 
@@ -1153,6 +1390,9 @@ class AccountSupervisor(threading.Thread):
             pause_event=self.pause_event,
         )
         ctx.char_name = char_name
+        tab_pelo_jogo.ligar(ctx.input, lambda: ctx.pid,
+                            lambda: ctx.settings.keys.next_target, ctx)  # BC/HH/PCP/Hollow
+        ctx.caves_em_andamento = vars(self).setdefault("_caves_abertas", set())  # vive ao relogin
 
         # GUARDA A REFERÊNCIA para o modo APP poder anotar a queda no MESMO
         # contexto que o `_run_session` lê depois. Não é o APP passando a
@@ -1163,6 +1403,10 @@ class AccountSupervisor(threading.Thread):
         self._ctx_atual = ctx
 
         try:
+            # Vigia dos timers do cliente (`core/limpeza_de_timers`): aqui, e não
+            # no laço da memória, para nascer mesmo com leitura lenta; o `finally` o para.
+            self._zelador = limpeza_de_timers.Zelador.da_sessao(
+                getattr(self, "_zelador", None), self.pid, self.log)
             self._operate(ctx)
         except (Disconnected, ClientClosed):
             # AQUI, e não no `except` lá de cima, por UMA razão: este é o
@@ -1174,7 +1418,12 @@ class AccountSupervisor(threading.Thread):
             raise
         finally:
             self.total_runs += ctx.runs_completed
+            if getattr(self, "_zelador", None):
+                self._zelador.parar()
             ctx.close()
+            # A fase da sessão morta não carimba o relogin (S04-08); o
+            # `_registrar_queda`, no `except` acima, já a leu.
+            logmodo.limpar()
 
     # -- a Fada da HH ------------------------------------------------------
 
@@ -1217,20 +1466,11 @@ class AccountSupervisor(threading.Thread):
         """
         from .hh.fada import FadaDaHH
 
-        def selecionar_o_lider() -> bool:
-            """Clica no retrato do líder no painel do time.
-
-            O slot é descoberto pelo NICK, com o mesmo mecanismo que a Fada do
-            APP usa -- ver `_slot_do_nick_no_painel`.
-            """
-            slot = self._slot_do_nick_no_painel(ctx, lider.last_char_name)
-            if slot is None:
-                return False
-            ponto = getattr(ctx.coords, f"team_member_{slot + 1}", None)
-            if ponto is None:
-                return False
-            ctx.click(ponto)
-            return True
+        # O slot é descoberto pelo NICK, com o mesmo mecanismo que a Fada do
+        # APP usa -- ver `_slot_do_nick_no_painel`.
+        selecionar_o_lider = selecionador_do_lider(
+            ctx, lider.last_char_name,
+            lambda nick: self._slot_do_nick_no_painel(ctx, nick))
 
         fada = FadaDaHH(
             ctx,
@@ -1294,7 +1534,7 @@ class AccountSupervisor(threading.Thread):
     def _registrar_queda(self, ctx: BotContext) -> bool:
         """Grava a queda no histórico que a interface mostra. Devolve se HOUVE queda.
 
-        A resposta é o que `_a_queda_esta_confirmada` usa para decidir se fecha
+        A resposta é o que `guardas_da_sessao.a_queda_esta_confirmada` usa para decidir se fecha
         o jogo: `False` = foi leitura ruim, não queda.
 
         SÓ QUEDA DE VERDADE DO JOGO. `Disconnected` também é levantada por
@@ -1324,10 +1564,11 @@ class AccountSupervisor(threading.Thread):
                     return False
                 queda = (anuncio[0], anuncio[1])
             houve = True
+            emprestimo.na_queda(self.config, self.account, self.log)  # Hollow c/ emprestada
             ctx.ultima_queda = None
             chave, quadro = queda
-            rodando = (time.time() - ctx.stats.started_at
-                       if ctx.stats.started_at else None)
+            rodando = (time.time() - self._sessao_desde
+                       if self._sessao_desde else None)
 
             # LER A MEMÓRIA DE UM PROCESSO QUE PODE JÁ TER MORRIDO: o vigia
             # global mata de OUTRA thread, então o cliente pode não estar mais
@@ -1357,23 +1598,27 @@ class AccountSupervisor(threading.Thread):
                            exc_info=True)
         return houve
 
-    def _a_queda_esta_confirmada(self) -> bool:
-        """Há queda DE VERDADE? Só ela autoriza fechar o jogo (A2, 27/09/2026).
+    def _registrar_queda_no_login(self) -> None:
+        """O cliente morreu com a sessão ainda no login (`ClientClosed`). S05-06.
 
-        Queda anotada pelo watchdog/vigia (`_registrar_queda`), ou processo,
-        janela ou a caixa de conexão na avaliação de saúde de agora. Leitura
-        ruim com o cliente vivo não é queda; "não sei" não mata. O porquê:
-        docs/INVARIANTES.md, "Login e relogin".
+        Sem isto a queda só somava relogin e sumia do Histórico. O detalhe (qual
+        tela, quem fechou) vai nas últimas linhas de log que o cartão carrega.
+        Fora do login a fase é a da rotina. Nunca levanta (mesma regra de
+        `_registrar_queda`): o relogin vem antes do histórico.
         """
-        if self._queda_confirmada or not self.pid or not self.hwnd:
-            return True
         try:
-            motivo, _quadro = avaliar_saude(
-                self.pid, self.hwnd, bool(win32gui.IsWindow(self.hwnd)),
-                TemplateLibrary(Path("data") / "templates"))
+            no_login = getattr(self, "_login_em_curso", False)
+            fase = "LOGIN" if no_login else logmodo.contexto_atual().get("fase")
+            # No login o relogin NÃO conta (decisão de 30/09, `_contar_relogin`):
+            # o cartão sai sem número, para não dizer um relogin que não houve.
+            quedas.registrar(
+                conta=self.account.login, personagem=self.account.char_name,
+                motivo="login", fase=fase,
+                relogin=None if no_login else self.relogin_count, pid=self.pid)
         except Exception:
-            return False
-        return motivo is not DcReason.NONE
+            self.log.debug("Não consegui registrar a queda do login no "
+                           "histórico", exc_info=True)
+
 
     def _operate(self, ctx: BotContext) -> None:
         """Opera a conta logada, respeitando o farm ligado/desligado ao vivo.
@@ -1392,12 +1637,13 @@ class AccountSupervisor(threading.Thread):
         # vez que alguém pede e guarda: o estado dela (em que trecho a run está)
         # tem que sobreviver entre voltas do laço.
         self._hh: HHRoutine | None = None
+        self._rotinas_de_grupo: dict = {}   # PCP, Hollow e CWC: preguiçosas, como a HH
         watchdog = Watchdog(ctx)
         aceitador = InviteAcceptor(ctx)
         anunciado: str | None = None
         self.stats = ctx.stats
 
-        if ctx.settings.accept_team_invites:
+        if self.config.e_conta_de_reset(self.account):
             self._status("Conta de reset: aceitando convites de time")
 
         avisou_memoria = False
@@ -1406,20 +1652,26 @@ class AccountSupervisor(threading.Thread):
             ctx.raise_if_stopped()
 
             # CONTA PARADA -- personagem errado ou freio da morte -- fica online,
-            # antes de qualquer farm ou APP (`_motivo_da_parada`). A saúde da
+            # antes de qualquer farm ou APP (`guardas_da_sessao.motivo_da_parada`). A saúde da
             # janela continua sendo conferida, como no ramo ocioso: uma queda
             # reloga, e o relogin confere o personagem de novo.
-            parada = self._motivo_da_parada()
+            parada = guardas_da_sessao.motivo_da_parada(self)
             if parada is not None:
                 if anunciado != parada:
                     anunciado = parada
-                    self._status(f"Parada: {parada}", erro=True)
+                    self._status("Parada: %s", parada, erro=True)
                 reason = watchdog.check(ctx.snapshot())
                 if reason is not DcReason.NONE:
                     raise Disconnected(reason.value)
                 ctx.tick(2.5)
                 continue
 
+            if self.account.settings.fada_livre.enabled:   # antes do APP: `fada_livre/montagem`
+                anunciado = fada_livre_montagem.operar(self, ctx, anunciado)
+                continue
+            if self.account.settings.damage.enabled:   # idem: `damage/montagem`
+                anunciado = damage_montagem.operar(self, ctx, anunciado)
+                continue
             # MODO APP: sistema separado, e o primeiro a ser consultado.
             #
             # Ligar a caixa "Ativar o modo APP nesta conta" é o comando para rodar
@@ -1442,8 +1694,15 @@ class AccountSupervisor(threading.Thread):
             # Aceitar convites é a função da conta de reset e não depende de
             # mais nada estar ligado. Fica no topo do laço, antes de qualquer
             # decisão sobre farm.
-            if ctx.settings.accept_team_invites:
+            if self.config.e_conta_de_reset(self.account):
                 aceitador.check_and_accept()
+
+            # A FADA DO PCP: convocada pelo líder de PCP (`pcp/equipe.py`).
+            lider_do_pcp = equipe_pcp.lider_da_fada(self.config, self.account)
+            if lider_do_pcp is not None:
+                anunciado = "fada-pcp"
+                fada_pcp.rodar(self, ctx, lider_do_pcp, aceitador.check_and_accept)
+                continue
 
             # A FADA DA HH VEM ANTES DE TUDO -- ela é CONVOCADA.
             #
@@ -1459,7 +1718,7 @@ class AccountSupervisor(threading.Thread):
                 if anunciado != "fada-hh":
                     anunciado = "fada-hh"
                     self._status(
-                        f"Fada da HH de {lider_da_hh.login}: acompanho e curo")
+                        "Fada da HH de %s: acompanho e curo", lider_da_hh.login)
                 if not ctx.memory.critical_ok():
                     # A Fada precisa saber quem está no time, onde cada um está
                     # no painel e quanta vida tem. Sem memória ela clicaria às
@@ -1515,6 +1774,41 @@ class AccountSupervisor(threading.Thread):
                     return
                 continue
 
+            # O PCP E O HOLLOW VÊM DEPOIS DA HH E ANTES DA BC (mesma ordem de
+            # `Account.cave_ligada`). As funções são exclusivas na tela; a ordem
+            # só decide o que roda se um arquivo editado à mão trouxer duas.
+            cave = self.account.cave_ligada
+            if cave in ROTINAS_DE_GRUPO:
+                if not ctx.memory.critical_ok():
+                    if not avisou_memoria:
+                        avisou_memoria = True
+                        self._status(
+                            "%s pedido, mas NÃO consigo ler a memória do cliente. Mantendo a conta online e verificando.",
+                            cave.upper())
+                    # PERGUNTA em vez de dormir: sai no instante em que a
+                    # memória volta a ser legível.
+                    espera.ate(ctx.memory.critical_ok, ctx=ctx, teto=2.5,
+                               passo=0.5, o_que=f"memória legível ({cave})")
+                    continue
+                avisou_memoria = False
+                if anunciado != cave:
+                    anunciado = cave
+                    self._status("%s LIGADO", cave.upper())
+                rotina_de_grupo = (self._rotinas_de_grupo.get(cave)
+                                   or ROTINAS_DE_GRUPO[cave](ctx))
+                self._rotinas_de_grupo[cave] = rotina_de_grupo
+                rotina_de_grupo.run(
+                    max_runs=self.max_runs,
+                    should_continue=lambda: (
+                        self.config.funcao_ativa_da_conta(self.account) == cave
+                        and not self.stop_event.is_set()
+                        and ctx.memory.critical_ok()
+                    ),
+                )
+                if self.max_runs is not None and ctx.runs_completed >= self.max_runs:
+                    return
+                continue
+
             quer_farmar = self.account.bc_farm
             memoria_ok = ctx.memory.critical_ok()
 
@@ -1557,15 +1851,10 @@ class AccountSupervisor(threading.Thread):
                 routine.run(
                     max_runs=self.max_runs,
                     should_continue=lambda: (
-                        self.account.bc_farm
+                        # Ligar outra cave ou o APP com o BC rodando devolve o
+                        # controle no próximo ponto seguro da rotina.
+                        self.config.funcao_ativa_da_conta(self.account) == CAVE_BC
                         and not self.stop_event.is_set()
-                        # Ligar a HH com o BC rodando devolve o controle no
-                        # próximo ponto seguro -- a HH tem precedência.
-                        and not self.account.hh_farm
-                        # Ligar o modo APP com o farm rodando devolve o controle
-                        # no próximo ponto seguro da rotina, em vez de os dois
-                        # disputarem o teclado.
-                        and not self.account.settings.app.enabled
                         and ctx.memory.critical_ok()
                     ),
                 )
@@ -1583,7 +1872,7 @@ class AccountSupervisor(threading.Thread):
                 # segundo em que ninguém está tentando entrar. Um segundo de laço
                 # dá o "clique dois segundos depois" que o convite pede, contando
                 # o tempo de a caixa aparecer.
-                if ctx.settings.accept_team_invites:
+                if self.config.e_conta_de_reset(self.account):
                     ctx.tick(0.5)
                 else:
                     ctx.tick(2.5 if estado_desejado == "aguardando memória" else 1.5)
@@ -1612,7 +1901,8 @@ class AccountSupervisor(threading.Thread):
         Ver `docs/INVARIANTES.md`, seção "Time do APP".
         """
         login = self.config.lider_do_time_do_app(self.account.login)
-        if not login or self.account.farms:
+        st = self.account.settings
+        if not login or self.account.farms or st.fada_livre.enabled or st.damage.enabled:
             return None
         lider = next((c for c in self.config.accounts if c.login == login), None)
         if lider is None or lider.farms or not lider.settings.app.enabled:
@@ -1671,6 +1961,11 @@ class AccountSupervisor(threading.Thread):
         login continua gravado no `config.json` -- ela volta ao time sozinha
         quando o farm for desligado.
         """
+        equipe = (equipe_pcp.logins_da_equipe(self.config, self.account)
+                  or papeis_hollow.logins_do_grupo(self.config, self.account)
+                  or contas_da_cwc(self.config, self.account))
+        if equipe:
+            return equipe          # time de PCP, grupo do Hollow ou da CWC
         dono = self._dono_da_macro()
         logins = [dono.login, *dono.settings.app.time_logins]
         por_login = {c.login: c for c in self.config.accounts}
@@ -1688,6 +1983,10 @@ class AccountSupervisor(threading.Thread):
             return True
         return bool(self.account.settings.app.time_logins) and len(
             self._membros_do_time()) > 1
+
+    def _posicao_perfeita(self) -> bool:
+        """Flag `app.posicao_perfeita`: a do LÍDER no time, a da própria conta sem time."""
+        return bool(self._dono_da_macro().settings.app.posicao_perfeita)
 
     # -- a Fada ------------------------------------------------------------
 
@@ -1720,37 +2019,15 @@ class AccountSupervisor(threading.Thread):
     def achar_o_convite_de_reviver(self) -> tuple[int, int] | None:
         """Onde clicar para ACEITAR o reviver da Fada, ou `None` se não há convite.
 
-        ESTA É A ÚNICA LEITURA DE TELA DO CICLO DA MORTE, e ela existe porque as
-        duas janelas ficam a 133 px uma da outra: a de trás ("revive at birth
-        place") tira o personagem do spot e cobra mais Exp. Clique cego ali é
-        caro demais; o template é o que separa uma da outra.
-
-        O ponto devolvido é o do "Ok" do convite, calculado a partir de ONDE o
-        template casou -- e não de uma coordenada fixa. Assim o clique acompanha
-        a janela em vez de depender da aritmética de quem recortou o print.
+        A leitura mora em `core/caixas_do_reviver.ok_do_convite_da_fada`
+        (promovida em 22/10/2026: o ciclo da morte do PCP também a usa).
         """
-        from ..core.vision import capture_window, find_template
+        from ..core.caixas_do_reviver import ok_do_convite_da_fada
 
-        if self._tpl_convite is None:
-            biblioteca = TemplateLibrary(Path("data") / "templates" / "entrada")
-            self._tpl_convite = biblioteca.load("convite_reviver.png")
-            if self._tpl_convite is None:
-                self.log.warning(
-                    "Sem o template do convite de reviver — não vou clicar às "
-                    "cegas numa tela com dois Ok.")
-                return None
-        quadro = capture_window(self.hwnd)
-        if quadro is None:
-            return None
-        centro = find_template(quadro, self._tpl_convite,
-                               threshold=LIMIAR_DO_CONVITE)
-        if centro is None:
-            return None
-        return (centro[0] + DO_CENTRO_ATE_O_OK[0],
-                centro[1] + DO_CENTRO_ATE_O_OK[1])
+        return ok_do_convite_da_fada(self.hwnd, self.log)
 
-    def abrir_a_bolsa_e_apagar(self, tecla: str,
-                               continuar: Callable[[], bool] | None = None) -> int:
+    def abrir_a_bolsa_e_apagar(self, tecla: str, continuar: Callable[[], bool] | None = None,
+                               parada_extra: Callable[[], bool] | None = None) -> int:
         """Abre a bolsa e apaga o lixo. UMA receita, dois chamadores.
 
         `continuar` é o freio de quem chamou: devolvendo `False` no meio, a
@@ -1774,6 +2051,7 @@ class AccountSupervisor(threading.Thread):
             config=self.config, account=self.account,
             pid=self.pid, hwnd=self.hwnd,
             stop_event=self.stop_event, pause_event=self.pause_event)
+        ctx.parada_extra = parada_extra   # só o APP (a Fada tem o freio dela); 08/11/2026
         try:
             # DEVOLVE O QUE O DELETADOR DISSE. `deletador.BOLSA_NAO_ABRIU` é a
             # segunda testemunha do teclado mudo -- ver `core/teclado_mudo.py`.
@@ -1814,23 +2092,26 @@ class AccountSupervisor(threading.Thread):
             return None
 
     def _publicar_o_proprio_id(self, memoria, entrada, log) -> None:
-        """Aperta a auto-seleção, lê o `TARGET_ID` e publica no mural.
+        """Publica no mural o próprio id de entidade -- MEMÓRIA PRIMEIRO.
 
-        É a peça que a medição de 28/08/2026 revelou: a memória NÃO descreve um
-        alvo que é jogador (nome e vida vêm nulos), mas o `TARGET_ID` responde,
-        e a tecla de auto-seleção põe o id da própria conta nele.
-
-        Sem isso a Fada não tem como confirmar em quem clicou -- e o invariante
-        é que id que não bate não cura. Ou seja: sem publicar, esta conta
-        simplesmente não é curável.
+        `meu_id()` lê `PLAYER_BASE+0x8` sem tecla (15/11/2026: certo nas 4
+        contas). O F1 + `TARGET_ID` é RESERVA: com mob na mira ele leu o alvo
+        ANTERIOR e a Fada recusou a conta 6 min (docs/decisoes/fada.md).
         """
         from . import mural
-
+        try:
+            ident = memoria.meu_id()
+        except Exception:
+            ident = None
+        if ident:
+            mural.publicar_id(self.account.login, ident)
+            log.info("Meu id no time é %s (memória; publicado no mural).", ident)
+            return
         tecla = (getattr(self.account.settings.keys, "self_target", "") or "").strip()
         if not tecla:
-            log.warning("Sem tecla de auto-seleção configurada: esta conta não "
-                        "poderá ser curada pela Fada (não há como confirmar o "
-                        "clique). Configure-a em Editar conta > Teclas.")
+            log.warning("Selecionar a si mesmo não tem tecla simples no jogo "
+                        "(System > Keys Setting): esta conta não poderá ser "
+                        "curada pela Fada, porque não há como confirmar o clique.")
             return
         try:
             entrada.key(tecla)
@@ -1917,9 +2198,11 @@ class AccountSupervisor(threading.Thread):
         # TRAVA DE POSIÇÃO: salva a posição base IMEDIATAMENTE ao iniciar o APP,
         # usando a mesma leitura do diagnóstico (Memory.position()). Isso garante
         # que a posição seja salva no config mesmo se o resto da inicialização
-        # falhar ou o processo for morto. Só no arranque, não no relogin.
-        if app.travar_posicao:
-            self._capturar_a_base_do_app(app, memoria_do_pet, log,
+        # falhar ou o processo for morto. Só no arranque, não no relogin. Com a
+        # COORDENADA FIXA (16/10/2026), ela é a base e não se fotografa nada.
+        if app.travar_posicao and not posicao_fixa.aplicar_no_arranque(
+                self, app, memoria_do_pet, log):
+            _capturar_a_base_do_app(self, app, memoria_do_pet, log,
                                          "diagnóstico direto")
 
         def pet_ativo() -> bool | None:
@@ -1965,13 +2248,11 @@ class AccountSupervisor(threading.Thread):
             entrada = _Input(self.hwnd)
             largura, altura = entrada.client_size()
             ponto = coords_for_size(largura, altura).hotbar_page_up
-            tecla = getattr(
-                self.account.settings.keys, "hotbar_page_1", "") or ""
 
-            def garantir_barra() -> None:
+            def garantir_barra() -> None:   # a tecla lida na hora: o jogo pode trocá-la
                 hotbar.ir_para_a_pagina_1(
-                    lambda p: entrada.left_click(p[0], p[1]), ponto,
-                    apertar=entrada.key, tecla=tecla)
+                    lambda p: entrada.left_click(p[0], p[1]), ponto, apertar=entrada.key,
+                    tecla=self.account.settings.keys.hotbar_page_1 or "", pid=self.pid)
 
             garantir_barra()
         except Exception as exc:
@@ -1985,22 +2266,14 @@ class AccountSupervisor(threading.Thread):
         # só `core.inputs` e não sabe o que é `BotContext`, inventário ou
         # template. Quem sabe é este arquivo, que já cria o contexto para o BC.
         #
-        # A tecla do inventário é a da aba TECLAS (`KeyBinds.inventory`), a mesma
-        # que o BC usa no `package_courage`: teclas descrevem o JOGO, não o
-        # ecossistema, e são a única coisa que os dois compartilham.
+        # A tecla do inventário vem do jogo e é lida a cada limpeza, que antes relê
+        # as teclas: é o ponto de releitura do APP (`chegada_ao_mundo`).
+        continuar_app = partial(posicao_fixa.app_continua, self, app)  # parada imediata, 08/11/2026
         limpar_a_bolsa: Callable[[], None] | None = None
         try:
             from .app import deletador
-
-            tecla_do_inventario = (
-                getattr(self.account.settings.keys, "inventory", "") or "")
-            if deletador.ATIVADO and tecla_do_inventario:
-                def limpar_a_bolsa() -> int:
-                    return self.abrir_a_bolsa_e_apagar(tecla_do_inventario)
-            elif not tecla_do_inventario:
-                log.info(
-                    "Limpeza da bolsa desligada: a tecla de Inventário não está "
-                    "configurada na aba Teclas.")
+            if deletador.ATIVADO:
+                limpar_a_bolsa = chegada_ao_mundo.limpeza_que_rele_as_teclas(self, continuar_app)
         except Exception as exc:
             limpar_a_bolsa = None
             log.warning("Não consegui preparar a limpeza da bolsa: %s", exc)
@@ -2009,7 +2282,7 @@ class AccountSupervisor(threading.Thread):
         # entre execuções. O executor AGORA move o personagem de volta andando pelo
         # minimapa se ele sair da base. A base é salva no config a cada início do APP
         # PEDIDO PELO USUÁRIO -- Iniciar, ou religar o APP -- e restaurada do config
-        # no relogin (`_capturar_a_base_do_app`), permitindo que o usuário mude o
+        # no relogin (`time_do_app.capturar_a_base_do_app`), permitindo que o usuário mude o
         # ponto base apenas parando e reiniciando o APP.
         base_pos: tuple[int, int] | None = None
         if app.travar_posicao:
@@ -2051,13 +2324,14 @@ class AccountSupervisor(threading.Thread):
         # que não vai ter erro"*.
         if app.travar_posicao:
             _publicar_a_ancora(self, base_pos)
-            ancora = _ancora_do_lider(self)
+            ancora = _ancora_do_lider(self, continuar=continuar_app)
             if ancora is not None:
                 base_pos = ancora
                 app._base_pos_x, app._base_pos_y = ancora
                 self.config.save()
                 log.info("Trava de posição: base do config trocada pela âncora "
                          "do líder %s.", ancora)
+                posicao_fixa.ir_ao_spot_ou_anotar(self, ancora, log)  # o membro vai também
 
         # Centro do minimapa para cliques de movimento (trava de posição).
         minimap_center: tuple[int, int] | None = None
@@ -2157,7 +2431,7 @@ class AccountSupervisor(threading.Thread):
         #
         # O portão continua valendo para o que ele foi feito: as leituras do
         # PERSONAGEM (vida, batalha, sentado, posição, pet).
-        alvo_hibrido = TargetHybrid(logger=log)
+        alvo_hibrido = self._alvo_hybrid
 
         def alvo_atual() -> dict | None:
             """Nome, HP exato, nível e posição -- a MESMA leitura do BC."""
@@ -2175,7 +2449,28 @@ class AccountSupervisor(threading.Thread):
 
         teclas = self.account.settings.keys
 
-        def avisar_a_fada(vida: float) -> None:
+        def cura_sem_parar(vida: float) -> bool:
+            """CURA CONTÍNUA do líder: peço e sigo atacando. `True` = o modo vale.
+
+            Decisão do usuário (25/11/2026): entra abaixo do "pedir cura" e
+            fica na fila até o "parar a cura"; a Fada repassa a Cure Spell a
+            cada 8 s (`fada_sem_parar`). Sem Fada de pé o modo não vale, e tudo
+            volta ao fluxo de hoje.
+            """
+            app = self._dono_da_macro().settings.app
+            fada_login = self._fada_do_meu_time()
+            if not (app.cura_sem_parar and fada_login and mural.fada_de_pe(fada_login)):
+                return False
+            eu = self.account.login
+            if vida >= float(app.cura_parar_pct):
+                mural.cancelar_pedido(eu)
+            elif vida < float(app.cura_pedir_pct) or mural.pedido_de(eu) is not None:
+                mural.publicar_estado(eu, max_hp=_seguro_max_hp(),
+                                      nick=(self.account.last_char_name or "").strip())
+                mural.pedir_cura(eu, vida)
+            return True
+
+        def avisar_a_fada(vida: float) -> bool:
             """EM BATALHA o dano não para para esperar cura -- ele só AVISA.
 
             É o outro lado da ambulância (`fada._quem_esta_critico`): a Fada só
@@ -2192,14 +2487,17 @@ class AccountSupervisor(threading.Thread):
             ficaria na fila depois de a poção resolver, e a Fada iria clicar num
             retrato de alguém com vida cheia.
             """
+            if cura_sem_parar(vida):
+                return True       # a cura contínua já pediu (ou retirou)
             fada_login = self._fada_do_meu_time()
             if not fada_login or not mural.fada_de_pe(fada_login):
-                return
+                return False
             pedir = float(self._dono_da_macro().settings.app.cura_pedir_pct)
             if vida <= hp_critico(pedir):
                 mural.pedir_cura(self.account.login, vida)
             elif vida >= pedir:
                 mural.cancelar_pedido(self.account.login)
+            return False
 
         def chamar_a_fada(vida: float) -> bool:
             """Pede cura à Fada do time e espera. `False` = não há Fada, beba poção.
@@ -2266,7 +2564,7 @@ class AccountSupervisor(threading.Thread):
 
             venci_em = time.monotonic() + TETO_DA_ESPERA_PELA_FADA
             try:
-                while not self.stop_event.is_set():
+                while continuar_app():     # parada imediata, 08/11/2026
                     if mural.fada_desistiu_de(self.account.login):
                         mural.esquecer_desistencia(self.account.login)
                         log.warning("A Fada %s desistiu de mim — vou de poção.",
@@ -2319,13 +2617,13 @@ class AccountSupervisor(threading.Thread):
                         # tentativa saiu errada (o campo lido era o MÁXIMO, e a
                         # Fada concluía "já está com 100%" sem curar nada).
                         #
-                        # `pedir_cura` preserva a hora do primeiro pedido, então
-                        # republicar NÃO manda a vítima para o fim da fila.
+                        # `pedir_cura` preserva a hora do 1º pedido (o lugar na fila).
                         mural.pedir_cura(self.account.login, atual)
                         if atual >= alvo:
                             log.info("Curado pela Fada (%.0f%%). Voltando à "
                                      "macro.", atual)
                             return True
+                    pulso_do_time()   # fora do time a Fada não me cura: aceito o convite aqui
                     time.sleep(0.2)
             finally:
                 mural.cancelar_pedido(self.account.login)
@@ -2341,7 +2639,8 @@ class AccountSupervisor(threading.Thread):
         # `time_do_app.aceitador_do_seguidor`: o `InviteAcceptor` vive num ramo
         # do laço que o modo APP nunca alcança, e a macro precisa aceitar
         # convite sem sair dela.
-        _aceitar_convite, _fechar_o_aceitador = _aceitador_do_seguidor(self)
+        _aceitar_convite, _fechar_o_aceitador = _aceitador_do_seguidor(self, continuar_app)
+        vigia_do_sozinho = sozinho.VigiaDoSozinho(self, memoria_do_pet, fada=False, log=log)
 
         def pulso_do_time() -> None:
             """ESTOU DE PÉ + ACEITO CONVITE, na cadência das esperas fatiadas.
@@ -2357,6 +2656,9 @@ class AccountSupervisor(threading.Thread):
             _publicar_que_estou_de_pe(self, memoria_do_pet)
             if _aceitar_convite is not None:
                 _aceitar_convite()
+            censo_de_mobs.observar(self.account.login, memoria_do_pet)  # só lê
+            vigia_do_sozinho.pulsar()   # presença + "fiquei sozinho" (levanta)
+            _montar_time_do_app(self, memoria_do_pet, em_batalha(), so_se_mudou=True)
 
         def antes_de_cada_volta() -> None:
             """SINAL DE VIDA do seguidor + a barra de atalhos, por volta.
@@ -2374,9 +2676,10 @@ class AccountSupervisor(threading.Thread):
             """A fábrica. Recebe o executor porque a cura precisa dos métodos
             dele para voltar ao ponto inicial -- ver o parâmetro `cura` do
             `ExecutorDeMacro` para o porquê de ser fábrica e não objeto."""
-            from .app.cura import CuraDoApp
+            from .app.fada_dano import CuraDaFada
 
-            return CuraDoApp(
+            return CuraDaFada(
+                conta=self.account, memoria=memoria_do_pet,
                 log=log,
                 vida_pct=vida_pct,
                 em_batalha=em_batalha,
@@ -2390,11 +2693,10 @@ class AccountSupervisor(threading.Thread):
                 # E EM BATALHA ELA É AVISADA SEM SER ESPERADA -- ver `socorro`.
                 avisar_a_fada=(avisar_a_fada if self._tem_time_do_app()
                                else None),
-                # A BARRA DA TELA MANDA no gatilho -- e em time é a do líder.
-                pedir_pct=lambda: float(
-                    self._dono_da_macro().settings.app.cura_pedir_pct),
-                parar_pct=lambda: float(
-                    self._dono_da_macro().settings.app.cura_parar_pct),
+                # A BARRA DA TELA MANDA no gatilho -- e em time é a do líder;
+                # sem a Fada online, menos o aprendido (`bot/barras_do_time`).
+                pedir_pct=lambda: barras_do_time.pedir(self),
+                parar_pct=lambda: barras_do_time.parar(self),
                 # A TECLA DE POÇÃO É A DE FORA DE BATALHA. Medição do usuário:
                 # personagens que rodam APP usam só essa, e ela NÃO funciona em
                 # combate -- por isso a cura espera sair de batalha.
@@ -2407,7 +2709,7 @@ class AccountSupervisor(threading.Thread):
                 # A tecla de sentar é GLOBAL de propósito: descreve o JOGO, não
                 # o ecossistema, como o resto das teclas.
                 tecla_de_sentar=lambda: teclas.sit,
-                continuar=lambda: not self.stop_event.is_set(),
+                continuar=continuar_app,   # parada imediata, 08/11/2026
                 # A CURA É O TRECHO MAIS LONGO DO APP: cinco poções de 15 s são
                 # 75 s sem uma volta de macro, e nesses 75 s a conta sumia do
                 # mural e não atendia convite. Ver `cura._passo`.
@@ -2418,9 +2720,8 @@ class AccountSupervisor(threading.Thread):
         cave = self.account.cave_ligada
         if cave:
             self._status(
-                f"O farm da {cave.upper()} também está ligado nesta conta. Os "
-                "dois disputariam o teclado, então o modo APP tem preferência e "
-                "o farm fica parado enquanto ele estiver ligado."
+                "O farm da %s também está ligado nesta conta. Os dois disputariam o teclado, então o modo APP tem preferência e o farm fica parado enquanto ele estiver ligado.",
+                cave.upper()
             )
 
         # ================================================================
@@ -2560,6 +2861,10 @@ class AccountSupervisor(threading.Thread):
             com o bot rodando passa a valer sem religar nada.
             """
             dono = self._dono_da_macro()
+            modo = dono.settings.app.time_modo
+            # Em modo individual cada conta mantém seu ritmo e seu alvo.
+            if modo == "individual":
+                modo = "copiar"
             return SincroniaDoTime(
                 ex,
                 login=self.account.login,
@@ -2567,11 +2872,21 @@ class AccountSupervisor(threading.Thread):
                 # O MODO É DO LÍDER: é ele quem monta o time, e um seguidor com
                 # modo próprio faria duas contas do mesmo time discordarem
                 # sobre o que "sincronizado" significa.
-                modo=dono.settings.app.time_modo,
+                modo=modo,
                 membros=self._membros_do_time,
                 max_hp=max_hp_do_time,
                 log=log,
+                sozinho=vigia_do_sozinho if memoria_do_pet else None,
             )
+
+        def conta_dona_da_macro():
+            dono = self._dono_da_macro()
+            return (self.account
+                    if dono.settings.app.time_modo == "individual"
+                    else dono)
+
+        def fonte_dos_passos():
+            return conta_dona_da_macro().settings.app.passos_ativos
 
         def montar_o_ciclo_da_morte(executor_do_app):
             """As peças do `CicloDaMorte`. Fábrica, como a cura e a Fada.
@@ -2593,19 +2908,8 @@ class AccountSupervisor(threading.Thread):
             # do LÍDER -- e a leitura é feita a cada volta, então editar a
             # macro do líder com o time rodando vale na largada seguinte, o
             # mesmo contrato que `app.enabled` já tem.
-            fonte_dos_passos=lambda: self._dono_da_macro().settings.app.passos_ativos,
-            continuar=lambda: (
-                not self.stop_event.is_set()
-                # O freio da morte vence até a convocação do líder.
-                and not self._freio_da_morte
-                # Ou a caixa desta conta, OU a convocação do líder. É isto que
-                # faz o seguidor parar quando o líder desliga o modo APP.
-                and (app.enabled or self._lider_do_time() is not None)
-                # Janela fechada: parar de mandar tecla para um destino que não
-                # existe mais. Quem decide reabrir o cliente é o laço de vida,
-                # como em qualquer outra queda.
-                and bool(win32gui.IsWindow(self.hwnd))
-            ),
+            fonte_dos_passos=fonte_dos_passos,
+            continuar=lambda: posicao_fixa.app_continua(self, app),
             log=log,
             pausado=lambda: self.pause_event.is_set(),
             pet_ativo=pet_ativo,
@@ -2632,6 +2936,7 @@ class AccountSupervisor(threading.Thread):
             grade_da_comida=_grade_da_comida_do_app,
             gravar_grade_da_comida=self._gravar_grade_da_comida_do_app,
             antes_da_volta=antes_de_cada_volta,
+            catar_o_chao=LootDoChao(lambda: getattr(self, "_ctx_atual", None)).cuidar,
             conferir_saude=conferir_saude,
             declarar_queda=declarar_queda,
             pulso_do_time=pulso_do_time,
@@ -2647,6 +2952,8 @@ class AccountSupervisor(threading.Thread):
             base_pos=base_pos,
             travar_posicao=app.travar_posicao,
             shuffle_apos_n_voltas=app.shuffle_apos_n_voltas,
+            # A LONJURA é a do líder no time (25/11/2026), lida ao vivo da tela.
+            raio_do_perimetro=lambda: self._dono_da_macro().settings.app.raio_do_perimetro,
             # A CURA e o ALVO. Sem memória legível a cura fica inerte e o APP
             # roda exatamente como antes -- é o mesmo contrato do pet.
             cura=montar_cura if memoria_do_pet is not None else None,
@@ -2687,7 +2994,7 @@ class AccountSupervisor(threading.Thread):
             # tem como ser respondida, e o executor nem a faz.
             alvo_e_aliado=alvo_e_aliado if self._tem_time_do_app() else None,
             espera_depois_do_tab_ms=lambda: (
-                self._dono_da_macro().settings.app.espera_depois_do_tab_ms),
+                conta_dona_da_macro().settings.app.espera_depois_do_tab_ms),
             # ==========================================================
             # A SEGUNDA PORTA: A VIDA DO ALVO PELA TELA
             # ==========================================================
@@ -2707,7 +3014,12 @@ class AccountSupervisor(threading.Thread):
             vida_do_alvo_pela_tela=(
                 (lambda: alvo_hibrido.vida_pela_tela(self.hwnd))
                 if memoria_do_pet is not None else None),
+            # UM POR CONTA, que atravessa o relogin: é o que faz valer o teto
+            # de relogins do teclado mudo (achado A5, 27/09/2026).
+            teclado_mudo_da_conta=self._teclado_mudo_da_conta,
         )
+        tab_pelo_jogo.ligar(executor.input, lambda: self.pid, lambda: teclas.next_target,
+                            usar_o_jogo=lambda: not self._teclado_mudo_da_conta.suspeita())
 
         # Se não temos posição base salva no config e travar_posicao está ligado,
         # lê da memória AGORA e persiste imediatamente. Assim, mesmo se o processo
@@ -2715,7 +3027,7 @@ class AccountSupervisor(threading.Thread):
         # O executor também salva a base se vier None, mas fazemos aqui também
         # para garantir que o config seja atualizado antes do executor rodar.
         if app.travar_posicao and base_pos is None:
-            self._capturar_a_base_do_app(app, memoria_do_pet, log,
+            _capturar_a_base_do_app(self, app, memoria_do_pet, log,
                                          "antes do executor")
 
         # O TIME ANTES DA MACRO -- 16/09/2026. *"Quando eu iniciar o APP e for
@@ -2726,8 +3038,11 @@ class AccountSupervisor(threading.Thread):
         # é deste supervisor, que sobrevive ao ligar/desligar do modo APP. Sem
         # isso, religar dentro de 60 s entra na macro sem conferir o time --
         # justo quando o usuário acabou de mexer nele (medido em 19/09/2026).
-        _montar_time_do_app(self, memoria_do_pet, em_batalha(),
-                            no_arranque=True)
+        if not _montar_time_antes_da_macro(self, memoria_do_pet, em_batalha()):
+            # Só o Parar volta False: desde 16/10/2026 o líder convida quem
+            # está de pé e larga com o time que há; quem falta entra pela
+            # cadência (`time_do_app.ESPERAR_O_TIME_COMPLETO_NO_ARRANQUE`).
+            return
 
         # E O SEGUIDOR NÃO SE MEXE ANTES DE ESTAR NO TIME -- 19/09/2026.
         # *"Quando eu starto a função APP por um líder, a primeira coisa que
@@ -2736,20 +3051,23 @@ class AccountSupervisor(threading.Thread):
         # sem esta espera o seguidor larga na frente. O líder passa direto.
         _esperar_o_lider_montar(self, memoria_do_pet, _aceitar_convite,
                                 em_batalha())
+        posicao_fixa.ir_depois_do_time(self, log)  # TIME_ANTES_DA_VIAGEM
 
         try:
-            executor.rodar()
+            with volta_ao_ponto.perfeicao(self._posicao_perfeita):
+                executor.rodar()
         finally:
             if _fechar_o_aceitador is not None:
                 try:
                     _fechar_o_aceitador()
                 except Exception:
                     pass
-            # SAIR DO MURAL. Sem isto a conta que parou continuaria publicada
-            # por `ESTADO_VALIDO_SEGUNDOS`, e nesse intervalo o time esperaria
-            # a largada de quem não está mais lá -- exatamente o "esperar por
-            # quem não vai chegar" que a regra do teto existe para evitar.
+            # SAIR DO MURAL. Sem isto a conta que parou continuaria publicada por
+            # `ESTADO_VALIDO_SEGUNDOS`, com o time esperando a largada dela, e o
+            # pedido de cura sem dono prenderia a Fada até o relogin.
             mural.esquecer_estado(self.account.login)
+            mural.cancelar_pedido(self.account.login)
+            sozinho.presenca_do_time.sair(self.account.login)
             # A ÂNCORA MORRE COM O LÍDER. Deixá-la publicada faria o seguidor
             # que religasse depois ancorar num ponto de uma sessão que acabou --
             # e o líder pode ter mudado de lugar no meio. Em quem não é líder
@@ -2788,34 +3106,6 @@ class AccountSupervisor(threading.Thread):
             self._base_do_app_capturada = False
             self._status("Modo APP desligado")
 
-    def _capturar_a_base_do_app(self, app, memoria, log, origem: str) -> None:
-        """Grava a posição atual como base da trava -- UMA VEZ POR ARRANQUE.
-
-        O relogin não é arranque: a marca só volta a `False` com o APP desligado
-        (e o supervisor nasce de novo a cada Iniciar). Achado C5 (27/09/2026):
-        docs/decisoes/time-do-app.md, "A ÂNCORA VAI PARA O CONFIG TAMBÉM".
-        """
-        if self._base_do_app_capturada:
-            log.info("Trava de posição: relogin -- mantenho a base do config "
-                     "(só o arranque pedido pelo usuário a fotografa).")
-            return
-        if memoria is None:
-            return
-        try:
-            pos = memoria.position()
-            if pos is None:
-                return
-            x, y = pos
-            if x == 0 and y == 0:
-                return
-            app._base_pos_x, app._base_pos_y = x, y
-            self.config.save()
-            self._base_do_app_capturada = True
-            log.info("Trava de posição: base inicial salva no config %s (%s)",
-                     pos, origem)
-        except Exception as exc:
-            log.warning("Trava de posição: falha ao salvar base inicial (%s): %s",
-                        origem, exc)
 
     # -- laço de vida ------------------------------------------------------
 
@@ -2832,8 +3122,8 @@ class AccountSupervisor(threading.Thread):
         # E O PACOTE INTEIRO, uma vez por processo. Aqui e nao no import porque
         # 56 arquivos de teste leem `inspect.getsource` de metodos reais -- um
         # wrapper no lugar do metodo quebraria os 56 de uma vez. Ver
-        # `core/instrumentacao.py`. Idempotente: o segundo supervisor a subir
-        # nao embrulha nada de novo.
+        # `core/instrumentacao.py`. Nao empilha embrulho, mas o supervisor
+        # seguinte reembrulha as APOSENTADAS (voltaram a ser a original).
         instrumentacao.instrumentar_tudo()
 
         # PÕE A CONTA SOB O VIGIA GLOBAL (`bot/sentinela.py`), uma vez, para a
@@ -2843,8 +3133,15 @@ class AccountSupervisor(threading.Thread):
         sentinela.vigiar(
             self.account.login,
             fonte=lambda: (self.pid, self.hwnd),
-            avisar=lambda frase: self._status(frase),
+            avisar=self._status,
             em_sessao=lambda: not self._login_em_curso,
+        )
+        # A FAXINA DE PETS (`bot/faxina_de_pets.py`): mesma fonte, thread própria.
+        faxina_de_pets.vigiar(
+            self.account.login,
+            fonte=lambda: (self.pid, self.hwnd),
+            em_sessao=lambda: not self._login_em_curso,
+            fix_1=lambda: patch_do_cliente.FIX_1 in self.config.pet_fixes(),
         )
 
         self.tentativas_de_login = 0
@@ -2877,43 +3174,81 @@ class AccountSupervisor(threading.Thread):
                     # interface É o aviso: ela não tenta mais sozinha, e
                     # reativar é o mesmo clique com que você confere a senha.
                     self.account.enabled = False
+                    self._bloqueio = str(exc)
                     try:
                         self.config.save()
                     except Exception as erro:
                         self.log.warning(
                             "Não consegui salvar a configuração: %s", erro)
                     self._status(
-                        f"CONTA DESATIVADA: {exc} Corrija a senha na edição da "
-                        "conta e marque 'ativa' de novo para voltar a tentar."
+                        "CONTA DESATIVADA: %s Corrija a senha na edição da conta e marque 'ativa' de novo para voltar a tentar.",
+                        exc
                     )
                     self._teardown()
                     return
+
+                except LoginRenderStale as exc:
+                    # SEM ÂNCORA OU CONFIRMAÇÃO VISUAL, a área cliente pode
+                    # estar no tamanho certo enquanto o renderizador conserva
+                    # o estado anterior. O usuário observou que o primeiro
+                    # ajuste de tamanho funciona, os seguintes falham na mesma
+                    # janela, e a renderização só volta a atualizar com um
+                    # novo processo. Mas o cliente é preservado: o ajuste é
+                    # feito uma única vez (na primeira abertura) e o backoff
+                    # recomeça sobre a mesma janela.
+                    self.tentativas_de_login += 1
+                    self.log.warning(
+                        "Falha de renderização/posicionamento antes das credenciais: "
+                        "conta=%s, PID=%s, HWND=%s, motivo=%s",
+                        self.account.login, self.pid, self.hwnd, exc)
+                    self._status(
+                        "Renderização do login não atualizou: %s. Preservando o cliente e tentando novamente.",
+                        exc)
+                    if self.stop_event.is_set():
+                        stopped = True
+                        return
+
+                    # O ajuste de janela basta uma vez por processo. Em
+                    # tentativas subsequentes sobre a MESMA janela,
+                    # `garantir_area_cliente_minima` já não é chamada
+                    # (veja LoginSequence.redimensionar), então a tela
+                    # volta a atualizar normalmente. A recuperação aqui é
+                    # apenas soltar o controle para dar lugar ao próximo
+                    # login; o cliente continua aberto.
+                    self._teardown()
+
+                    # Falha de renderização NÃO É QUEDA — o cliente está vivo
+                    # e a próxima tentativa vai funcionar (janela já foi
+                    # redimensionada). Espera mínima para dar tempo da tela
+                    # atualizar, SEM backoff exponencial.
+                    delay = 2.0
+                    self._status("Tentando login novamente em %.0fs", delay)
+                    self._sleep_interruptible(delay)
 
                 except ClientClosed as exc:
                     # A janela morreu (pelo jogo ou porque você fechou). Libera o
                     # registro para que a próxima volta abra UM cliente novo, e
                     # apenas um: o PID antigo é esquecido aqui.
-                    # O próprio JOGO se fechou -- não fomos nós. É o único caso
-                    # em que relançar é necessário, porque não há mais janela
-                    # com que trabalhar.
+                    # O próprio JOGO se fechou -- não fomos nós. A recuperação
+                    # de renderização desatualizada não encerra o cliente nem
+                    # tem tratamento aqui; ela preserva a janela (veja acima).
                     self.tentativas_de_login += 1
-                    self.relogin_count += 1
-                    self._status(f"{exc}. Relogin #{self.relogin_count}")
+                    self._status("%s. %s", exc, self._contar_relogin())
+                    self._registrar_queda_no_login()
                     self._release()  # o processo já morreu, nada a matar
                     delay = backoff_delay(self.tentativas_de_login,
                                           self.config.relogin_backoff_cap)
-                    self._status(f"Reabrindo em {delay:.0f}s")
+                    self._status("Reabrindo em %.0fs", delay)
                     self._sleep_interruptible(delay)
 
                 except Disconnected as exc:
                     self.tentativas_de_login += 1
-                    if self._a_queda_esta_confirmada():
-                        self.relogin_count += 1
-                        self._status(f"Desconexão detectada: {exc}. "
-                                     f"Relogin #{self.relogin_count}")
-                        # AQUI o cliente é encerrado, e só aqui. A sessão morreu:
-                        # a janela não está logada nem na fila, então ela não
-                        # vale nada e ainda atrapalha -- o supervisor a
+                    if guardas_da_sessao.a_queda_esta_confirmada(self):
+                        self._status("Desconexão detectada: %s. %s",
+                                     exc, self._contar_relogin())
+                        # AQUI o cliente é encerrado por queda confirmada na
+                        # sessão ativa. A janela não está logada nem na fila,
+                        # então ela não vale nada e ainda atrapalha -- o supervisor a
                         # reconheceria como "sua" na volta seguinte e ficaria
                         # preso nela. Ver `_encerrar_caido`. `_encerrar_caido` ->
                         # `_release` é quem apaga o anúncio do vigia. Um só
@@ -2924,30 +3259,31 @@ class AccountSupervisor(threading.Thread):
                         # controle sem fechar o jogo, e a sessão seguinte readota
                         # a janela já logada (~1 s, como no "Erro inesperado").
                         self._status(
-                            f"{exc} -- mas o cliente segue vivo e sem aviso de "
-                            "queda: solto o controle SEM fechar o jogo e readoto "
-                            "a janela.")
+                            "%s -- mas o cliente segue vivo e sem aviso de queda: solto o controle SEM fechar o jogo e readoto a janela.",
+                            exc)
                         self._teardown()
-                    delay = backoff_delay(self.tentativas_de_login,
-                                          self.config.relogin_backoff_cap)
-                    self._status(f"Aguardando {delay:.0f}s antes de religar")
+                    delay = max(backoff_delay(self.tentativas_de_login,   # + escada do "sozinho"
+                                              self.config.relogin_backoff_cap),
+                                sozinho.espera_antes_de_relogar(self.account.login))
+                    self._status("Aguardando %.0fs antes de religar", delay)
                     self._sleep_interruptible(delay)
 
                 except LoginError as exc:
                     self.tentativas_de_login += 1
-                    self._status(f"Falha de login: {exc}")
+                    self._status("Falha de login: %s", exc)
                     if self.stop_event.is_set():
                         stopped = True
                         return
                     self._teardown()
                     delay = backoff_delay(self.tentativas_de_login,
                                           self.config.relogin_backoff_cap)
-                    self._status(f"Nova tentativa em {delay:.0f}s")
+                    self._status("Nova tentativa em %.0fs", delay)
                     self._sleep_interruptible(delay)
 
                 except Exception as exc:
                     self.tentativas_de_login += 1
                     self.log.exception("Erro inesperado na sessão: %s", exc)
+                    self._problema = f"erro inesperado na sessão: {exc}"
                     if self.stop_event.is_set():
                         stopped = True
                         return
@@ -2978,7 +3314,7 @@ class AccountSupervisor(threading.Thread):
             try:
                 self.log.exception(
                     "Falha fatal no supervisor, fora do laço de sessão: %s", exc)
-                self._status(f"PARANDO por falha inesperada: {exc}")
+                self._status("PARANDO por falha inesperada: %s", exc)
             except Exception:
                 pass
         finally:
@@ -2986,6 +3322,10 @@ class AccountSupervisor(threading.Thread):
             # usuário acabou de assumir na mão.
             try:
                 sentinela.esquecer(self.account.login)
+            except Exception:
+                pass
+            try:
+                faxina_de_pets.esquecer(self.account.login)
             except Exception:
                 pass
             # CADA PASSO DE ENCERRAMENTO NO SEU PRÓPRIO `try`. Antes, uma falha
@@ -3002,325 +3342,7 @@ class AccountSupervisor(threading.Thread):
                 self.log.exception("Falha ao encerrar o supervisor")
             try:
                 self._status(
-                    f"Encerrado. Runs: {self.total_runs}, "
-                    f"relogins: {self.relogin_count}")
+                    "Encerrado. Runs: %s, relogins: %s",
+                    self.total_runs, self.relogin_count)
             except Exception:
                 pass
-
-
-def _janela_viva(hwnd: int | None) -> bool:
-    """O handle em cache ainda aponta para uma janela? Barato e tolerante.
-
-    O `hwnd` guardado no supervisor sobrevive à morte da janela até o laço
-    perceber, e nessa fresta a interface pintava a conta de VERDE com o
-    personagem fora do jogo (achado na revisão). `IsWindow` é syscall local; uma
-    por conta a cada 1,5 s não aparece em medição nenhuma.
-
-    Erro aqui NUNCA pode derrubar o resumo -- ele alimenta a tela inteira. Sem
-    resposta, responde o que o handle diz.
-    """
-    if not hwnd:
-        return False
-    try:
-        from ctypes.wintypes import HWND
-
-        from ..core.inputs import user32
-        return bool(user32.IsWindow(HWND(int(hwnd))))
-    except Exception:
-        return True
-
-
-class BotManager:
-    """Coordena um supervisor por conta habilitada."""
-
-    def __init__(self, config: BotConfig, on_status: StatusCallback | None = None) -> None:
-        self.config = config
-        self.on_status = on_status
-        self.stop_event = threading.Event()
-        self.pause_event = threading.Event()
-        self.supervisors: list[AccountSupervisor] = []
-        self.max_runs: int | None = None
-        # "Rodando" espelha a INTENÇÃO do usuário, não a saúde das threads:
-        # True desde o start() até o stop() (ou até não sobrar conta habilitada).
-        self._ativo = False
-
-    def start(self, max_runs: int | None = None) -> list[str]:
-        log = logging.getLogger("blazes.gerenciador")
-        log.info("=" * 60)
-        log.info("INICIANDO — %s conta(s) na configuração", len(self.config.accounts))
-        for conta in self.config.accounts:
-            log.info(
-                "  conta '%s': ativa=%s | BC farm=%s | servidor=%s | "
-                "posição=%s | senha=%s | último personagem=%r",
-                conta.login or "(sem login)", conta.enabled, conta.bc_farm,
-                conta.server, conta.position,
-                "definida" if conta.password_enc else "VAZIA",
-                conta.last_char_name,
-            )
-        log.info("Client.bat: %s", self.config.client_bat)
-
-        problemas = self.config.validate()
-        if problemas:
-            log.error("Configuração recusada — %s problema(s):", len(problemas))
-            for p in problemas:
-                log.error("   • %s", p)
-            return problemas
-
-        log.info("Configuração validada sem problemas")
-        self.stop_event.clear()
-        self.pause_event.clear()
-        # A partir daqui o bot está "ativo" (o usuário clicou em Iniciar), mesmo
-        # que os supervisores ainda estejam logando/relogando ou esperando memória.
-        self._ativo = True
-        self.supervisors = []
-        self.max_runs = max_runs
-        iniciadas = self.sync_accounts()
-        if not iniciadas:
-            log.error(
-                "NENHUM supervisor foi iniciado. Isso não deveria acontecer com "
-                "a configuração validada — veja as linhas de 'sincronizando' "
-                "acima para entender qual conta foi descartada e por quê."
-            )
-        return []
-
-    # -- contas em tempo real ---------------------------------------------
-
-    def sync_accounts(self) -> list[str]:
-        """Alinha os supervisores em execução com as contas ativas.
-
-        Chamado sempre que a lista de contas muda na interface. É o que permite
-        cadastrar uma conta com o bot já rodando: basta marcá-la como ativa e
-        ela entra no ar, sem parar as demais.
-
-        Conta ativada -> ganha supervisor e faz login.
-        Conta desativada -> só o supervisor dela é encerrado.
-        """
-        log = logging.getLogger("blazes.gerenciador")
-        if self.stop_event.is_set():
-            log.info("sincronizando: parada já solicitada, nada a fazer")
-            return []
-
-        iniciadas: list[str] = []
-        todas = self.config.accounts
-        # SEM TETO DE CONTAS SIMULTÂNEAS. Quantas contas rodam é decidido por
-        # quantas o usuário marcou como ATIVAS -- não havia por que ter as duas
-        # coisas, e o antigo `max_clients` cortava contas ativas em silêncio.
-        ativas = self.config.enabled_accounts()
-        logins_ativos = {a.login for a in ativas}
-
-        log.info(
-            "sincronizando: %s conta(s) no total, %s ativa(s) -> %s",
-            len(todas), len(ativas), sorted(logins_ativos) or "nenhuma",
-        )
-        for conta in todas:
-            if conta not in ativas:
-                motivo = ("sem login" if not conta.login
-                          else "desmarcada" if not conta.enabled
-                          else "acima do limite de contas simultâneas")
-                log.info("   descartada '%s': %s",
-                         conta.login or "(sem login)", motivo)
-
-        # Encerra os supervisores de contas que saíram ou foram desativadas.
-        for sup in list(self.supervisors):
-            if sup.account.login not in logins_ativos and sup.is_alive():
-                sup.request_stop("conta desativada na interface")
-            if not sup.is_alive():
-                self.supervisors.remove(sup)
-
-        vivos = {s.account.login for s in self.supervisors if s.is_alive()}
-
-        log.info("supervisores vivos agora: %s", sorted(vivos) or "nenhum")
-
-        # Sobe supervisor para cada conta ativa que ainda não tem um.
-        for conta in ativas:
-            if conta.login in vivos:
-                log.info("   '%s' já tem supervisor rodando", conta.login)
-                continue
-            sup = AccountSupervisor(
-                config=self.config,
-                account=conta,
-                stop_event=self.stop_event,
-                pause_event=self.pause_event,
-                on_status=self.on_status,
-                max_runs=self.max_runs,
-            )
-            self.supervisors.append(sup)
-            log.info("   subindo supervisor de '%s'", conta.login)
-            sup.start()
-            iniciadas.append(conta.login)
-        if iniciadas:
-            log.info("supervisores iniciados: %s", iniciadas)
-        return iniciadas
-
-    def stop(self) -> None:
-        self.stop_event.set()
-        # FAN-OUT: aciona também o evento PRÓPRIO de cada supervisor.
-        #
-        # Sem isto, quem estivesse dormindo em `_AnyEvent.wait` (que espera no
-        # evento próprio) só descobriria a parada quando o timeout vencesse. A
-        # propagação mora aqui, no ESCRITOR, porque parar é raro e esperar é o
-        # caminho quente -- pagar no lado raro é o que deixa o lado quente ser
-        # uma espera de custo zero.
-        #
-        # `request_stop` continua acionando SÓ o próprio: parar uma conta segue
-        # sem tocar nas outras.
-        for sup in list(self.supervisors):
-            try:
-                sup.own_stop.set()
-            except Exception:
-                # Um supervisor em estado estranho não pode impedir a parada dos
-                # demais -- o global já foi acionado acima.
-                pass
-        # O usuário pediu parada: desativa "Rodando" imediatamente (antes que as
-        # threads terminem), para a UI voltar ao estado Parado no mesmo clique.
-        self._ativo = False
-        self._soltar_o_mouse_do_usuario()
-
-    def _soltar_o_mouse_do_usuario(self) -> None:
-        """Desinstala o hook global de mouse quando o bot para.
-
-        =================================================================
-        POR QUE ISTO EXISTE
-        =================================================================
-
-        O `MouseShield` instala UM hook `WH_MOUSE_LL` na criação do primeiro
-        `Input` -- e NADA o desinstalava. Ele vivia até o processo morrer,
-        **inclusive com o bot parado**: o usuário fechava o bot na interface, ia
-        usar o computador, e cada evento de mouse do sistema continuava sendo
-        entregue ao nosso processo e esperando o callback voltar.
-
-        Mesmo com o callback em 0,6 µs (medido; ver `core/mouse_shield.py`), um
-        hook de baixo nível obriga o Windows a marshalar CADA evento para o
-        processo que hookeou e aguardar a resposta. Isso é custo por evento no
-        caminho crítico do mouse de TODO o sistema, e com o bot parado ele não
-        compra nada -- não há clique para proteger.
-
-        A DESINSTALAÇÃO É ADIADA, e isso não é detalhe: `stop()` só SINALIZA a
-        parada, e as threads das contas ainda podem estar no meio de um clique.
-        Arrancar o hook ali deixaria justamente esse clique sem proteção -- e sem
-        shield, com o mouse do usuário em movimento sobre a janela, a medição diz
-        1/20 e o personagem ANDANDO em 14 dos 20 cliques. Então quem desinstala
-        é uma thread que ESPERA as contas terminarem.
-
-        Reinstalar é automático: o `Iniciar` seguinte cria `Input` novo, que cria
-        `MouseShield`, que sobe o hook de novo (`uninstall_hook` deixa o estado
-        pronto para isso -- foi corrigido junto).
-        """
-        supervisores = list(self.supervisors)
-
-        def esperar_e_soltar() -> None:
-            for sup in supervisores:
-                try:
-                    sup.join(timeout=20.0)
-                except Exception:
-                    pass
-            try:
-                from ..core.inputs import MOUSE_SHIELD_DISPONIVEL, MouseShield
-                if MOUSE_SHIELD_DISPONIVEL and MouseShield is not None:
-                    MouseShield.uninstall_hook()
-            except Exception:
-                # Soltar recurso nunca pode derrubar a parada.
-                pass
-
-        threading.Thread(target=esperar_e_soltar, daemon=True,
-                         name="SoltarMouseShield").start()
-
-    def pause(self) -> None:
-        self.pause_event.set()
-
-    def resume(self) -> None:
-        self.pause_event.clear()
-
-    @property
-    def paused(self) -> bool:
-        return self.pause_event.is_set()
-
-    @property
-    def quer_rodar(self) -> bool:
-        """A intenção do usuário: Iniciar aceito e ainda sem Parar.
-
-        Sem olhar se há conta habilitada -- é a pergunta de quem SINCRONIZA:
-        desmarcar a última conta tem de parar o supervisor dela (web_app).
-        """
-        return self._ativo
-
-    def running(self) -> bool:
-        # "Rodando" = o usuário clicou em Iniciar (intenção) e ainda há conta
-        # habilitada. Não depende de thread viva: uma conta no meio do login,
-        # relogin ou esperando memória (oline) NÃO deve piscar o estado para
-        # "Parado" — antes isto era `any(s.is_alive() ...)`, frágil a erro no
-        # meio do login. Só desativa ao parar (stop()) ou sem conta ativa.
-        return self.quer_rodar and bool(self.config.enabled_accounts())
-
-    def join(self, timeout: float | None = None) -> None:
-        for supervisor in self.supervisors:
-            supervisor.join(timeout=timeout)
-
-    def summary(self) -> dict[str, dict]:
-        resultado: dict[str, dict] = {}
-        for sup in self.supervisors:
-            dados = {
-                "runs": sup.total_runs,
-                "success": 0,
-                "fail": 0,
-                "relogins": sup.relogin_count,
-                # UMA CHAVE POR CAVE, e não `account.farms` nas duas.
-                #
-                # `farms` é "farma alguma cave": publicá-la como `farm` fazia o
-                # espelho ao vivo da interface MARCAR a caixa do BC quando o
-                # usuário ligava a HH. Ver `Account.farms`.
-                "farm": sup.account.bc_farm,
-                "farm_hh": sup.account.hh_farm,
-                # A FUNÇÃO ATIVA, resolvida aqui. As duas chaves acima ficam
-                # para quem ainda lê booleano, mas quem manda é esta: as três
-                # funções são MUTUAMENTE EXCLUSIVAS, e mandar booleanos soltos
-                # deixava a tela marcar duas ao mesmo tempo no espelho ao vivo.
-                "funcao": ("app" if sup.account.settings.app.enabled
-                           else "hh" if sup.account.hh_farm
-                           else "bc" if sup.account.bc_farm else ""),
-                # CONECTADA = tem JANELA VIVA agora, CONFERIDA.
-                #
-                # Não existia sinal de "no ar" nenhum: a interface só sabia que a
-                # conta estava na lista do resumo, e estar na lista não quer dizer
-                # estar conectada -- a conta que caiu continua aqui, tentando
-                # religar, por minutos.
-                #
-                # `bool(sup.hwnd)` SOZINHO não bastava, e foi achado na revisão:
-                # entre a janela morrer e o laço perceber, o handle continua em
-                # cache e a tela ficava VERDE com o personagem fora do jogo. O
-                # `IsWindow` fecha essa janela de mentira e é barato -- syscall
-                # local, uma por conta a cada 1,5 s.
-                "conectada": _janela_viva(sup.hwnd),
-                # RECONECTANDO -- e só se o bot NÃO estiver parando.
-                #
-                # `tentativas_de_login` só zera quando o login CONCLUI, e o Parar
-                # também mata a janela: sem olhar o `stop_event`, apertar Parar
-                # pintava "Caiu — reconectando" em toda conta que já tinha tentado
-                # logar alguma vez. Encerrar de propósito não é queda.
-                "relogando": bool(not sup.hwnd
-                                  and sup.tentativas_de_login
-                                  and not sup.stop_event.is_set()),
-                "last_run": 0.0,
-                "total_run": 0.0,
-                "uptime": 0.0,
-                "profit": None,
-                "run_now": 0.0,
-                "boss_now": 0.0,
-                "boss_atingido": False,
-            }
-            st = sup.stats
-            if st is not None:
-                dados.update({
-                    "runs": st.runs or sup.total_runs,
-                    "success": st.success,
-                    "fail": st.fail,
-                    "last_run": st.last_run_seconds,
-                    "total_run": st.total_run_seconds,
-                    "uptime": st.uptime_seconds,
-                    "profit": st.profit,
-                    "run_now": st.run_now_seconds,
-                    "boss_now": st.boss_now_seconds,
-                    "boss_atingido": st.boss_atingido,
-                })
-            resultado[sup.account.login] = dados
-        return resultado

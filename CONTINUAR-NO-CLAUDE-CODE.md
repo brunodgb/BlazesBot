@@ -221,7 +221,7 @@ data/stats_diarias.json    histórico diário de runs por conta (gerado em runti
 
 A separação segue a pergunta *"isto muda quando eu trocar de cave?"*:
 
-1. **Máquina** (`BotConfig`) — Client.bat, contas simultâneas
+1. **Máquina** (`BotConfig`) — pasta do jogo, contas simultâneas
 2. **Personagem** (`AccountSettings`) — montaria, teclas, pet, poções
 3. **Atividade** (`BCConfig`) — boss, rota, reset de time, venda
 
@@ -349,6 +349,25 @@ Onde o T-R0XX é pior (não copiar):
 - Senhas em texto puro no `accounts.json`; o BlazesBot usa DPAPI.
 - Sem variação de timing nos cliques; o BlazesBot aplica jitter.
 - Detecção de tela por template isolado; o BlazesBot usa camadas.
+
+### 7.2 FaustoBot: código testado, fonte para aplicar aqui (usuário, 08/11/2026)
+
+`D:\Versoes do Bot\FaustoBot` (C#, solução `MFXBot.slnx`) foi feito e testado
+no jogo pelo Fausto, amigo do usuário. Ele fez a engenharia reversa do
+RaaskiBot, montou esse bot a partir dela e continua melhorando-o. Passou o
+código ao usuário justamente para que seja aplicado também no BlazesBot.
+
+**Tudo que está no FaustoBot funciona.** Não é hipótese a confirmar: o que
+vem de lá entra como comportamento já testado, sem marca "a medir", e tem
+preferência sobre a engenharia reversa direta do `RaaskiBot.exe`, porque já é
+o código descompilado e corrigido.
+
+Como aplicar: o comportamento é o do FaustoBot; a estrutura é a do BlazesBot
+(ecossistemas, `RotinaDeCave`, `config.py`, interface web). Onde os dois bots
+têm um número diferente para a mesma coisa (por exemplo o retrato do time,
+`28,204` com passo 80 aqui e `24,200` com passo 78 lá), confira o valor vivo no cliente antes de
+escolher; a diferença pode ser a medição própria do BlazesBot, não erro de
+nenhum dos lados.
 
 ---
 

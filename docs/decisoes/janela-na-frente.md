@@ -302,3 +302,85 @@ branca lida em runtime** (`PASTA_DO_LIXO.glob("*.png")`). Tirar um arquivo dali
 - **Estágio de identificação** (descobrir *qual* janela é antes de fechar). O X já
   é a resposta acionável; rodar mais nove comparações para descobrir um nome que
   ninguém usa é custo puro.
+
+---
+
+## O X APAGADO: a Pet Attribute que parou a HH do Zé (01/11/2026)
+
+**Relato (Zé, logs em `logZe/01-11-26 14-17`, versão 27/10 12:30):** *"esperei a
+run acabar e fui comprar pot e limpar a bag. Voltei para porta e startei. E lá
+ficou parado."*
+
+**O que os quadros mostram:** a janela **Pet Attribute** aberta no meio da tela,
+em (258,132)-(555,500), de 23:45:12 até 01:45:54. Ela cobre o Elite Axe Monk
+Soldier (o nome aparece atrás dela). O bot não tem nenhum código que abra essa
+janela e ela só aparece nestes 3 de 201 quadros de `logZe`/`logBob`. **Quem abriu
+não está provado:** o Zé só lembra de tê-la encontrada aberta ao acordar. O quadro
+prova que ela já estava lá às 23:45:12, 18 s depois do Iniciar.
+
+**A cadeia:**
+
+1. 23:45:15, o guarda roda uma vez: a moldura casa (1.0), o X não (0.445 contra
+   0.80). Veredito `False`: *"não tem botão de fechar reconhecível"*.
+2. O X dessa janela está **APAGADO** (acinzentado), e o template era o vivo.
+3. Laço de entrada: 735 diálogos sem abrir, o alvo selecionado parado no Roaming
+   Apothecary, e o log dizendo *"A instância deve estar cheia"*.
+4. 60 min na porta e 120 min sem fechar run: a conta fica online e parada
+   (01:45:55).
+
+**A segunda parada, depois de fechar a janela:** o Zé fechou a Pet e deu Parar e
+Iniciar duas vezes (05:49). O log respondeu `Logado (só online)` e `Online, sem
+farmar`, porque às 01:45:55 o `_desligar_a_funcao` tinha limpado a função da conta
+e SALVO no `config.json`. O motivo ficava só no `ctx` (`motivo_da_parada`), e o
+Parar descarta esse `ctx`. Para quem só conhece Parar e Iniciar, o bot parecia
+travado sem nenhuma explicação. Este desenho ainda não mudou: depende de decisão
+do usuário.
+
+**O conserto:** o X apagado virou um segundo template do mesmo sinal, com o mesmo
+limiar. Medição em cor, pelo `ler` de produção:
+
+| | nota do X apagado | quadros |
+|---|---|---|
+| a janela do incidente | 0.997 a 1.0 | 3 |
+| pior dos outros | 0.537 | 198 |
+
+Só os 2 quadros onde a Pet estava sozinha mudaram de veredito (de "sem X" para
+fechar em (540,161)). No terceiro, a Block List está por cima com o X vivo, que é
+procurado primeiro e continua vencendo.
+
+**O que NÃO está provado:**
+
+- **Que o clique no X apagado fecha a janela.** Sem o jogo não dá para medir. Se
+  não fechar, o laço esgota `MAXIMO_DE_JANELAS` e devolve `False`, igual a antes.
+- **Por que ele está apagado.** A hipótese é janela sem foco: a Block List, por
+  cima, tinha o X vivo. Mas a Pet continuou apagada sozinha na tela depois de a
+  Block List fechar, e não há outro quadro para separar.
+- **Que vale para outra janela.** As 3 amostras são a MESMA janela, numa sessão.
+
+**A memória não viu esta janela:** `janelas_da_ui.janelas_visiveis` listou só os
+canais de chat, com a Pet na tela. A lista serve de prova do que ela lista; a
+ausência de um nome nela não prova que a janela não está lá.
+
+**Ficou de fora, para decisão do usuário:** a venda e a limpa da bolsa da largada
+rodam ANTES do guarda (0 vendidos, *"Não achei a grade da bolsa"*, com o clique da
+venda em (520,292), dentro da Pet); o texto *"instância deve estar cheia"* quando
+100% dos diálogos falharam.
+
+### O ESC para janela sem X, e o guarda na falha do `falar_com_npc` (01/11/2026)
+
+Ideia do usuário: *"em casos de não encontrar o X, dá para usar o ESC"*, cuidando
+do menu do sistema, que o ESC abre com a tela limpa. O desenho segue o invariante
+"Fechar painel dentro do jogo": só sai com a imagem vendo janela, e depois de cada
+ESC reconfere a imagem e a memória.
+
+Dos 201 quadros, 26 são limpos: a pior moldura neles é 0.391, longe do limiar. No
+mundo, a moldura sem X apareceu em caixas sem X, como a *"Connection interrupted"*.
+
+**Não medido no jogo:** se, com alvo selecionado e janela aberta, o ESC fecha a
+janela ou só larga a mira. Se só largar, a janela fica para a chamada seguinte.
+O fechamento pelo ESC da janela sem X vem do relato do usuário; o log da próxima
+rodada precisa confirmar.
+
+**O furo do guarda:** a descoberta do NPC (`falar_com_npc`) não refazia o guarda
+depois de falhar. O log do Zé mostra um único veredito em 2 h. Agora a falha passa
+pelo mesmo `_desobstruir_se_faz_tempo` do `_abrir_dialogo_e_clicar`.

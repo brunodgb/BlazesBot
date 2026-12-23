@@ -22,9 +22,12 @@
     gastaria uma pedra (ou a recarga do token) para chegar onde o personagem já
     está. Pior: ela RECUSA a venda sem tecla de retorno configurada e desliga o
     `bc_farm` da conta, exigência que aqui não faz sentido nenhum porque não há
-    de onde voltar. O que se chama é o par que o `teste_venda` já valida para
-    exatamente esta situação: `travel_to_vendor()` → `sell_from_slot()`.
-    **Nada do `VendorService` foi tocado.** `buy_supplies()` fica de fora pelo
+    de onde voltar. O que se chama é `VendorBC.vender_em_ciclos()`, o miolo da
+    manutenção depois do retorno — **a MESMA função nas duas pontas**
+    (24/10/2026, pedido do usuário). Antes era o par `travel_to_vendor()` →
+    `sell_from_slot()` com UMA tentativa: no log de 24/10 (conta01, 17:07) o Sell
+    não tirou item, o personagem saiu do ponto e o bot foi para a cave com 35
+    itens, sem os ciclos que a manutenção teria feito. `buy_supplies()` fica de fora pelo
     mesmo motivo de lá: repõe pedra gasta, e aqui não se gastou nenhuma.
   - **Quem reconhece a cidade é a COORDENADA *ou* o NOME**
     (`mapa_bc.esta_em_stone_city`) — e aqui os dois, ao contrário do resto da
@@ -89,11 +92,23 @@
   `CICLOS_DE_VENDA = 10` ciclos completos (reposicionar → abrir diálogo →
   vender), cada um já com as próprias repetições por dentro. Não vender não pode
   ser desfecho silencioso: a bolsa enche, o bot trava e o usuário perde item.
-  Esgotando os dez, `bc_farm = False` + `config.save()` — a conta fica **online,
-  logada, com o relogin ativo**, o checkbox desmarca nas duas interfaces (que é o
-  sinal de que precisa de intervenção), e **não volta a tentar vender**. Não
-  fecha o cliente, não mexe no `stop_event`, não para o bot inteiro. Mesmo
-  desfecho que já existia para "sem tecla de retorno configurada".
+  Esgotando os dez, a venda devolve a falha e a ROTINA roda mais uma run de BC e
+  tenta de novo, até `RODADAS_DE_VENDA_ANTES_DE_DESLIGAR = 3`; na última,
+  `bc_farm = False` + `config.save()` — a conta fica **online, logada, com o
+  relogin ativo**, e o checkbox desmarca (o sinal de que precisa de
+  intervenção). Não fecha o cliente, não mexe no `stop_event`, não para o bot
+  inteiro. **Até 17/10/2026 os dez ciclos desligavam sozinhos** e as rodadas 2
+  e 3 nunca rodavam (log de um amigo: "rodada 1 de 3" e "farm desligado" no
+  mesmo segundo). Desligam na hora só "sem tecla de retorno" e "botão Sell fora
+  da tela", em que repetir não muda nada.
+  **"Não vender" é a janela que NÃO ABRIU, não o "vendeu zero"** (27/09/2026,
+  achado A20). Os slots protegidos 1..N-1 contam na bolsa, e por isso a venda
+  que abriu a janela sem ter o que vender do slot N em diante (pet sem coletar,
+  drop invendável, a rolha) era lida como falha: 10 ciclos inúteis e o BC
+  desligado sem defeito. A HH já separava os dois estados desde 08/09. Agora o
+  `sell_from_slot` marca `a_janela_abriu`, zerado no começo de cada chamada, e
+  o BC segue quando a janela abriu. Travado em
+  `test_ida_para_stone_city` (removido em 06/10/2026).
 - **A CONFERÊNCIA DE SLOT VAZIO ESTÁ DESLIGADA** (`CONFERIR_SLOT_VAZIO = False`
   no topo do `vendor.py`, decisão do usuário em 14/08/2026: *"comenta por hora
   essa verificação de slot vazio e deixa clicar a quantidade total de vezes que
@@ -242,7 +257,7 @@
     o 4º ícone da primeira fileira; `sell_grid` calculado põe em (552,327), que é
     o slot **10**. Por isso `_ponto_do_slot` prefere a janela localizada — a
     queda para as coordenadas calculadas é rede, não equivalente.
-  Travado por `tests/test_venda_rearranjo.py`, que simula a venda inteira com o
+  Travado por `test_venda_rearranjo` (removido em 06/10/2026), que simula a venda inteira com o
   vão de rearranjo e tem um **dente**: reintroduzida a contagem colada, a venda
   de 66 para em menos de 10 e o teste exige que isso seja reproduzível.
 - **A venda decide por IMAGEM, não por memória de UI.** As leituras de estado de
@@ -375,7 +390,7 @@ defensável (o teleporte é troca de mapa, que reescreve o campo), mas **se o la
 voltar, é o primeiro lugar a olhar** — e isso está escrito no código, junto da
 chamada.
 
-Travado por `tests/test_ida_para_stone_city.py` (11 testes).
+Travado por `test_ida_para_stone_city` (removido em 06/10/2026) (11 testes).
 
 ---
 
@@ -471,12 +486,41 @@ Não é medição instrumentada: é o usuário vendo o clique se perder. Foi esc
 para ficar confortavelmente acima da cadência da rajada (0,065) e na mesma ordem
 do respiro que já existia depois (0,5). **Se ainda escapar, é aqui que se mexe.**
 
-Travado por `tests/test_venda.py::test_o_Sell_tem_respiro_ANTES_e_DEPOIS`, que
+Travado por `test_venda` (removido em 06/10/2026), que
 lê o AST e confere a ORDEM — respiro, clique, respiro. E por um segundo teste
 que garante que o respiro é maior que a cadência da rajada: um respiro da ordem
 do intervalo entre os cliques não seria respiro nenhum, seria mais um clique.
 
-## O total de cliques é do PERSONAGEM, não da cave (09/09/2026)
+## Os cliques voltam para a cave (29/09/2026) — revoga a seção seguinte
+
+> *"sobre a quantidade de cliques para venda, vou querer que padronize para ser
+> por cave, pois não gostei de ter uma quantidade de cliques universal, melhor
+> poder configurar a quantidade de BC e a quantidade de HH"* — e, para as três
+> versões da tela: *"eu tinha mudado para ser único e me arrependi depois do
+> uso"*.
+
+O usuário reverteu a decisão de 09/09 (logo abaixo, mantida como histórico). O
+que cai na bolsa muda de cave para cave, e um número só não servia às duas.
+
+```
+account.settings.bc.vendor.sell_clicks  ← VOLTA (a venda da BC)
+account.settings.hh.vendor.sell_clicks  ← VOLTA (a venda da HH)
+account.settings.sell_clicks            ← SAI
+```
+
+- **Quem lê:** `JanelaDeVenda.sell_from_slot` lê `cfg.sell_clicks`, e `cfg` é a
+  configuração da CAVE que está vendendo (`_config_da_venda`) — o mesmo lugar do
+  slot inicial e do teto de passadas. Não sobra campo universal disputando
+  "qual vale", que era o problema que a decisão de 09/09 queria evitar.
+- **Migração:** o número da conta (config de 09 a 29/09) vira o valor das DUAS
+  caves que ainda não gravaram o seu — o bot continua clicando o mesmo.
+  Conferido na `config.json` do usuário: as 12 contas nasceram com o número de
+  antes nas duas caves. O valor gravado na cave ganha do da conta.
+- **Na tela (v1, v2 e v3):** o seletor sai do Personagem e fica na aba/bloco de
+  cada cave. A ajuda deixou de dizer "vale para todas as caves".
+- Travado por `test_conta_de_reset_unica` (removido em 06/10/2026) (seção "OS CLIQUES DA VENDA").
+
+## O total de cliques é do PERSONAGEM, não da cave (09/09/2026) — REVOGADA em 29/09/2026
 
 > *"a 'quantidade de cliques' que hoje está na configuração de BC, ela deve ir
 > para a aba do personagem, para valer para todas as caves, pois na hora da
@@ -534,6 +578,8 @@ Sobraram dois, e só dois:
 
 1. **cota de runs** — `stats.runs − runs_na_ultima_venda >= runs_before_selling`;
 2. **largada da rotina** — uma vez por largada, incondicional, na porta da cave.
+
+**30/11/2026 — terceiro gatilho, a bolsa quase cheia PELA LUA.** Pedido do usuário: *"se eu configurar 20 runs em BC antes de ir vender e na run 15 ficou com 5 ou menos slots vazios ao terminar a run, deve ir vender"*. A leitura que decide não é a contagem instável daqui (`Memory.bag_count`), e sim `uiItemGetItemBagInfoByIndex` (`core/bolsa_pela_memoria.poucas_vagas`), que bateu casa a casa em 11 contas (`docs/LUA-DO-CLIENTE.md`). Uma run da BC ocupa ~4,15 casas (`docs/REGRAS-DO-JOGO.md`). Sem leitura (`None`), só a cota vale, como antes. Trava: venda que termina ainda com 5 casas livres ou menos (item invendável ou protegido) gera WARNING e cala a antecipação até a próxima venda (`avisar_se_a_venda_nao_liberou`), senão a conta venderia toda run.
 
 **Medir continua; decidir não.** A contagem de itens aparece nos logs (bolsa
 antes e depois da venda) e no painel de diagnóstico. `BagConfig.capacidade`
@@ -621,7 +667,7 @@ vendas do log:
 | bolsa não baixou | as mesmas 7 |
 
 `55->55`, `57->57`, `32->32`, `28->28`, `31->31`, `33->33`, `55->55` — todas na
-conta `creubo`. A conferência `antes - depois` já existia; ela só chegava
+conta `conta01`. A conferência `antes - depois` já existia; ela só chegava
 **tarde demais para agir**, no fim da venda inteira. Servia para registrar o
 prejuízo, não para evitá-lo.
 
@@ -661,7 +707,7 @@ pela ordem: o reclique só sai depois de a bolsa ser perguntada até o teto. Se
 ela baixar, não há segundo clique; e se sair mesmo assim, cai numa lista vazia,
 com `_dismiss_confirm` logo atrás.
 
-Travado por `tests/test_sell_conferido_pela_bolsa.py`.
+Travado por `test_sell_conferido_pela_bolsa` (removido em 06/10/2026).
 
 ### DÍVIDA ABERTA: `vendedor.py` precisa ser dividido
 
@@ -681,13 +727,21 @@ classe.
 
 A primeira versão encerrava a venda quando o Sell falhava as três vezes
 ("commit quebrado, não adianta seguir"). Parecia certo e
-`tests/test_venda_rearranjo.py` o derrubou na hora: com a grade vendendo
+`test_venda_rearranjo` (removido em 06/10/2026) o derrubou na hora: com a grade vendendo
 normalmente e a bolsa do dublê parada, ele encerrava na primeira passada — **24
 itens de 66**.
 
 A lição: `bag_count` pode simplesmente atrasar além do teto, e aí parar mata uma
 venda que estava funcionando. O reclique fica; a decisão de abandonar a ida,
 não. Uma passada que não confirmou grita no log e no diário, e a seguinte tenta.
+
+**Revisto em 31/10/2026: o `break` voltou, atrás de `PARAR_NA_PASSADA_QUE_NAO_VENDEU = True`.**
+O teste que o derrubou usava uma bolsa simulada congelada e saiu em 06/10. Nos
+logs reais, 0 de 190+ vendas BC (31/10 e arquivo; padrões VF 57+21, VVF 17+45,
+FF 8, FFF 6, VFF 1, VV 1) e 0 de 182 da HH venderam numa passada depois de um
+Sell falhado 3/3 -- o atraso da bolsa que justificava insistir não aparece. As
+passadas inúteis custavam ~6 s cada (ex.: 17:12:49-17:13:05, três passadas com
+a bolsa só com itens protegidos). `None` (bolsa ilegível) não encerra.
 
 ### O respiro depois do Sell virou pergunta
 
@@ -746,4 +800,273 @@ miolo do slot a cada clique e quanto a bolsa baixou (a verdade, pela memória).
 `python -m blazesbot.tools.medir_a_rolha` julga cada `(k, limiar)`: exige 30
 vendas, **zero** falso positivo e a posição da rolha exata em 95% das passadas
 com rolha. Só então a parada entra, com interruptor próprio e teste forçando-o.
-Travado por `tests/test_medicao_da_rolha.py`.
+Travado por `test_medicao_da_rolha` (removido em 06/10/2026).
+
+**A verdade estava errada até 27/09/2026 (achado A18).** A bolsa era lida logo
+depois do Sell. O `_vender_a_lista` sai no PRIMEIRO decremento, e o jogo baixa
+a bolsa item a item, então a passada que vendeu 10 saía `vendidos=1`. Nas
+vendas medidas de 26-27/09, 26 de 33 tinham o padrão (1, 0, 0) com total entre
+9 e 12. Sobre as 290 passadas, o juiz dava 0 exato e 282 "tarde": REPROVADO
+permanente, e com um defeito pior por baixo. Um detector que disparasse cedo
+seria classificado "tarde", e não falso positivo, ou seja, a trava de zero
+falso positivo ficava cega. Agora a verdade da passada N é a leitura de bolsa
+que o laço já faz no começo do Sell da passada N+1 (ou a do fim da venda), sem
+espera nova. O tag virou `ROLHA/MEDIÇÃO2`, e o juiz lê só ele: a coleta
+recomeça do zero. **Limite conhecido:** a ÚLTIMA passada ainda lê logo depois
+do Sell. Numa venda de passada única ela pode subcontar; é preciso medir o
+assentamento antes de pôr espera ali.
+
+## 17/10/2026 — o Rich passa a ser aberto em ESPIRAL
+
+Log de um amigo em 1280x689: o template `npc/vendedor.png` não casou nenhuma
+vez na noite, e o ponto fixo `vendor_npc` (435,301) errou 40 cliques em 10
+ciclos — o mesmo ponto único, ciclo após ciclo, até o BC desligar. Em todos os
+NPCs 3D medidos a mira central erra e o acerto fica na 1ª volta da espiral
+(saída da BC, Altar). O Rich passa a usar a mesma espiral
+(`JanelaDeVenda.VARRER_O_VENDEDOR`, ligado só em `VendorBC`; a HH fica fora
+até ser medida). O link vai pela MESMA instância de `UIDoJogo` que abriu o
+diálogo — antes cada chamada criava uma nova, e o ponto em teste da espiral se
+perdia: sem ele o diálogo de outro NPC passaria pela moldura e o ponto que
+abriu nunca seria aprendido.
+
+Continua valendo: a mira reserva nunca é None (é o centro da espiral) e o
+portão de posição (`_no_ponto_do_vendedor`) confere antes de cada volta. Custo
+conhecido: na falha total, cada volta varre ~97 pontos em vez de 1 clique.
+
+## 17/10/2026 — botão Sell fora da tela é falha, e desliga na hora
+
+No mesmo log, a HH (1280x689) abriu a janela de venda, mas o botão Sell foi
+calculado em y=710 (título localizado + `TEMPLATE_ANCHORS["sell"]`), com a tela
+indo só até 689: os 24 cliques e os 3 Sell saíam e nada vendia, sem aviso. A
+janela do jogo não sobe além da área útil do monitor (1366x768 → 689), e a
+janela Sell precisa de 720 (`ALTURA_MINIMA_DO_JOGO`).
+
+Agora `_ponto_do_slot` confere: botão Sell com y >= altura do jogo ⇒ ERRO no log
+("Use 1024x768 nas opções de vídeo do jogo"), `sell_fora_da_tela = True` e
+`None` (não clica). Na BC isso desliga o BC farm NA HORA, como o "sem tecla de
+retorno": nenhum ciclo nem rodada muda a altura da tela, e insistir só
+farmaria mais runs de bolsa cheia. O A20 ("a janela abriu e nada saiu" =
+seguir) continua para os outros casos.
+
+O que NÃO entrou: avançar o slot inicial quando a medição da rolha dá todos os
+difs zero — sem medição da rolha, e item idêntico em sequência dá falso
+positivo. Não explica a venda de 1280x600 (Sell em y=589, dentro da tela),
+que também não vendeu.
+
+## 17/10/2026 — a rede: cada ciclo de venda que falha tenta outra coisa
+
+Pedido do usuário: "se tentar igual sempre, nada vai mudar". No log do amigo os
+10 ciclos foram idênticos (Surroundings → mesmo ponto → mesmo clique). Já eram
+de TODO ciclo, e por isso não contam como variação: o View Reset com a pose da
+câmera (`_tentar_abrir_a_venda`), o guarda de janela na frente (a cada clique
+engolido) e a caminhada pelo painel de arredores. O que passou a variar
+(`VendorBC._variar_a_tentativa`):
+
+- ciclos pares: esquece o ponto aprendido da espiral do Rich
+  (`espiral_de_dialogo.esquecer_o_ponto`), e a varredura recomeça da mira;
+- ciclos ímpares a partir do 3º: afasta o personagem `AFASTAMENTO_DO_VENDEDOR`
+  (5, NÃO medido) unidades a leste do ponto antes de voltar, para a chegada vir
+  de outro lado.
+
+Fora, de propósito: Esc (nunca medido neste jogo; pode abrir o menu de
+sistema) e avançar o slot inicial (ver a seção do Sell fora da tela). Os
+números do usuário ficam: `CICLOS_DE_VENDA = 10`, 3 rodadas. A conferência é o
+log: "Ciclo N: ..." diz qual variação rodou antes de cada venda que deu certo.
+
+## 01/11/2026 - parar a venda quando o slot inicial abre vazio (ideia do usuario): SO MEDE
+
+> *"cada vez que abrir a venda, identifica se o slot inicial esta vazio; se
+> estiver, nao ha nada a vender -- nao precisa clicar 24 vezes para descobrir."*
+
+**Custo medido:** toda venda termina numa passada que vende 0 (24 cliques ~3-4 s
++ Sell 3x ~1,9 s + reabrir o NPC ~0,8 s, ~5,6 s). Nos logs de 30-31/10 e 01/11:
+193 passadas com venda e 179 com vendidos=0.
+
+**A ideia escapa da causa da reprovacao de 14/08?** Em parte. Aquela reprovou o
+CASAMENTO DE MODELO, dominado pela borda de hover (que existe nos dois estados).
+O contraste do miolo (24 px, fora da borda; cheio >= 46,75 x vazio <= 9,76,
+corte 25) ja resolve isso nas fotos, e checar ANTES do 1o clique do jogo ate
+tira o hover da conta (o `_prime_cursor` so manda o mouse no clique). Mas esse
+miolo NUNCA foi confirmado numa venda inteira (ver `CONFERIR_SLOT_VAZIO`), e o
+instante novo (janela recem-aberta, grade talvez ainda populando) nao tem
+amostra.
+
+**Dados que existem nao separam.** A dif do miolo do 1o clique (pre-clique x
+pos-clique, `ROLHA/MEDICAO2`): passadas vazias ficam em 9/15/17 (e 0.0 em 12),
+mas passadas que VENDERAM tambem tem dif0 = 0.0 (10 dos 193 casos < 30; p5 =
+6,6). Sobrepoe: reprovada como sinal. O contraste absoluto nao era logado.
+
+**Decisao: (b) so a medida, nada decide.** `SLOT0/MEDICAO passada=N
+contraste=X corte=25.0 pararia=...` e logada a cada passada (reaproveita o
+recorte da rolha, sem captura extra; vai junto de `MEDIR_A_ROLHA`). Falso
+"vazio" e o erro caro (deixa item na bolsa); falso "cheio" so mantem o
+comportamento de hoje.
+
+**Para ligar a parada:** juntar cada `SLOT0/MEDICAO passada=N` ao
+`ROLHA/MEDICAO2 passada=N` seguinte; com `vendidos=0` (vazio) x `vendidos>0`
+(cheio), exigir em varias vendas ZERO sobreposicao no contraste e margem
+folgada em torno do corte 25; uma rolha tambem da vendidos=0 (parar ai tambem
+e bom). Depois a parada vai com interruptor proprio e a confirmacao espacada
+`_confirmar_slot_vazio` (custa ~2,5 s, ainda sobra ~3 s).
+
+**Decisão do usuário (01/11/2026, mesma data): a parada ENTROU.** "A detecção de
+slot vazio por imagem foi reprovada em agosto pois tentava verificar em tempo real
+quando o slot fica vazio; agora não, a cada novo ciclo de venda nós vamos
+verificar aquele slot... não vai ser perfeito, mas é melhor do que está hoje."
+`vendedor.PARAR_COM_O_SLOT_INICIAL_VAZIO = True`: antes do 1º clique de cada
+passada, `LeituraDoSlot._slot_inicial_vazio` lê o miolo do slot inicial duas vezes,
+espaçadas de `ESPERA_PARA_CONFIRMAR_VAZIO` (0,5 s; a 2ª cobre ícone ainda não
+desenhado na janela recém-aberta); vazio nas duas => encerra a venda sem cliques e
+sem Sell. Custo quando é vazio: ~0,5 s, contra ~5,6 s da passada morta. Erro para
+"vazio" não perde item (fica para a próxima venda); sem imagem ou com erro, clica
+como antes. Conferir no log: "abriu vazio -- nada a vender" no fim das vendas,
+"Venda concluída: N itens" sem queda, e a linha SLOT0/MEDIÇÃO com o contraste.
+
+## Correções do log do Bob (01/11/2026, 1280x720, PC fraco, conta conta18)
+
+**A. Caixa "It's precious item" travando a venda** (4 episódios, ~3 h parado; só
+saía com o Bob clicando Ok). A âncora da janela de venda leva até 0,95 s no PC
+dele (85 aberturas: 71 acharam, mediana 0,75 s, 14 estouraram e reabriram; conta01
+14 de 167). A volta seguinte reclicava o NPC, e em 1280x720 o Rich (426,315)
+cai DENTRO da janela de venda já aberta (x 403-680): ~67 cliques em itens, e item
+precioso abre a caixa. `_dismiss_confirm` só rodava dentro do laço de cliques;
+o guarda genérico clicava o X por baixo do modal, em vão. Agora:
+`vendedor._tentar_abrir_a_venda` espera a âncora por pergunta
+(`TETO_DA_ABERTURA_DA_VENDA` 1,5 s, `PASSO_DA_ABERTURA_DA_VENDA` 0,1 s) e, no
+início de CADA volta, fecha a caixa e, se a âncora já está na tela, devolve
+sucesso sem clicar (`CONFERIR_A_JANELA_ANTES_DE_REABRIR`). `bc/vendor.py` fecha a
+caixa antes de recomeçar o ciclo e ao desistir. Custo: 1-2 buscas de template por
+volta (~220-250 ms no PC dele), só no caminho de abrir. HH (`ja_aberta`): a 1ª
+passada não reabre; passadas seguintes com a janela aberta agora também não
+clicam o NPC.
+
+**B. Contador de bolsa cego.** Log do Bob: "Bolsa: 57 -> 57" em toda visita com o
+dinheiro subindo (~+50k); o print de 31/10 mostra ~87 itens (30+30+27) contra 57
+lidos: uma cadeia de bolsa não responde. A parada
+`PARAR_NA_PASSADA_QUE_NAO_VENDEU` encerraria a venda dele na 1ª passada. Agora só
+encerra se TAMBÉM a imagem do slot ficou parada
+(`PARAR_SO_SE_A_IMAGEM_PAROU`; `LeituraDoSlot._o_slot_mudou`, régua da rolha:
+algum clique do 2º em diante com dif >= `DIFERENCA_QUE_E_SLOT_MUDOU` 5,0).
+Medido: passada parada 0,0 exato (conta01 23, Bob 6) x >= 45,7 com a grade
+andando (Bob, 27 passadas com `vendidos=0` que na verdade venderam). Sem
+recortes (`MEDIR_A_ROLHA` desligada/captura falhou) = "não sei" = não encerra.
+Nova linha por venda `BOLSAS/CADEIAS 1=.. 2=.. 3=.. soma=..` para provar qual
+cadeia falha no Bob.
+
+**C. Corte do slot inicial** `CONTRASTE_DO_SLOT_INICIAL_VAZIO = 10.0`, próprio
+(o `CONTRASTE_QUE_E_SLOT_VAZIO` 25 segue nos cliques). No print do Bob em
+1280x720 o recorte de 24 px funciona: 90 células cheias (incluindo anel escuro)
+>= 41, vazias 1,2 a 3,0. A linha SLOT0/MEDIÇÃO passou a mostrar o corte novo.
+
+## 02/11/2026: a janela de venda ficava aberta depois do slot inicial vazio
+
+Regressão do `86095aa`: a saída sem clique não passa pelo Sell, e a janela continuava na tela
+enquanto o bot seguia. Filmado na `conta06` (HH): a janela aberta durante o convite, e o tooltip
+da poção cobrindo a Block list, o que fazia a conta certa ser apagada. Nos logs, 42 vendas saíram por
+esse caminho até aqui (`conta01` 36, `conta06` 6). `sell_from_slot` agora termina em
+`_fechar_a_venda`: se a âncora da janela está na tela, clica em Cancel e pergunta até ela sumir. Um
+ponto só, para valer para toda saída do laço. O teto é o da abertura, a mesma janela. A conferir
+ao vivo: depois de "abriu vazio", sem janela Sell nem aviso "não fechou com o Cancel".
+
+**Complemento (03/11/2026):** o Cancel volta ao diálogo do NPC (`Purchase Item`/`Sell Item`), e ele
+continuava aberto depois de andar até a porta (filmado às 00:09 na `conta06`). `_fechar_a_venda`
+termina em `UIDoJogo.fechar_dialogo`, que só clica em Close se o diálogo estiver na tela.
+
+## 07/11/2026 - HH: a grade parou encerra a venda (`PARAR_QUANDO_A_GRADE_PAROU`)
+
+451 passadas da HH (`ROLHA/MEDICAO2`, 05-07/11; conta06 400, conta01 51), todas com 24 cliques e no
+máximo 15 vendidos: depois do último item a dif do miolo vira 0,0 e fica. Corridas de zeros no MEIO da
+lista têm comprimento 1 (315), 2 (21) e 4 (1). Regra: 5 difs seguidas < 0,5 param a passada (K=2: 20
+falsos positivos; K=3/4: 1; K=5/6: 0), vende o que subiu e encerra a venda -- a 2ª passada nunca vendeu
+nada em 447 vendas e custava ~1,1 s (reabrir o NPC + "abriu vazio"). Ganho estimado ~1,8 s/venda (Zezo
+vende toda run). Não reabre a reprovação de 14/08 (vazio lido no VÃO do rearranjo, colado ao clique):
+são 5 cliques seguidos, ~0,6 s, sem a imagem mudar. Só na HH (`VendedorDaHH`); a BC fica igual. Pior
+erro: item para a próxima venda. A conferir: "A grade parou (5 cliques sem mudar)" e nenhuma "Passada
+2/4" nas vendas da HH; `Venda concluída: N itens` com N igual ao de antes (p50 9) e a bolsa antes da
+venda seguinte sem crescer.
+
+## 13/11/2026 - log do Bob: retorno de dentro falhou e o SITUAR voltou para a luta com o boss morto
+
+Medido em `logBob/13-11-26 10-30` (conta conta18). Run 12 fechou às 00:44:13
+pelo atalho "boss morto há 3.4s: encerro sem esperar a flag" (flag AINDA ligada,
+Gun Witch vivos a 0 u). Hora de vender, pedra de retorno de dentro: 3/3 sem
+efeito. A MANUTENÇÃO devolveu ao SITUAR em (80,-406), que fica a 8,06 do NPC de
+saída; o portão "boss caído E <= 8 do NPC" falhou por 0,06 e caiu em "posição do
+boss; retomando a luta". Com o boss morto a luta nunca fecha (a GUARDA DO BOSS
+não bate em Gun Witch, a flag não baixa): 7 repetições de 300 s, uma morte, e o
+vigia de 120 min desligou o BC às 02:48.
+
+Corrigido: com `_boss_derrotado`, o ponto do boss (`TOLERANCIA_DO_PONTO_DO_BOSS`)
+também manda ao SAIR, que já faz o ajuste fino até o NPC.
+
+Evidência sobre a pedra: nos logs do Bob de 01/11 e 12/11 houve ~220 retornos de
+dentro, todos depois de "Fora de combate confirmado", todos chegaram; a única
+tentativa EM batalha (esta) falhou 3/3. A mesma tecla funcionou às 22:54 e 23:57,
+então "tecla errada" não é a causa. Hipótese (a confirmar com o usuário): o
+Return Charm não funciona em batalha.
+
+Decisão do usuário (13/11/2026): na hora de vender de dentro, mob vivo a até
+`bc/mob_encostado.RAIO` (6 u, pedido do usuário; o Gun Witch com aggro fica a 0-2 u, os parados a
+~22 u e não contam) => sai pela porta e vende lá fora. Sem mob encostado, espera
+a flag baixar até `TETO_PARA_SAIR_DE_BATALHA_ANTES_DO_RETORNO` (20 s, dobro da
+moda lenta de 9,9 s) e usa o retorno; estourou, porta.
+
+## 16/11/2026 — ir ao Rich pelo caminho do jogo, sem abrir o Surroundings
+
+Pedido do usuário: chegar aos NPCs "sem ter que abrir a janela de surroundings e
+digitar (...) desde que seja 100% funcional e realmente mais rápida". O painel é
+nativo (o caminho dele não passa pelo Lua), mas `uiWorldMap_AutoWalk(continente,
+x, y)` faz o mesmo: o jogo traça e anda o caminho até a coordenada.
+
+**Medido antes:** 12 idas da conta01 ao Rich em 16/11 pelo Surroundings: ~10 s da
+busca à chegada, ~1,5-2 s deles de painel e digitação, chegando a ~8,6 u do
+ponto (o ajuste fino fecha). AutoWalk na Igni003 (sem montaria), (270, -539) ->
+(158, -494): chegou a 2 u em 37,6 s, a pé. O ganho de tempo esperado é pequeno
+(~2 s por venda); o ganho maior é não digitar no jogo (em 16/11 teclas de um
+teste caíram dentro da busca do Surroundings) e não depender da tela.
+
+**Medido ao vivo (conta01, montada, 16/11/2026 19:56)**: "Vendedor pelo caminho do
+jogo: chegou em 11.2s, a 1.0 u de (158, -494)"; ajuste fino 1 waypoint em 0,5 s;
+venda CONFIRMADA (bolsa 60 -> 30, 3 passadas). Do "Indo ao vendedor" ao fim do
+ajuste: **13,5 s**, contra **14,0 s** da última ida pelo Surroundings (18:45, mesma
+conta). Empate em tempo (1 amostra); o ganho é chegar a 1 u em vez de ~8,6 u e
+não digitar nada no jogo.
+
+## 21/11/2026 - Rich Man sem ajuste fino: pela memória basta o alcance da venda
+
+Usuário: a ida ao Rich "fica se ajeitando". O ajuste fino até (158,-494) com
+0,7 u existia por causa do CLIQUE no NPC (coordenada de tela medida com o
+personagem naquele ponto). A venda pela memória abre a janela por comando
+(`npc_shop:sale`) e o jogo só exige distância do NPC. Medido na conta01
+(`uiBusinessCheckSaleDistance`, varrendo enquanto o usuário aproximava o
+personagem; Rich em (153,-493) pela lista de entidades): sim de 5,0 a 8,5 u,
+não a 10,0 e 12,5 u; a 12,5 u o comando é aceito e a janela não abre.
+
+Agora `travel_to_vendor` para onde o caminho do jogo parar, se estiver a até
+`core/lugares.ALCANCE_DO_RICH_MAN` (8 u) do Rich e a venda for pela memória
+(`venda_pela_memoria.pode_vender_pela_memoria`). Mais longe, ou com a venda
+pelos cliques, encosta no ponto exato como antes (`_encostar_no_vendedor`). A
+reserva por clique e a compra da pedra de retorno encostam antes de clicar
+(gancho `_antes_dos_cliques`). A HH não mudou.
+
+## BC: a contagem "vender a cada N runs" sobrevive a reabrir (24/11/2026)
+
+Usuário: *"se a cada 8 runs de BC a conta vai limpar, esse número recomeça e
+acaba lotando o inventário, já que ele pode ter feito 7 runs e voltou para 0
+runs quando reabriu"*. A contagem vivia só em `BossRushRoutine._runs_na_ultima_venda`
+e zerava a cada reabertura e a cada religada do BC. Agora `bc/runs_desde_a_venda.py`
+grava as runs desde a última venda em `data/bc_venda/<login>.json` a cada
+conferência do gatilho e grava 0 na venda concluída; `_antes_do_laco` lê de
+volta. Sem prazo de validade: a bolsa do jogo não esvazia com o tempo, e valor
+velho só adianta uma venda. As rodadas de venda falhas continuam POR EXECUÇÃO
+(achado A19). A HH não precisou: ela já vende na largada (`vender_ao_comecar`).
+
+## Compra da BC e da HH por comando (07/12/2026)
+
+A Return Charm (BC) e a poção de vida (HH) passam pela mesma
+`compra_pela_memoria` do Hollow; o clique fica de reserva. A reserva só entra
+quando a compra devolve `None` (nada comprado: loja não abriu, item não achado).
+`False` (Buy apertado, dinheiro não caiu) NÃO clica de novo, para não pagar duas
+vezes na mesma visita; a próxima venda tenta outra vez. Na BC o caminho por
+comando marca uma vez por pedra: `buy_quantity_clicks` é ajuste do clique.
+Falta medir ao vivo nas duas caves.

@@ -167,7 +167,7 @@ def test_parece_nome_separa_nome_de_lixo_binario():
     from blazesbot.core.memory import Memory
 
     for nome in ("Blaze Skull Marshal", "Cemetery Guard", "Gun Witch",
-                 "BlazesOfGamer", "Ka"):
+                 "conta11", "Ka"):
         assert Memory._parece_nome(nome), nome
 
     for lixo in ("", "A", "1 ", "12345", "\x01\x02\x03", "x" * 40,

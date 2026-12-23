@@ -1,0 +1,892 @@
+/* ==========================================================================
+   BlazesBot — A CAMADA VISUAL DA VUE
+   ==========================================================================
+
+   CARREGADO PELO `web/src-v3/main.js`, depois do `style.css`. Nasceu para o
+   redesenho amadurecer sem mexer no legado; o legado, a v1 e a v2 saíram
+   (a última em 13/10/2026) e a v3 é a única tela.
+
+   O CONCEITO — "brasa e luz âmbar". A paleta é a de sempre, sem um tom novo:
+   o vermelho-queimado é o FUNDO (profundidade, em camadas), o âmbar é LUZ, e luz
+   só aparece onde há ação ou vida (botão principal, foco, o que está no ar). O
+   resto é neutro. Três regras decorrem disso:
+
+   1. PROFUNDIDADE POR TOM, NÃO POR BORDA. As superfícies se empilham
+      (deep → surface → panel → panel2) e a sombra é TINGIDA do mesmo vermelho,
+      nunca preta pura. A borda vira fio fino, só onde separa de fato.
+   2. UMA ESCALA DE RAIO, COM REGRA: interativo é pílula (identidade dos botões
+      desde o legado), campo é 8px, painel é 12px, janela é 16px.
+   3. MOVIMENTO É RESPOSTA, NÃO ENFEITE. Rápido (110–260 ms), só `transform`,
+      `opacity` e `filter`, saída mais curta e mais discreta que a entrada.
+
+   A REGRA DE CAMADA (cascade layers). O `style.css` põe os componentes em
+   `@layer components` e deixa ALGUMAS regras antigas fora de camada. Regra fora
+   de camada vence qualquer regra em camada, até utilitário do Tailwind -- então
+   tudo aqui vai em `@layer components` (vence o legado da mesma camada por vir
+   depois, e perde para o utilitário no template, que é o que se espera). Para
+   regra antiga FORA de camada (`.nav-item`, `.toast`, `.modal-mascara`...), a
+   Vue usa classe NOVA em vez de brigar com ela.
+   ========================================================================== */
+
+/* ---------- Tokens ---------- */
+
+:root {
+  /* A variante do Windows 11, com tamanho ótico: o eixo `opsz` ajusta o
+     desenho ao corpo da letra sozinho (título mais justo, texto miúdo mais
+     aberto). É a fonte do sistema -- zero download, e o app roda só em Win11. */
+  --font-ui: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-titulo: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+
+  --raio-sm: 6px;
+  --raio-md: 8px;
+  --raio-lg: 12px;
+  --raio-xl: 16px;
+  --raio-pilula: 999px;
+
+  /* Sombra tingida do fundo. Preto puro sobre vermelho-queimado vira mancha
+     cinza; o mesmo matiz, mais escuro, vira profundidade. */
+  --sombra-1: 0 1px 2px rgb(10 3 2 / 0.35);
+  --sombra-2: 0 1px 2px rgb(10 3 2 / 0.3), 0 4px 12px -4px rgb(10 3 2 / 0.45);
+  --sombra-3: 0 2px 6px rgb(10 3 2 / 0.35), 0 16px 40px -12px rgb(10 3 2 / 0.65);
+  --sombra-4: 0 4px 12px rgb(10 3 2 / 0.4), 0 32px 80px -16px rgb(10 3 2 / 0.75);
+  /* O fio de luz na borda de cima de uma superfície: é o detalhe que separa
+     "caixa" de "peça". Quase invisível, e é para ser. */
+  --brilho-topo: inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --brilho-ambar: 0 6px 18px -6px rgb(224 138 76 / 0.55);
+
+  --fio: color-mix(in srgb, var(--color-line) 70%, transparent);
+  --realce: rgb(255 255 255 / 0.035);
+  --realce-forte: rgb(255 255 255 / 0.065);
+  --veu: rgb(12 4 3 / 0.62);
+
+  --anel-foco: 0 0 0 2px var(--color-surface), 0 0 0 4px rgb(224 138 76 / 0.75);
+  /* O ÂMBAR COMO TEXTO (título de bloco, rótulo de grupo, hora, cronômetro). No
+     escuro é o próprio âmbar; no claro ele cai para ~2,6:1 no fundo branco e
+     reprova -- lá o texto usa um âmbar queimado de 5,3:1. Fundo, borda e ícone
+     continuam no âmbar da marca. */
+  --ambar-texto: var(--color-accent);
+
+  /* Movimento. Os números são da faixa de ferramenta de trabalho (uso diário,
+     o dia inteiro): abaixo de 300 ms, e o hover/aperto abaixo de 120. */
+  --dur-1: 110ms;
+  --dur-2: 160ms;
+  --dur-3: 220ms;
+  --dur-4: 260ms;
+  /* Saída forte ("expo-out"): quase toda a distância no começo, o fim assenta.
+     É o que faz a coisa CHEGAR em vez de deslizar. */
+  --curva-saida: cubic-bezier(0.16, 1, 0.3, 1);
+  --curva-padrao: cubic-bezier(0.2, 0, 0, 1);
+  --curva-sumir: cubic-bezier(0.4, 0, 1, 1);
+
+  color-scheme: dark;
+}
+
+:root[data-tema="claro"] {
+  --sombra-1: 0 1px 2px rgb(84 30 27 / 0.08);
+  --sombra-2: 0 1px 2px rgb(84 30 27 / 0.07), 0 4px 12px -4px rgb(84 30 27 / 0.12);
+  --sombra-3: 0 2px 6px rgb(84 30 27 / 0.08), 0 16px 40px -12px rgb(84 30 27 / 0.2);
+  --sombra-4: 0 4px 12px rgb(84 30 27 / 0.1), 0 32px 80px -16px rgb(84 30 27 / 0.28);
+  --brilho-topo: inset 0 1px 0 rgb(255 255 255 / 0.7);
+  --brilho-ambar: 0 6px 16px -6px rgb(224 138 76 / 0.6);
+  --fio: var(--color-line);
+  --realce: rgb(84 30 27 / 0.035);
+  --realce-forte: rgb(84 30 27 / 0.06);
+  --veu: rgb(43 26 24 / 0.38);
+  --anel-foco: 0 0 0 2px var(--color-surface), 0 0 0 4px rgb(224 138 76 / 0.85);
+  --ambar-texto: #a8541a;
+
+  /* Controles nativos (lista do <select>, rolagem) acompanham o tema: sem isto
+     a lista de um seletor abria BRANCA sobre o painel escuro, e vice-versa. */
+  color-scheme: light;
+}
+
+/* ---------- Base ---------- */
+
+body {
+  font-family: var(--font-ui);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: rgb(224 138 76 / 0.32);
+}
+
+/* Foco de TECLADO sempre visível, e só o de teclado: o clique de mouse não
+   acende anel nenhum (`:focus-visible`). Campo de texto fica de fora -- nele o
+   `:focus-visible` casa até com clique, e ele já tem o próprio foco (`.entrada`). */
+:where(button, a, summary, [tabindex]):focus-visible {
+  outline: none;
+  box-shadow: var(--anel-foco);
+}
+
+/* O INTERRUPTOR DO MOVIMENTO (`web/src-v3/movimento.js`). A classe só entra quando
+   o interruptor devolve a decisão ao sistema E o sistema pede menos movimento.
+   Hoje ele está ligado à força -- o porquê medido está no módulo. */
+.movimento-reduzido *,
+.movimento-reduzido *::before,
+.movimento-reduzido *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  scroll-behavior: auto !important;
+}
+
+@layer components {
+  /* ---------- Botão ---------- */
+
+  .botao {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 14px;
+    border: 1px solid transparent;
+    border-radius: var(--raio-pilula);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background-color var(--dur-1) var(--curva-padrao),
+      border-color var(--dur-1) var(--curva-padrao),
+      color var(--dur-1) var(--curva-padrao),
+      box-shadow var(--dur-2) var(--curva-padrao),
+      transform var(--dur-1) var(--curva-padrao),
+      opacity var(--dur-1);
+  }
+
+  /* O APERTO: 3% e 110 ms. Mais que isso vira "botão de brinquedo". */
+  .botao:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .botao:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+  }
+
+  .botao > svg {
+    flex-shrink: 0;
+  }
+
+  .botao-sm {
+    height: 26px;
+    padding: 0 11px;
+    font-size: 11.5px;
+  }
+
+  .botao-lg {
+    height: 36px;
+    padding: 0 18px;
+    font-size: 13px;
+  }
+
+  .botao-icone {
+    width: 30px;
+    padding: 0;
+  }
+
+  .botao-sm.botao-icone {
+    width: 26px;
+  }
+
+  /* Âmbar com texto quase preto: 7:1 no escuro e no claro -- o âmbar é o
+     mesmo nos dois temas, então o contraste também. */
+  .botao-primario {
+    background: var(--color-accent);
+    color: #1c0e0b;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.28), var(--brilho-ambar);
+  }
+
+  .botao-primario:hover:not(:disabled) {
+    background: var(--color-accent2);
+  }
+
+  .botao-secundario {
+    background: var(--realce);
+    border-color: var(--color-line);
+    color: var(--color-ink);
+  }
+
+  .botao-secundario:hover:not(:disabled) {
+    background: var(--realce-forte);
+    border-color: var(--color-faint);
+  }
+
+  .botao-fantasma {
+    background: transparent;
+    color: var(--color-dim);
+  }
+
+  .botao-fantasma:hover:not(:disabled) {
+    background: var(--realce-forte);
+    color: var(--color-ink);
+  }
+
+  .botao-perigo {
+    background: rgb(239 68 68 / 0.1);
+    border-color: rgb(239 68 68 / 0.28);
+    color: #ff8a80;
+  }
+
+  .botao-perigo:hover:not(:disabled) {
+    background: var(--color-err);
+    border-color: var(--color-err);
+    color: #fff;
+  }
+
+  .botao-sucesso {
+    background: rgb(143 196 106 / 0.14);
+    border-color: rgb(143 196 106 / 0.32);
+    color: var(--ok-fg);
+  }
+
+  .botao-sucesso:hover:not(:disabled) {
+    background: var(--color-ok);
+    border-color: var(--color-ok);
+    color: #10230b;
+  }
+
+  :root[data-tema="claro"] .botao-perigo {
+    color: #b91c1c;
+  }
+
+  /* A AÇÃO PRINCIPAL DO ESTADO ATUAL acende (parado → Iniciar, rodando →
+     Parar, pausado → Retomar). É a regra do legado, com o brilho na cor do
+     próprio botão em vez de sempre âmbar. */
+  .botao-destaque {
+    box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 16%, transparent),
+      0 8px 22px -8px color-mix(in srgb, currentColor 70%, transparent);
+  }
+
+  /* No primário a cor do texto é quase preta -- o brilho vem do âmbar. */
+  .botao-primario.botao-destaque {
+    box-shadow: 0 0 0 3px var(--color-accentsoft), 0 8px 22px -8px rgb(224 138 76 / 0.85);
+  }
+
+  /* ---------- Campo ---------- */
+
+  .rotulo-campo {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 15px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-dim);
+  }
+  /* Miniatura do ícone da skill no jogo, ao lado do nome (Healing/Cure Spell). */
+  .icone-skill {
+    width: 14px;
+    height: 14px;
+    flex: none;
+    border-radius: 2px;
+    image-rendering: pixelated;
+  }
+
+  .entrada {
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--color-line);
+    border-radius: var(--raio-md);
+    background: var(--color-deep);
+    color: var(--color-ink);
+    font-size: 12.5px;
+    outline: none;
+    transition:
+      border-color var(--dur-1) var(--curva-padrao),
+      box-shadow var(--dur-2) var(--curva-padrao),
+      background-color var(--dur-1);
+  }
+
+  .entrada:hover:not(:disabled):not(:focus) {
+    border-color: color-mix(in srgb, var(--color-faint) 60%, var(--color-line));
+  }
+
+  .entrada:focus,
+  .entrada:focus-visible {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accentsoft);
+  }
+
+  .entrada::placeholder {
+    color: var(--color-faint);
+  }
+
+  .entrada:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  /* O SELETOR COM A SETA DESENHADA, igual nos dois temas. A seta nativa do
+     WebView2 muda de desenho com o `color-scheme` e destoava do resto. */
+  select.entrada {
+    appearance: none;
+    padding-right: 28px;
+    cursor: pointer;
+    background-image: linear-gradient(45deg, transparent 50%, var(--color-dim) 50%),
+      linear-gradient(135deg, var(--color-dim) 50%, transparent 50%);
+    background-position: calc(100% - 15px) 50%, calc(100% - 10px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+  }
+
+  .entrada-num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------- Caixa de marcar ---------- */
+
+  .caixa {
+    appearance: none;
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 1.5px solid color-mix(in srgb, var(--color-faint) 70%, var(--color-line));
+    border-radius: 5px;
+    background-color: var(--color-deep);
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 0 0;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-1) var(--curva-padrao),
+      border-color var(--dur-1) var(--curva-padrao),
+      background-size var(--dur-2) var(--curva-saida);
+  }
+
+  .caixa:hover:not(:disabled) {
+    border-color: var(--color-accent);
+  }
+
+  /* O visto entra CRESCENDO a partir do centro (o `background-size` de 0 a 11):
+     é a resposta ao clique, e dura 160 ms. */
+  .caixa:checked {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    background-size: 11px 11px;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='%231c0e0b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+
+  .caixa:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .caixa:focus-visible,
+  .interruptor:focus-visible {
+    outline: none;
+    box-shadow: var(--anel-foco);
+  }
+
+  /* ---------- Formulário ----------
+     O desenho de campo que o editor de conta e a aba Cliente dividem: rótulo
+     EM CIMA (o olho aprende um formato só), campos em grade. */
+
+  .campo-editor {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between; /* rótulo de 2 linhas não desalinha a trilha do vizinho */
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .texto-numa-linha {
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  .grade-campos {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px 14px;
+  }
+
+  .grade-campos.grade-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .grade-campos.grade-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .grade-campos.grade-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .linha-opcoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 18px;
+    margin: 10px -6px 0;
+  }
+
+  .pilha-opcoes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .pilha-opcoes > .opcao {
+    margin-left: -6px;
+  }
+
+  /* Rótulo à esquerda, campo curto à direita (coluna estreita). */
+  .campo-em-linha {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--color-ink);
+  }
+
+  .entrada-curta {
+    flex-shrink: 0;
+    width: 84px;
+  }
+
+  /* ALTERAÇÃO PENDENTE: o ponto dentro do Salvar (âmbar), junto do brilho. */
+  .botao-salvar {
+    position: relative;
+  }
+
+  .ponto-sujo {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #1c0e0b;
+  }
+
+  /* Linha "caixa + texto": o alvo de clique é a linha inteira. */
+  .opcao {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    padding: 3px 8px 3px 6px;
+    border-radius: var(--raio-md);
+    font-size: 12.5px;
+    color: var(--color-ink);
+    cursor: pointer;
+    transition: background-color var(--dur-1);
+  }
+
+  .opcao:hover {
+    background: var(--realce);
+  }
+
+  /* ---------- Interruptor ----------
+     Para o que tem EFEITO NA HORA (a coluna Ativa). Caixa de marcar fica para o
+     que é parte de um formulário com Salvar -- a diferença é de significado. */
+
+  .interruptor {
+    appearance: none;
+    position: relative;
+    flex-shrink: 0;
+    width: 30px;
+    height: 17px;
+    margin: 0;
+    border-radius: var(--raio-pilula);
+    background: color-mix(in srgb, var(--color-faint) 45%, var(--color-deep));
+    cursor: pointer;
+    transition: background-color var(--dur-2) var(--curva-padrao);
+  }
+
+  .interruptor::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+    transition: transform var(--dur-2) var(--curva-saida);
+  }
+
+  /* Ligado é ÂMBAR, a luz de ação -- e não verde: verde já quer dizer "no ar"
+     (o ponto ao lado do login), e "ativa" é "vai subir quando o bot rodar". */
+  .interruptor:checked {
+    background: var(--color-accent);
+  }
+
+  .interruptor:checked::after {
+    transform: translateX(13px);
+  }
+
+  .interruptor:active::after {
+    transform: scaleX(1.15);
+  }
+
+  .interruptor:checked:active::after {
+    transform: translateX(13px) scaleX(1.15);
+  }
+
+  /* ---------- Superfícies ---------- */
+
+  .painel {
+    border: 1px solid var(--fio);
+    border-radius: var(--raio-lg);
+    background: var(--color-panel);
+    box-shadow: var(--brilho-topo), var(--sombra-1);
+  }
+
+  .titulo-bloco {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ambar-texto);
+  }
+
+  .etiqueta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 8px;
+    border-radius: var(--raio-pilula);
+    background: var(--realce-forte);
+    color: var(--color-dim);
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* ---------- Esqueleto (carregando) ----------
+     O brilho que passa é um pseudo-elemento em `transform`: o compositor anima
+     sozinho, sem repintar a linha a cada quadro. */
+  .esqueleto {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--raio-sm);
+    background: var(--realce-forte);
+  }
+
+  .esqueleto::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.06), transparent);
+    animation: esqueleto-brilho 1.4s var(--curva-padrao) infinite;
+  }
+
+  @keyframes esqueleto-brilho {
+    to {
+      transform: translateX(100%);
+    }
+  }
+
+  /* Ícone de botão ocupado (ex.: o zip dos logs, que leva até minutos). */
+  .icone-girando {
+    animation: icone-girar 0.9s linear infinite;
+  }
+
+  @keyframes icone-girar {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  /* ---------- A tela (cada aba) ---------- */
+
+  .tela {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    padding: 18px 22px 16px;
+    animation: tela-entrar var(--dur-3) var(--curva-saida);
+  }
+
+  /* A troca de aba é frequente: só a ENTRADA anima, curta, e a saída é
+     instantânea -- esperar a aba velha sair seria atraso puro. */
+  @keyframes tela-entrar {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  .cabecalho-tela {
+    display: flex;
+    flex-shrink: 0;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 14px;
+  }
+
+  .titulo-tela {
+    font-family: var(--font-titulo);
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 1.15;
+    color: var(--color-ink);
+  }
+
+  .subtitulo-tela {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--color-dim);
+  }
+
+  .acoes-tela {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .numero {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* O corpo da tela que rola (abaixo do cabeçalho). A margem negativa leva a
+     barra de rolagem para a borda, sem roubar largura do conteúdo. */
+  .rolagem-tela {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin-right: -8px;
+    padding-right: 8px;
+  }
+
+  /* Seletor com ícone dentro, à esquerda (conta, personagem). */
+  .seletor-com-icone {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .seletor-com-icone-icone {
+    position: absolute;
+    left: 10px;
+    color: var(--color-faint);
+    pointer-events: none;
+  }
+
+  .seletor-com-icone select.entrada {
+    width: auto;
+    min-width: 200px;
+    padding-left: 30px;
+  }
+
+  /* O ESTADO VAZIO de uma tela: o ícone da coisa e a frase do que falta. */
+  .vazio-tela {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    padding: 72px 16px;
+    color: var(--color-dim);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  /* O PONTO DO ESTADO DO BOT (parado, rodando, pausado) -- na lateral e no
+     Diagnóstico. */
+  .ponto-estado {
+    position: relative;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--color-faint);
+  }
+
+  .ponto-rodando {
+    background: var(--color-ok);
+  }
+
+  .ponto-pausado {
+    background: var(--color-warn);
+  }
+
+  /* O ANEL QUE SE ESPALHA diz "ao vivo" melhor que a cor sozinha -- e é o
+     único sinal que não depende de distinguir verde de cinza. Só `transform`
+     e `opacity`, e lento: rápido, vira alarme. */
+  .ponto-rodando::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: var(--color-ok);
+    animation: onda-no-ar 2.4s var(--curva-saida) infinite;
+  }
+
+  @keyframes onda-no-ar {
+    from {
+      opacity: 0.7;
+      transform: scale(1);
+    }
+
+    to {
+      opacity: 0;
+      transform: scale(2.8);
+    }
+  }
+
+  .vazio-icone {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 60px;
+    height: 60px;
+    border-radius: 18px;
+    background: var(--color-accentsoft);
+    color: var(--color-accent);
+  }
+
+  /* O balão dos "?" (`web/src-v3/ajuda.js`). Ele surge a 3px do ícone e assenta
+     -- o deslocamento aponta DE ONDE ele veio (de cima quando abre embaixo do
+     "?", de baixo quando abre em cima). */
+  .balao-ajuda {
+    position: fixed;
+    z-index: 400;
+    max-width: 320px;
+    padding: 8px 12px;
+    border: 1px solid rgb(224 138 76 / 0.35);
+    border-radius: var(--raio-md);
+    background: var(--color-panel);
+    box-shadow: var(--sombra-3);
+    color: var(--color-ink);
+    font-size: 11.5px;
+    line-height: 1.55;
+    white-space: pre-line;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-3px);
+    transition: opacity var(--dur-1) var(--curva-padrao), transform var(--dur-2) var(--curva-saida);
+  }
+
+  .balao-ajuda.para-cima {
+    transform: translateY(3px);
+  }
+
+  .balao-ajuda.visivel {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- Transições da Vue (`<Transition name="...">`) ----------
+   Fora de camada de propósito: são estados de entrada/saída que têm de vencer
+   qualquer `opacity`/`transform` de repouso do elemento. */
+
+/* Surgir: o genérico -- sobe 6px e aparece. */
+.surgir-enter-active {
+  transition: opacity var(--dur-2) var(--curva-saida), transform var(--dur-2) var(--curva-saida);
+}
+
+.surgir-leave-active {
+  transition: opacity var(--dur-1) var(--curva-sumir), transform var(--dur-1) var(--curva-sumir);
+}
+
+.surgir-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.surgir-leave-to {
+  opacity: 0;
+  transform: translateY(2px);
+}
+
+/* Troca no mesmo lugar (o ícone do tema): cruza sem deslocar nada.
+   ANIMAÇÃO, e não transição, de propósito: a troca de tema desliga as
+   TRANSIÇÕES por dois quadros (`.trocando-tema`, no `style.css`) -- e é
+   justamente nesses dois quadros que o ícone troca. Animação passa por ali. */
+.cruzar-enter-active {
+  animation: cruzar-entrar var(--dur-3) var(--curva-saida);
+}
+
+.cruzar-leave-active {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  animation: cruzar-sair var(--dur-1) var(--curva-sumir) forwards;
+}
+
+@keyframes cruzar-entrar {
+  from {
+    opacity: 0;
+    transform: scale(0.7) rotate(-45deg);
+  }
+}
+
+@keyframes cruzar-sair {
+  to {
+    opacity: 0;
+    transform: scale(0.7) rotate(45deg);
+  }
+}
+
+/* Véu atrás de janela e painel. */
+.veu-enter-active {
+  transition: opacity var(--dur-3) var(--curva-padrao);
+}
+
+.veu-leave-active {
+  transition: opacity var(--dur-2) var(--curva-sumir);
+}
+
+.veu-enter-from,
+.veu-leave-to {
+  opacity: 0;
+}
+
+/* Diálogo: cresce de 96% com um fio de desfoque -- nunca de zero (`scale(0)`
+   parece que nasceu do nada). A saída é mais curta e quase só opacidade. */
+.dialogo-enter-active {
+  transition: opacity var(--dur-2) var(--curva-saida), transform var(--dur-3) var(--curva-saida),
+    filter var(--dur-2) var(--curva-saida);
+}
+
+.dialogo-leave-active {
+  transition: opacity var(--dur-1) var(--curva-sumir), transform var(--dur-1) var(--curva-sumir);
+}
+
+.dialogo-enter-from {
+  opacity: 0;
+  transform: translateY(8px) scale(0.96);
+  filter: blur(3px);
+}
+
+.dialogo-leave-to {
+  opacity: 0;
+  transform: scale(0.98);
+}
+
+/* Painel lateral: entra pela direita, de onde ele "mora". */
+.folha-enter-active {
+  transition: transform var(--dur-4) var(--curva-saida), opacity var(--dur-2) var(--curva-saida);
+}
+
+.folha-leave-active {
+  transition: transform var(--dur-2) var(--curva-sumir), opacity var(--dur-2) var(--curva-sumir);
+}
+
+.folha-enter-from {
+  opacity: 0;
+  transform: translateY(8px) scale(0.985);
+}
+
+.folha-leave-to {
+  opacity: 0;
+  transform: scale(0.985);
+}

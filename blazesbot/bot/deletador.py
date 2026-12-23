@@ -52,7 +52,7 @@ Deletar é IRREVERSÍVEL. Um falso positivo não custa tempo, custa item:
     item -- é a mesma lição do `_abrir_dialogo_e_clicar` do BC.
   * FERRAMENTA DE AFERIÇÃO (`conferir`): fotografa e DESENHA o que casaria, sem
     clicar em nada. É o jeito de validar os templates contra o NOSSO cliente
-    antes de confiar neles -- eles vieram do ver.6139 de outro bot.
+    antes de confiar neles -- eles vieram de uma versão antiga de outro bot.
 """
 from __future__ import annotations
 
@@ -62,7 +62,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..core import teclado_mudo, vision
+from ..core import janelas_da_ui, raridade_do_item, teclado_mudo, vision
 from ..core.coords import TEMPLATE_ANCHORS
 
 if TYPE_CHECKING:
@@ -537,10 +537,8 @@ def deletar_lixo(ctx: BotContext,
         return 0
 
     regioes = regioes_visiveis(ctx, quadro)
-    # QUAIS regiões, e não só quantas. Uma bolsa extra FECHADA não tem etiqueta
-    # na tela, então ela simplesmente não entra nesta lista -- e o item que
-    # estiver dentro dela é invisível para a varredura, sem nenhum aviso. Era
-    # exatamente esse estado que não aparecia em log nenhum.
+    # QUAIS regiões, e não só quantas. Uma bolsa extra FECHADA não tem etiqueta na
+    # tela, não entra nesta lista, e o item dentro dela fica invisível sem aviso.
     if regioes:
         ctx.log.info("Bolsas visíveis para a limpeza: %s.",
                      ", ".join(r for r, _ in regioes))
@@ -551,6 +549,10 @@ def deletar_lixo(ctx: BotContext,
         return 0
 
     templates = _carregar(ctx, pasta)
+    if pelo_jogo := raridade_do_item.listar_pelo_jogo(ctx, templates, pasta == PASTA_DO_LIXO_DA_HH):
+        quadro = vision.capture_window(ctx.hwnd)   # nova: o jogo vê UMA pilha por tipo, a imagem pega o resto
+        if quadro is None or vision.frame_is_blank(quadro):
+            return pelo_jogo
     if not templates:
         # DUAS CAUSAS DIFERENTES, e confundi-las esconde a que importa: a pasta
         # pode estar vazia (defeito de instalação) ou a conta pode não ter
@@ -566,7 +568,7 @@ def deletar_lixo(ctx: BotContext,
     proximo_da_fila = _estado_das_filas.get(login_da_conta, 0)
 
     nomes = ordem_da_fila(sorted(templates), proximo_da_fila)
-    apagados = 0
+    apagados = pelo_jogo or 0
     verificados = 0
     ja_clicados: list[tuple[int, int]] = []
     # QUEM NÃO CASOU, e o quanto faltou. Ver `_quem_nao_casou` no fim.
@@ -605,11 +607,11 @@ def deletar_lixo(ctx: BotContext,
             if any(_sao_o_mesmo_item(centro, p) for p in ja_clicados):
                 continue
             ja_clicados.append(centro)
-            if _apagar_um(ctx, centro, icone):
+            if (raridade_do_item.pode_apagar(ctx, centro, pasta == PASTA_DO_LIXO_DA_HH, nome)
+                    and _apagar_um(ctx, centro, icone)):
                 apagados += 1
                 ctx.log.info("Item deletado: %s em %s", nome, centro)
 
-    # Atualiza a fila apenas para esta conta
     _estado_das_filas[login_da_conta] = (proximo_da_fila + verificados) % max(1, len(templates))
 
     gasto = time.perf_counter() - comeco
@@ -617,7 +619,6 @@ def deletar_lixo(ctx: BotContext,
         "Limpeza da bolsa: %s item(ns) deletado(s) | %s de %s modelos "
         "verificados em %.1f s%s", apagados, verificados, len(templates),
         gasto, " (teto atingido)" if gasto >= teto_segundos else "")
-
     _quem_nao_casou(ctx, nao_casaram)
     return apagados
 
@@ -660,7 +661,6 @@ def _quem_nao_casou(ctx: BotContext, placar: dict[str, float]) -> None:
 
 def esquecer_a_fila() -> None:
     """Volta a fila para o começo. Usado pelos testes."""
-    global _estado_das_filas
     _estado_das_filas.clear()
 
 
@@ -687,20 +687,20 @@ def _esperar_a_bolsa_abrir(ctx: BotContext) -> bool:
 def inventario_esta_aberto(ctx: BotContext) -> bool | None:
     """A bolsa está na tela? `True`, `False` ou `None` (não dá para saber).
 
-    O sinal é o ÍCONE DE DELETAR: ele só existe com o inventário aberto. Não é
-    economia de template -- a leitura de estado de UI por memória (`bag_open()`)
-    falhou em 5 de 5 runs medidas, e o ícone é a evidência que a tela dá.
+    Com tela, primeiro o jogo (`frmItemEx:getVisible()`, Lua, 30/11/2026), depois o ÍCONE
+    DE DELETAR (o `bag_open()` falhou 5 de 5 runs). Sem tela, None: não há o que apagar.
 
     As três respostas são distintas de propósito. Tratar `None` como `False`
     faria o bot apertar a tecla sem saber, e num inventário que JÁ estava aberto
     isso o FECHA -- aí nada é apagado e, pior, o "fechar" do fim o reabre e
     deixa a bolsa aberta engolindo as teclas da macro pelo resto da noite.
     """
-    if ctx.templates.load(TEMPLATE_DO_ICONE) is None:
-        return None            # sem o MODELO não se sabe nada da bolsa
     quadro = vision.capture_window(ctx.hwnd)
     if quadro is None or vision.frame_is_blank(quadro):
-        return None
+        return None            # minimizado: cego não mexe na tecla (limpar_a_bolsa)
+    pelo_jogo = janelas_da_ui.visivel_pelo_jogo(ctx, "layWorld.frmItemEx")
+    if pelo_jogo is not None or ctx.templates.load(TEMPLATE_DO_ICONE) is None:
+        return pelo_jogo       # o jogo respondeu; ou, sem ele e sem o MODELO, não se sabe
     return _achar_icone(ctx, quadro) is not None
 
 
@@ -724,8 +724,10 @@ def limpar_a_bolsa(ctx: BotContext, tecla_do_inventario: str,
     Por isso o estado inicial é LIDO, e o fim RESTAURA o que se encontrou:
     aberto continua aberto, fechado volta a fechado.
     """
+    # SÓ A TECLA QUE SAIU DEPÕE: todo caminho que não aperta a tecla devolve
+    # `SemTestemunho` -- ver `core/teclado_mudo.py`.
     if not ATIVADO or not tecla_do_inventario:
-        return 0
+        return teclado_mudo.SemTestemunho(0)
     # NADA ESCOLHIDO, NADA A FAZER -- e nem a tecla sai. Abrir a bolsa para não
     # apagar nada custa o personagem parado com o inventário na frente, e a
     # tecla é interruptor: numa bolsa que o usuário deixou aberta, ela FECHA.
@@ -733,7 +735,7 @@ def limpar_a_bolsa(ctx: BotContext, tecla_do_inventario: str,
     # vazia), então ele tem de ser barato e silencioso.
     if not escolha_da_conta(ctx, pasta or PASTA_DO_LIXO):
         ctx.log.debug("Nenhum modelo escolhido para apagar; pulo a limpeza.")
-        return 0
+        return teclado_mudo.SemTestemunho(0)
 
     aberto_antes = inventario_esta_aberto(ctx)
     eu_abri = False
@@ -742,7 +744,7 @@ def limpar_a_bolsa(ctx: BotContext, tecla_do_inventario: str,
             # CEGO NÃO MEXE NA TECLA: ela é INTERRUPTOR e FECHARIA a bolsa que
             # o usuário deixou aberta -- e sem tela não há o que apagar.
             ctx.log.warning("Não sei se a bolsa está aberta; não mexo na tecla.")
-            return 0
+            return teclado_mudo.SemTestemunho(0)
         if aberto_antes is not True:
             ctx.press(tecla_do_inventario)
             eu_abri = True
@@ -768,7 +770,8 @@ def limpar_a_bolsa(ctx: BotContext, tecla_do_inventario: str,
                 return teclado_mudo.BOLSA_NAO_ABRIU
         else:
             ctx.log.debug("Inventário já estava aberto; não vou mexer na tecla.")
-        return deletar_lixo(ctx, teto_segundos, pasta, continuar)
+        apagados = deletar_lixo(ctx, teto_segundos, pasta, continuar)
+        return apagados if eu_abri else teclado_mudo.SemTestemunho(apagados)
     finally:
         # FECHA SÓ O QUE ESTÁ OBSERVADAMENTE ABERTO. `eu_abri` diz o que eu
         # tentei; a tela diz o que É. Entre os dois, manda a tela.
@@ -784,8 +787,10 @@ def _fechar_a_bolsa(ctx: BotContext, tecla: str) -> None:
     uma captura; não conferir custa a noite.
     """
     for tentativa in range(1, TENTATIVAS_DE_FECHAR_A_BOLSA + 1):
-        ctx.press(tecla)
-        ctx.tick(ESPERA_DA_BOLSA_ABRIR)
+        # input.key: fechar sai mesmo com a função desligada (parada imediata,
+        # 08/11/2026); `press` levantaria FarmDesligado.
+        ctx.input.key(tecla, hold=0.10)
+        time.sleep(ESPERA_DA_BOLSA_ABRIR)  # tick levantaria aqui
         if inventario_esta_aberto(ctx) is not True:
             return
         ctx.log.debug("A bolsa não fechou na tentativa %s; repetindo.",

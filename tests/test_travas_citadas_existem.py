@@ -24,8 +24,9 @@ GERADOS = {"TEMPOS.md", "INTERRUPTORES.md"}
 CITACAO = re.compile(r"`(tests/[\w/]+?\.py)(?:(?:::|\.)(\w+))?`")
 
 # A varredura que encolhe continua verde sem proteger nada (observação #14).
-# 130 citações em 25/09/2026; tirou citações de propósito, baixe no mesmo commit.
-PISO_DE_CITACOES = 120
+# 130 citações em 25/09/2026; 54 depois da faxina de testes-espelho (06/10/2026).
+# Tirou citações de propósito, baixe no mesmo commit.
+PISO_DE_CITACOES = 54
 
 
 def _documentos() -> list[Path]:

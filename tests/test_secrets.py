@@ -23,8 +23,6 @@ def test_texto_puro_legado_ainda_e_lido():
 def test_a_cifra_recusada_chega_na_tela_como_erro():
     """Sem isto o erro sumia no `chamar()` do JS, e a tela dizia "senha
     gravada" com a senha antiga valendo (achado da revisão de segurança)."""
-    from pathlib import Path
-
     from blazesbot.web_app import Api
 
     class _App:
@@ -33,13 +31,18 @@ def test_a_cifra_recusada_chega_na_tela_como_erro():
 
     assert Api(_App()).definir_senha("u", "x") == {"ok": False, "erro": "sem DPAPI"}
 
-    fonte = (Path(__file__).resolve().parent.parent / "web" / "main.js").read_text(
-        encoding="utf-8")
-    trecho = fonte.split('chamar("definir_senha", uid')[1][:300]
-    assert trecho.index("r.ok === false") < trecho.index('t("msg_senha_gravada")')
-    # E no editor da conta: senha recusada não segue para o `salvar_personagem`.
-    editor = fonte.split('chamar("definir_senha", contaUidEditando')[1][:600]
-    assert editor.index("rs.ok === false") < editor.index("salvar_personagem")
+    # Na tela (a Vue, desde 29/09/2026): a senha digitada na TABELA...
+    from tests.fonte_da_vue import componente
+
+    tabela = componente("TabContas.vue")
+    trecho = tabela.split('chamar("definir_senha", c.uid')[1][:300]
+    assert trecho.index("if (!deuCerto(r,") < trecho.index('t("msg_senha_gravada")')
+    # ... e no editor da conta: senha recusada não segue para o `salvar_personagem`.
+    painel = componente("PainelEditarConta.vue")
+    editor = painel.split('chamar("definir_senha", uid, senhaNova)')[1][:600]
+    assert editor.index("if (!deuCerto(rs,") < editor.index("salvar_personagem")
+    # `deuCerto` é quem recusa o `{ok: false}` e mostra o erro.
+    assert "r && r.ok !== false" in componente("useConfirmar.js")
 
 
 @pytest.mark.skipif(not secrets.dpapi_available(), reason="sem DPAPI")

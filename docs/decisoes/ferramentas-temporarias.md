@@ -21,7 +21,7 @@
   Parar da barra fica desabilitado com o bot parado, então não haveria outra
   saída. Blocos marcados `TEMPORÁRIO` em `web_app.py` (`_App.testar_venda`,
   `cancelar_teste_venda` + os dois métodos da `Api`) e no
-  `web/index.html` + `web/main.js` (`#btn-testar-venda`).
+  `web/src` (cartão da `TabDiagnostico.vue` + `testarVenda` no `useBot.js`).
 - **TEMPORÁRIO — botão "Amostrar Cliques" (amostragem de coordenadas de clique
   DIREITO).** Vive em `blazesbot/bot/amostragem_de_cliques.py`, módulo FOLHA
   (nada do bot importa dele), mesmo molde do `teste_venda`: adota a janela com
@@ -88,10 +88,12 @@
     pílula de uma linha que some sozinha; o relatório fica no log).
   - Blocos `TEMPORÁRIO` em `web_app.py` (`_App.amostrar_cliques`,
     `cancelar_amostragem` + os dois métodos da `Api`), no
-    `web/index.html` + `web/main.js` (`#btn-amostrar-cliques`) e o
-    `tests/test_amostragem_de_cliques.py`.
-- **TEMPORÁRIO — `blazesbot/bot/diagnostico_do_link.py`, as fotos em volta do
-  clique no link.** Interruptor `ATIVADO` no topo (padrão do `USAR_TAB_NOS_GUARDAS`),
+    `web/src` (cartão da `TabDiagnostico.vue` + `amostrarCliques` no
+    `useBot.js`) e o
+    `test_amostragem_de_cliques` (removido em 06/10/2026).
+- **REMOVIDO em 12/12/2026 — `blazesbot/bot/bc/diagnostico_do_link.py`, as fotos em volta do
+  clique no link.** Nenhum módulo o importava mais (o `ui_service` já não chamava
+  `quadro_antes`/`registrar`); o texto abaixo é o registro de como ele era. Interruptor `ATIVADO` no topo (padrão do `USAR_TAB_NOS_GUARDAS`),
   ligado. Fotografa a tela ANTES do clique (referência com o diálogo aberto) e
   em `INSTANTES = (0.0, 0.10, 0.35, 0.75)` s depois, gravando PNG em
   `logs/diagnostico-do-link/`. Existe para decidir a questão acima por imagem em

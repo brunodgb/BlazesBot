@@ -11,7 +11,8 @@ que hoje nem roda (`vendedor.CONFERIR_SLOT_VAZIO = False`).
 
 QUEM USA: `JanelaDeVenda`, como mixin -- e por herança a venda da BC
 (`bc/vendor.py`) e a da HH (`hh/vendedor.py`). Mexer aqui mexe nas duas. O
-contrato é o que a classe já tinha: quem herda fornece `ctx` e `_quadro()`.
+contrato é o que a classe já tinha: quem herda fornece `ctx` e `_quadro()`, e
+`_sell_anchor()` e `_ui_do_jogo()` para `_fechar_a_venda` (02/11/2026, aqui pela catraca de tamanho).
 
 O QUE FICOU EM `vendedor.py`, e por quê: o interruptor `CONFERIR_SLOT_VAZIO` e o
 `_clicar_no_slot` que o lê. Os testes forçam o interruptor no módulo dele, e o
@@ -23,6 +24,8 @@ from __future__ import annotations
 import json
 from itertools import pairwise
 from typing import TYPE_CHECKING
+
+from ..core import espera
 
 if TYPE_CHECKING:
     from .context import BotContext
@@ -62,6 +65,18 @@ LADO_DO_MIOLO_DA_CELULA = 24
 # metade do pior cheio (46.75) -- longe dos dois lados, que é o que faltava.
 CONTRASTE_QUE_E_SLOT_VAZIO = 25.0
 
+# Corte PRÓPRIO do slot inicial (01/11/2026), mais conservador: errar para
+# "vazio" ali pula a venda inteira e a bolsa lota. 25 saiu de poucas vendas da
+# conta01 (vazio 1,0; cheio >= 47,9); no print do Bob (1280x720, ícones de anel
+# escuro) 90 células cheias deram >= 41 e as vazias 1,2 a 3,0; fotos antigas:
+# vazio <= 9,8. 10 fica acima do pior vazio e longe de todo cheio.
+CONTRASTE_DO_SLOT_INICIAL_VAZIO = 10.0
+
+# A passada MUDOU o slot se algum clique (do 2º em diante: a 1ª diferença é o
+# item saindo/hover) moveu o miolo >= isto. Medido em 01/11/2026: passada parada
+# 0,0 exato (conta01 23, Bob 6) contra >= 45,7 com a grade andando (Bob, 27).
+DIFERENCA_QUE_E_SLOT_MUDOU = 5.0
+
 # Quantas leituras VAZIAS SEGUIDAS encerram a venda. **SEMPRE NO MESMO SLOT** --
 # o que está sendo clicado, e nenhum outro. Qualquer leitura COM ITEM zera a
 # contagem: item na grade é prova de que não acabou.
@@ -96,13 +111,45 @@ ESPERA_PARA_CONFIRMAR_VAZIO = 0.5
 # interruptor próprio. Custo enquanto mede: uma captura por clique.
 MEDIR_A_ROLHA = True
 
+# A GRADE PAROU (07/11/2026): só onde a classe liga `PARAR_QUANDO_A_GRADE_PAROU`
+# (a HH, `hh/vendedor.py`). 451 passadas da HH (ROLHA/MEDICAO2, 05-07/11), todas
+# com 24 cliques e no máximo 15 vendidos: depois do último item a dif do miolo
+# vira 0,0 e fica. `CLIQUES_PARADOS_PARA_PARAR` difs seguidas abaixo de
+# `DIF_DA_GRADE_PARADA` encerram a venda: K=2 deu 20 falsos positivos, K=3/4
+# deram 1, K=5 e K=6 deram 0. A 2ª passada nunca vendeu nada em 447 vendas
+# (~1,1 s), então não há passada seguinte. Pior erro: um item fica para a próxima
+# venda. NÃO é a ideia reprovada de 14/08 (slot vazio no VÃO do rearranjo, lido
+# colado ao clique): aqui são 5 cliques seguidos, ~0,6 s, sem a imagem mudar.
+CLIQUES_PARADOS_PARA_PARAR = 5
+DIF_DA_GRADE_PARADA = 0.5
+
 
 class LeituraDoSlot:
+    # Interruptor por janela: a HH liga; a BC segue clicando a passada inteira.
+    PARAR_QUANDO_A_GRADE_PAROU = False
+    _a_grade_parou = False
     """A leitura do slot por contraste, para quem herda `JanelaDeVenda`."""
 
     # O CONTRATO DE QUEM HERDA, declarado para ser lido e não adivinhado: o
     # contexto da conta e a captura da janela. `JanelaDeVenda` fornece os dois.
     ctx: BotContext
+
+    def _fechar_a_venda(self, teto: float, passo: float) -> None:
+        """Clica em Cancel se a janela de venda ficou aberta, e fecha o diálogo.
+
+        A saída por slot inicial vazio não clica em Sell, e a janela ficava na
+        tela: engole clique, e o tooltip do item sob o cursor cobre o que estiver
+        em cima, como a linha da Block list. O Cancel volta ao diálogo do NPC, que
+        também ficaria aberto (ver `docs/decisoes/venda.md`).
+        """
+        ctx = self.ctx
+        ancora = self._sell_anchor()
+        if ancora is not None:
+            ctx.click(ancora["cancel_button"])
+            if not espera.ate(lambda: self._sell_anchor() is None, ctx=ctx, teto=teto,
+                              passo=passo, o_que="venda_fechar"):
+                ctx.log.warning("A janela de venda não fechou com o Cancel")
+        self._ui_do_jogo().fechar_dialogo()
 
     def _quadro(self):
         """A captura da janela do jogo. Quem herda substitui."""
@@ -209,6 +256,97 @@ class LeituraDoSlot:
         except Exception:
             return None
 
+    def _registrar_o_slot_inicial(self, passada: int, miolo) -> None:
+        """UMA linha por passada: o contraste do slot inicial ANTES do 1º clique.
+
+        01/11/2026, ideia do usuário: slot inicial vazio ao abrir a venda = nada
+        a vender, dá para encerrar sem os 24 cliques (~5,6 s por venda, a
+        passada final que vende 0). A decisão é `_slot_inicial_vazio` (ligada
+        por `vendedor.PARAR_COM_O_SLOT_INICIAL_VAZIO`, aceita sem amostra prévia
+        pelo usuário: errar para "vazio" só adia o item). Esta linha é a
+        conferência: junte `SLOT0/MEDIÇÃO passada=N` à `ROLHA/MEDIÇÃO2 passada=N`
+        seguinte (vendidos=0 ↔ vazio ou rolha) e veja se o corte separa.
+        COMPLEMENTO: engole tudo.
+        """
+        if not MEDIR_A_ROLHA or miolo is None:
+            return
+        try:
+            nota = float(miolo.std())
+            self.ctx.log.info(
+                "SLOT0/MEDIÇÃO passada=%s contraste=%.1f corte=%.1f pararia=%s",
+                passada, nota, CONTRASTE_DO_SLOT_INICIAL_VAZIO,
+                nota <= CONTRASTE_DO_SLOT_INICIAL_VAZIO)
+        except Exception:
+            pass
+
+    def _slot_inicial_vazio(self, alvo: tuple[int, int]) -> bool:
+        """O slot inicial ABRIU vazio: nada a vender (ideia do usuário, 01/11/2026).
+
+        Diferente do vazio reprovado em 14/08, que tentava pegar o slot
+        esvaziando NO MEIO dos cliques (o vão do rearranjo): aqui é a janela
+        recém-aberta, sem clique nenhum, então a grade está parada. Duas
+        leituras espaçadas de `ESPERA_PARA_CONFIRMAR_VAZIO` -- a 2ª cobre o ícone
+        ainda não desenhado. Errar para "vazio" não perde item: ele fica na
+        bolsa para a próxima venda. Sem imagem ou com erro: False (clica, como antes).
+        """
+        def vazio() -> bool:
+            nota = self._nota_do_slot_vazio(self._quadro(), alvo)
+            return nota is not None and nota[0] <= CONTRASTE_DO_SLOT_INICIAL_VAZIO
+
+        try:
+            if not vazio():
+                return False
+            self.ctx.tick(ESPERA_PARA_CONFIRMAR_VAZIO)
+            return vazio()
+        except Exception:
+            return False
+
+    def _o_slot_mudou(self, recortes: list) -> bool:
+        """A imagem do slot andou nesta passada? "Não sei" = True (não decide).
+
+        Mesma régua da rolha (`diferenca_do_slot` entre cliques seguidos). Sem
+        recortes (`MEDIR_A_ROLHA` desligada, captura falhou) devolve True: quem
+        não sabe não encerra a venda.
+        """
+        difs = [self.diferenca_do_slot(a, b) for a, b in pairwise(recortes)][1:]
+        difs = [d for d in difs if d is not None]
+        return not difs or max(difs) >= DIFERENCA_QUE_E_SLOT_MUDOU
+
+    def _registrar_as_bolsas(self) -> None:
+        """UMA linha por venda: o que CADA cadeia de bolsa lê (o Bob lê 57 fixo,
+        com ~87 itens na tela). COMPLEMENTO: engole tudo."""
+        try:
+            from ..core.memory import CHAIN_BAG_1, CHAIN_BAG_2, CHAIN_BAG_3, PLAYER_BASE
+
+            mem = self.ctx.memory
+            lidos = []
+            for cadeia in (CHAIN_BAG_1, CHAIN_BAG_2, CHAIN_BAG_3):
+                addr = mem.resolve(PLAYER_BASE, cadeia)
+                lidos.append(None if addr is None else mem.read_int(addr))
+            self.ctx.log.info("BOLSAS/CADEIAS 1=%s 2=%s 3=%s soma=%s",
+                              *lidos, mem.bag_count())
+        except Exception:
+            pass
+
+    def _grade_parou(self, recortes: list) -> bool:
+        """Os últimos `CLIQUES_PARADOS_PARA_PARAR` cliques não mudaram o miolo?
+
+        Lembra o veredito em `_a_grade_parou` (lido depois do Sell), e zera no 1º
+        clique de cada passada.
+        """
+        if len(recortes) <= 2:
+            self._a_grade_parou = False
+        if not self.PARAR_QUANDO_A_GRADE_PAROU or len(recortes) <= CLIQUES_PARADOS_PARA_PARAR:
+            return False
+        difs = [self.diferenca_do_slot(a, b)
+                for a, b in pairwise(recortes[-CLIQUES_PARADOS_PARA_PARAR - 1:])]
+        if any(d is None or d >= DIF_DA_GRADE_PARADA for d in difs):
+            return False
+        self._a_grade_parou = True
+        self.ctx.log.info("A grade parou (%s cliques sem mudar): vendo o que subiu "
+                          "e encerro a venda.", CLIQUES_PARADOS_PARA_PARAR)
+        return True
+
     @staticmethod
     def diferenca_do_slot(anterior, atual) -> float | None:
         """Quanto o miolo mudou entre duas leituras (0 a 255). None = não dá."""
@@ -220,22 +358,26 @@ class LeituraDoSlot:
         return float(np.abs(atual.astype(np.int16) - anterior.astype(np.int16)).mean())
 
     def _registrar_a_rolha(self, passada: int, recortes: list, antes: int | None,
-                           cliques: int) -> None:
+                           cliques: int, depois: int | None) -> None:
         """UMA linha por passada: a mudança a cada clique e quanto a bolsa baixou.
 
         É a matéria-prima do `tools/medir_a_rolha.py`: a verdade é a bolsa --
         se o detector acusasse rolha no clique k, a passada tinha de ter vendido
         k - 1 itens. COMPLEMENTO: engole tudo, inclusive o próprio log.
+
+        `depois` vem de QUEM CHAMA, lido quando a bolsa já assentou (achado A18,
+        27/09/2026): ler aqui, logo depois do Sell, pegava o PRIMEIRO decremento
+        -- o jogo baixa a bolsa item a item -- e a passada que vendeu 10 saía
+        `vendidos=1`. O tag virou `MEDIÇÃO2` para o juiz ignorar as linhas velhas.
         """
         if not MEDIR_A_ROLHA:
             return
         try:
-            depois = self.ctx.memory.bag_count()
             vendidos = (antes - depois
                         if antes is not None and depois is not None else None)
             difs = [self.diferenca_do_slot(a, b) for a, b in pairwise(recortes)]
             self.ctx.log.info(
-                "ROLHA/MEDIÇÃO passada=%s cliques=%s vendidos=%s difs=%s",
+                "ROLHA/MEDIÇÃO2 passada=%s cliques=%s vendidos=%s difs=%s",
                 passada, cliques, vendidos,
                 json.dumps([None if d is None else round(d, 1) for d in difs]))
         except Exception:

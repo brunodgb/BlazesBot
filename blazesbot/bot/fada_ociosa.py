@@ -20,9 +20,9 @@ A TECLA DE SENTAR É UM INTERRUPTOR -- a regra que explica quase tudo aqui
 
 Ela ALTERNA. Apertá-la sem saber o estado é a diferença entre sentar e levantar,
 e o bot não sabe o estado: um golpe levanta o personagem, um relogin devolve o
-estado sem avisar ninguém. Por isso `descansar` e `levantar` PERGUNTAM à memória
-antes de apertar, e por isso `sair_do_descanso` NÃO aperta nada -- ele só
-corrige a contabilidade.
+estado sem avisar ninguém. Por isso `descansar` PERGUNTA à memória antes de
+apertar, e por isso `sair_do_descanso` NÃO aperta nada -- ele só corrige a
+contabilidade. (O `levantar`, que apertava, saiu em 30/09/2026: S12-03.)
 
 E PERGUNTAR É BARATO: `is_sitting` são duas leituras de memória, 1,71 µs
 medidos em 07/09/2026 nesta máquina (0,86 µs por `ReadProcessMemory`) -- contra
@@ -33,6 +33,8 @@ dá 0,0017% de um núcleo. É o preço de não errar o interruptor.
 from __future__ import annotations
 
 import time
+
+from .mana_da_cave import REAPERTAR_DEPOIS_DE
 
 # De quanto em quanto tempo a Fada cuida do pet e da bolsa, ESTANDO OCIOSA.
 #
@@ -80,7 +82,14 @@ def descansar(fada, por_falta_de_mana: bool = False) -> bool:
 
     Regra do usuário em 01/09/2026, e vale para TODO lugar que senta: *"se
     já estiver sentado é só não fazer nada"*.
+
+    `_sem_mana` É A HISTERESE DA MANA, separada de `_sentada` (27/11/2026):
+    só o descanso POR FALTA DE MANA obriga a esperar `mana_para_voltar`. A
+    Fada que senta só por estar ociosa cura no primeiro pedido -- sem isto,
+    sentar entre duas Cure Spell a prenderia no teto com o aliado apanhando.
     """
+    if por_falta_de_mana:
+        fada._sem_mana = True
     no_chao = fada._esta_sentado()
     if no_chao is True:
         # Já está lá. Só acerta o controle interno e sai.
@@ -89,6 +98,13 @@ def descansar(fada, por_falta_de_mana: bool = False) -> bool:
     if no_chao is None and fada._sentada:
         # Sem leitura, o controle interno é tudo o que há.
         return True
+    # A MEMÓRIA DEMORA A ACUSAR "SENTADO" depois da tecla (25/11/2026: 1.434
+    # toques em 7 min, um por giro, e ela sentava e levantava sem parar). Mesma
+    # janela do BC (`mana_da_cave.REAPERTAR_DEPOIS_DE`): antes dela, não reaperta.
+    agora = time.monotonic()
+    if agora - getattr(fada, "_apertou_sentar_em", float("-inf")) < REAPERTAR_DEPOIS_DE:
+        return True
+    fada._apertou_sentar_em = agora
     if por_falta_de_mana:
         fada.log.info("FADA: mana abaixo de %.0f%% — sentando para recuperar.",
                       fada.mana_para_sentar)
@@ -111,12 +127,45 @@ def sair_do_descanso(fada) -> None:
     SENTAVA -- bem na hora de curar, que é o único momento em que ela tem
     pressa. O toque também jogava fora a regeneração do caminho.
 
-    O QUE FICOU É SÓ A CONTABILIDADE, e ela continua necessária: `_sentada`
+    O QUE FICOU É SÓ A CONTABILIDADE, e ela continua necessária: `_sem_mana`
     é a histerese da mana (`_tenho_mana_para_curar` pede
     `mana_para_voltar` enquanto sentada e `mana_para_sentar` de pé). Sem
     zerar a marca aqui, ela ficaria presa no patamar alto para sempre.
     """
     fada._sentada = False
+    fada._sem_mana = False
+
+
+def sair_para_me_curar(fada) -> None:
+    """Sai do descanso e volta ao spot ANTES de a Fada se curar.
+
+    Usuário, 22/12/2026: fora do spot ela fica exposta aos mobs, e em batalha se
+    curava parada onde a luta a pegou. `ir_ao_spot` só existe no laço próprio
+    (`fada_montagem`): a Fada da HH e a do PCP seguem o líder e se curam onde estão.
+    """
+    sair_do_descanso(fada)
+    ir_ao_spot = getattr(fada, "ir_ao_spot", None)
+    if ir_ao_spot is not None:
+        ir_ao_spot()
+
+
+def sentar_e_esperar(fada, segundos: float) -> bool:
+    """Fila com pedido, mas ninguém atendível AGORA: senta e espera fatiado.
+
+    O CASO QUE A DEIXAVA EM PÉ (27/11/2026): na cura contínua quem recebeu a
+    Cure Spell sai da fila filtrada por 8 s (`fada_sem_parar.fila`) e segue
+    pedindo. A fila não fica vazia, então `descansar` nunca rodava, e a Fada
+    passava os 6,5 s entre dois recasts parada de pé. O mesmo valia para quem
+    está fora do painel. Sentar não atrasa a próxima cura: sentada ela cura
+    normalmente (`docs/REGRAS-DO-JOGO.md`), e `descansar` só aperta com a
+    memória dizendo "de pé" e fora da janela `REAPERTAR_DEPOIS_DE`.
+
+    ANDANDO PARA O PONTO, NÃO SENTA: a tecla interromperia a ordem de andar
+    (docs/INVARIANTES.md, "ANDAR EXCLUI SENTAR").
+    """
+    if not fada._andando_para_o_ponto:
+        descansar(fada)
+    return fada._dormir(segundos)
 
 
 def cuidados(fada) -> None:
@@ -134,6 +183,11 @@ def cuidados(fada) -> None:
     usuário: uma Fada sem pet não cata item nenhum, então não tem lixo para
     apagar. É quem injeta que decide isso (passa `None` nos dois).
     """
+    catar = getattr(fada, "catar_o_chao", None)
+    if catar is not None and posso_cuidar(fada):
+        # Abrir corpos leva ~2 s cada: avisa o mural, como a limpeza da bolsa.
+        bater_por(fada, SEGUNDOS_DE_CUIDADO_LONGO)
+        catar()
     if time.monotonic() < fada._proximo_cuidado:
         return
     if not posso_cuidar(fada):
@@ -213,19 +267,3 @@ def posso_cuidar(fada) -> bool:
     return not fila
 
 
-def levantar(fada) -> None:
-    """Sai do chão para agir.
-
-    A tecla de sentar é INTERRUPTOR e o bot não sabe em que estado está --
-    por isso só este par de métodos mexe em `_sentada`. Apertar por engano
-    com ela de pé a faria sentar bem na hora de curar.
-    """
-    no_chao = fada._esta_sentado()
-    if no_chao is False:
-        # Já está de pé -- apertar aqui a faria SENTAR bem na hora de curar.
-        fada._sentada = False
-        return
-    if no_chao is None and not fada._sentada:
-        return
-    fada._apertar_sentar()
-    fada._sentada = False

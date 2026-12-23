@@ -10,8 +10,9 @@ torne global, mas tome cuidado para o BOT BC continuar funcionando como hoje."*
 
 **QUEM USA:**
 
-- `bot/team.py` -- `TeamService` (quem convida) e `InviteAcceptor` (quem
-  aceita), o time DENTRO do jogo que reseta a Bewitcher Cave.
+- `bot/team.py` -- `TeamService` (quem convida) -- e
+  `bot/aceitador_de_convite.py` -- `InviteAcceptor` (quem aceita): o time
+  DENTRO do jogo que reseta a Bewitcher Cave.
 - `bot/bc/routine.py` -- a trava na porta da cave (`reseter_online`,
   `silencio_do_reseter`).
 - o ecossistema APP, pelo supervisor, para a largada sincronizada do time do
@@ -29,7 +30,7 @@ não poderia importá-lo de `core/` de qualquer forma -- ele não importa nada d
 injeção do supervisor. `core/` não compraria nada.
 
 **O QUE NÃO SUBIU, E POR QUÊ:** `TeamService` e `InviteAcceptor` ficaram em
-`bot/team.py` porque precisam de `BotContext` (visão, clique, templates) e
+`bot/` (`team.py` e `aceitador_de_convite.py`) porque precisam de `BotContext` (visão, clique, templates) e
 carregam política do BC -- os dois leem `settings.reset_nick`. O mural aqui
 não sabe o que é cave, boss nem reset: só guarda quem anunciou o quê e quando.
 
@@ -192,11 +193,11 @@ def reseter_online(nick: str) -> bool:
 # pontas são dele. Ainda assim, a confirmação dependia de `memory.team_size()`,
 # e essa leitura não funciona neste cliente. O resultado, medido em log real:
 #
-#   02:17:22  [creubo]      Clicando em 'Team up'
-#   02:17:22  [blazesgamer] Convite de time ACEITO (1 no total)
-#   02:17:24  [blazesgamer] Convite de time ACEITO (2 no total)
+#   02:17:22  [conta01]      Clicando em 'Team up'
+#   02:17:22  [conta10] Convite de time ACEITO (1 no total)
+#   02:17:24  [conta10] Convite de time ACEITO (2 no total)
 #   ...                     (mais nove vezes)
-#   02:17:33  [creubo]      'WizzOfBlazes4' não entrou no time em 8s
+#   02:17:33  [conta01]      'WizzOfBlazes4' não entrou no time em 8s
 #
 # O time formou no primeiro segundo. Quem convidou esperou 8 s, tentou de novo,
 # esperou mais 8 s e desistiu -- 23 segundos por run, com o time já pronto. E
@@ -397,9 +398,9 @@ def esquecer_estado(login: str) -> None:
 # POR QUE ISTO EXISTE. A primeira versão sincronizava só o COMEÇO de cada volta,
 # e a rodada real de 28/08/2026 mostrou que não basta. Medido no log:
 #
-#     00:13:21  blazestpas   volta 17 largou sem gamerblazes (teto 3s)
-#     00:13:34  gamerblazes  sem largada de blazestpas em 3s -- indo sozinho
-#     00:13:41  blazestpas   volta 18 largou sem gamerblazes
+#     00:13:21  conta08   volta 17 largou sem conta09 (teto 3s)
+#     00:13:34  conta09  sem largada de conta08 em 3s -- indo sozinho
+#     00:13:41  conta08   volta 18 largou sem conta09
 #
 # As duas contas rodavam voltas de ~20 s DEFASADAS EM ~13 s. A largada ficava
 # aberta 3 s de um ciclo de 20 -- uma janela de 15% --, e quando o seguidor
@@ -488,7 +489,6 @@ _IDS: dict[str, int] = {}                     # login -> id da entidade
 _PEDIDOS: dict[str, tuple[float, float]] = {}  # login -> (vida_pct, quando)
 # login -> (última batida, em batalha, por quanto tempo ela vale)
 _FADAS: dict[str, tuple[float, bool, float]] = {}
-_LIMPEZAS: dict[str, float] = {}              # lider -> quando anunciou
 # login da vítima -> quando a Fada desistiu dela
 #
 # ISTO FECHA UM LAÇO INFINITO MEDIDO EM 04/09/2026. Quando a Fada desistia de
@@ -684,6 +684,29 @@ def fada_de_pe(login: str) -> bool:
     return (time.monotonic() - dados[0]) <= dados[2]
 
 
+_FADAS_LONGE: set[str] = set()
+
+
+def marcar_fada_longe(login: str, longe: bool) -> None:
+    """A Fada diz, a cada giro, se está longe do spot (`fada_reviver.minha_morte`)."""
+    if not login:
+        return
+    with _LOCK_FADA:
+        (_FADAS_LONGE.add if longe else _FADAS_LONGE.discard)(login.strip().lower())
+
+
+def fada_pode_reviver(login: str) -> bool:
+    """Vale o morto ESPERAR por esta Fada? De pé, viva e no spot (25/11/2026).
+
+    Usuário: *"só usam o jackstraw caso ela esteja morta, esteja longe do spot
+    ou demore demais"* -- o "demore" é o prazo do `CicloDaMorte`.
+    """
+    if not fada_de_pe(login) or esta_morto(login):
+        return False
+    with _LOCK_FADA:
+        return login.strip().lower() not in _FADAS_LONGE
+
+
 def fada_em_batalha(login: str) -> bool:
     """A Fada está apanhando agora?
 
@@ -712,27 +735,7 @@ def esquecer_fada(login: str) -> None:
         return
     with _LOCK_FADA:
         _FADAS.pop(login.strip().lower(), None)
-
-
-def anunciar_limpeza(lider: str) -> None:
-    """O líder limpou a bolsa. A Fada limpa quando tiver folga."""
-    if not lider:
-        return
-    with _LOCK_FADA:
-        _LIMPEZAS[lider.strip().lower()] = time.monotonic()
-
-
-def limpeza_pendente(lider: str, desde: float) -> bool:
-    """O líder anunciou limpeza depois de `desde`?
-
-    O anúncio FICA PENDURADO: a Fada só limpa com a fila vazia, e perder o
-    anúncio porque chegou um pedido de cura no meio faria a bolsa dela encher.
-    """
-    if not lider:
-        return False
-    with _LOCK_FADA:
-        quando = _LIMPEZAS.get(lider.strip().lower())
-    return quando is not None and quando > desde
+        _FADAS_LONGE.discard(login.strip().lower())   # reiniciada, não herda
 
 
 def zerar_o_time_para_teste() -> None:
@@ -759,7 +762,6 @@ def zerar_o_time_para_teste() -> None:
         _IDS.clear()
         _PEDIDOS.clear()
         _FADAS.clear()
-        _LIMPEZAS.clear()
     # O QUADRO DOS MORTOS mora em outro arquivo (dicionários e tranca
     # próprios), e ficar de fora daqui já vazou estado entre testes.
     mural_da_morte.zerar_para_teste()

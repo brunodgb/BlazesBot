@@ -25,7 +25,25 @@ ser só operação. Nada aqui muda comportamento — só o que é escrito.
 
 from __future__ import annotations
 
+import logging
+
 LIGADO = True
+
+# SÓ NO LOG DE DEV (30/09/2026, S14-05 da auditoria; o usuário delegou: "a mais
+# otimizada"). As linhas saem pelo logger `diag.<conta>`, FORA da hierarquia
+# `blazes` -- é nela que a tela da web e o cartão de queda escutam. O
+# `main.setup_logging` liga `diag` só ao JSON de dev e corta a propagação para
+# os logs de texto; em prod, sem JSON de dev, elas não vão a lugar nenhum.
+LOGGER_DO_DIAGNOSTICO = "diag"
+
+
+def _destino(log) -> logging.Logger:
+    """`diag.<conta>`, com a conta tirada de `blazes.<conta>` (o JSON de dev
+    a lê do segundo pedaço do nome, como sempre)."""
+    nome = (log.logger if isinstance(log, logging.LoggerAdapter) else log).name
+    conta = nome.split(".", 1)[1] if "." in nome else ""
+    return logging.getLogger(
+        f"{LOGGER_DO_DIAGNOSTICO}.{conta}" if conta else LOGGER_DO_DIAGNOSTICO)
 
 
 def anotar(log, formato: str, *args) -> None:
@@ -34,5 +52,12 @@ def anotar(log, formato: str, *args) -> None:
     O PREFIXO É PADRONIZADO (`DIAG:`) de propósito: é o que permite separar o
     log de medição do log de operação com um `grep`, sem depender do nível.
     """
-    if LIGADO:
+    if not LIGADO:
+        return
+    # `stacklevel=2` (S14-05 da auditoria, 30/09/2026): sem ele, 100% das linhas
+    # DIAG apontavam para esta função, e a origem real se perdia. Dublê de teste
+    # (lambda sem `**k`) não aceita o argumento.
+    if isinstance(log, (logging.Logger, logging.LoggerAdapter)):
+        _destino(log).info("DIAG: " + formato, *args, stacklevel=2)
+    else:
         log.info("DIAG: " + formato, *args)

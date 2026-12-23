@@ -37,6 +37,7 @@ from __future__ import annotations
 import time
 
 from ..config import SPEED_DURACAO_SEGUNDOS, SPEED_RECARGA_SEGUNDOS
+from ..core import trilha
 
 # Quanto o personagem precisa ter andado antes de valer a pena acionar.
 #
@@ -61,7 +62,10 @@ class SkillDeVelocidade:
 
     @property
     def habilitada(self) -> bool:
-        return bool(self.tecla and self.ctx.cave.usar_skill_de_velocidade)
+        # Sempre que a tecla estiver cadastrada, em toda cave (usuário, 01/11/2026:
+        # a opção da tela saiu). Só dentro da cave: dura 30 s e recarrega em 6 min,
+        # então gastá-la na cidade é não tê-la na travessia.
+        return bool(self.tecla)
 
     @property
     def segundos_de_recarga(self) -> float:
@@ -126,6 +130,7 @@ class SkillDeVelocidade:
         self._usada_em = time.time()
         self._tentativas += 1
         ctx.press(self.tecla)
+        trilha.evento(ctx, "skill")
         ctx.log.info(
             "Skill de velocidade acionada (+30%% por %ss; próxima em %s min)",
             SPEED_DURACAO_SEGUNDOS, SPEED_RECARGA_SEGUNDOS // 60,

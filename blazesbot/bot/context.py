@@ -15,16 +15,28 @@ from pathlib import Path
 from time import monotonic
 from typing import TYPE_CHECKING
 
-from ..config import CAVE_BC, CAVE_HH, Account, AccountSettings, BotConfig
+from ..config import (
+    CAVES,
+    Account,
+    AccountSettings,
+    BotConfig,
+)
+from ..core import aprendiz_de_rotas, diagnostico_ia, hotbar, stats_diarias
 from ..core.coords import Coords, coords_for_size
 from ..core.cronometro import cronometrar
 from ..core.inputs import Input, jitter
 from ..core.memory import POSE_DA_CAMERA, Memory
 from ..core.target_hybrid import TargetHybrid
 from ..core.vision import TemplateLibrary
+from . import tamanho_da_janela
 
 if TYPE_CHECKING:
     from .watchdog import Watchdog
+
+
+# A tabela lida nos dois sentidos por `_a_cave_continua_ligada` e
+# `desligar_o_farm_desta_cave`.
+_FARM_DA_CAVE = {cave: f"{cave}_farm" for cave in CAVES}
 
 
 @dataclass
@@ -103,17 +115,31 @@ class RunStats:
     last_run_seconds: float = 0.0
     total_run_seconds: float = 0.0
     boss_time_seconds: float = 0.0
+    # O PREPARO DE ENTRADA (confirmou a entrada -> montou para andar): fica
+    # FORA do tempo da run de propósito, então tem cronômetro próprio.
+    prep_started_at: float = 0.0
+    prep_seconds: float = 0.0
+    last_prep_seconds: float = 0.0
     gold_start: int | None = None
     gold_now: int | None = None
 
     def begin_session(self) -> None:
         self.started_at = time.time()
 
-    def begin_run(self) -> None:
-        """Marca o início da run — chamado no instante em que o bot CONFIRMA
-        que está dentro da cave (ver `routine._do_entrar`), não no começo da
-        disputa de entrada. É daqui que os cronômetros ao vivo partem.
+    def begin_preparo(self) -> None:
+        """Marca o início do preparo -- chamado no instante em que o bot
+        CONFIRMA que está dentro da cave. O `begin_run` o congela.
         """
+        self.prep_started_at = time.time()
+        self.prep_seconds = 0.0
+
+    def begin_run(self) -> None:
+        """Marca o início da run — chamado no fim do preparo de entrada, quando
+        o personagem monta para andar (ver `routine._do_preparar_dentro`). É
+        daqui que os cronômetros da run partem, e aqui o do preparo congela.
+        """
+        if self.prep_started_at and not self.prep_seconds:
+            self.prep_seconds = time.time() - self.prep_started_at
         self.run_started_at = time.time()
         self.boss_time_seconds = 0.0
 
@@ -134,6 +160,10 @@ class RunStats:
             self.last_run_seconds = duracao
             self.total_run_seconds += duracao
             self.run_started_at = 0.0
+        # Zera aqui para a run seguinte não herdar o preparo desta (a HH que
+        # retoma no meio da cave não passa pelo `begin_preparo`).
+        self.last_prep_seconds = self.preparo_now_seconds
+        self.prep_started_at = self.prep_seconds = 0.0
         self.runs += 1
         if ok:
             self.success += 1
@@ -178,6 +208,19 @@ class RunStats:
         return bool(self.boss_time_seconds)
 
     @property
+    def preparo_now_seconds(self) -> float:
+        """Tempo do preparo de entrada, ao vivo; CONGELA quando a run começa e
+        é 0.0 fora da cave."""
+        if not self.prep_started_at:
+            return 0.0
+        return self.prep_seconds or time.time() - self.prep_started_at
+
+    @property
+    def preparo_feito(self) -> bool:
+        """True quando o preparo terminou e a run já conta."""
+        return bool(self.prep_seconds)
+
+    @property
     def profit(self) -> int | None:
         if self.gold_start is None or self.gold_now is None:
             return None
@@ -188,6 +231,7 @@ class RunStats:
         self.last_run_seconds = self.total_run_seconds = 0.0
         self.boss_time_seconds = 0.0
         self.run_started_at = 0.0
+        self.prep_started_at = self.prep_seconds = self.last_prep_seconds = 0.0
 
 
 # Fatia máxima de sono dentro de um `tick`.
@@ -210,6 +254,13 @@ class RunStats:
 #
 # `_esperar_fatia` é quem faz a espera; ver o porquê do `hasattr` lá.
 FATIA_DA_ESPERA = 0.25
+
+# Quanto o `press` segura a tecla por padrão. Era o default do parâmetro,
+# invisível ao `docs/TEMPOS.md` (achado A3, 27/09/2026): 38 chamadas de
+# combate/HH sem hold explícito, ~23,7% do relógio da thread da conta01 em
+# sono. O `Input.key` do APP usa 0,05 nas MESMAS teclas, mas baixar este
+# exige A/B conferindo que nenhuma skill deixa de sair -- não é medido ainda.
+TEMPO_SEGURANDO_A_TECLA = 0.10
 
 
 class StopRequested(Exception):
@@ -272,6 +323,7 @@ class BotContext:
         # apagar no meio de uma fase. Fora do farming a flag fica False, então a
         # checagem nunca alcança movimento/login/conta de reset.
         self.farming = False
+        self.parada_extra = None  # () -> bool; parada imediata, 08/11/2026
         # QUAL cave está no ar (`"bc"`, `"hh"` ou `""`). Quem liga o `farming`
         # diz também quem é.
         #
@@ -281,14 +333,23 @@ class BotContext:
         # `farms` continuava True. A parada só acontecia na fronteira do estado
         # seguinte. Medido em 02/09/2026, junto com o vazamento visual.
         self.cave_em_farm = ""
+        # As caves que uma sessão anterior deste Iniciar deixou no meio. O supervisor
+        # põe aqui o conjunto dele, que sobrevive ao relogin (o `ctx` não).
+        self.caves_em_andamento: set[str] = set()
+        # O F12 foi solto dentro da cave para ver os aliados (`bot/esconder.py`).
+        self.aliados_a_vista = False
+        # POR QUE A CAVE ESTÁ PARADA POR PROBLEMA (falhas seguidas, erro na
+        # rotina), ou `None`. Quem escreve é `RotinaDeCave._apurar_o_problema`;
+        # quem lê é o resumo da interface (a bolinha amarela piscando).
+        self.problema: str | None = None
 
         self.log = logging.getLogger(f"blazes.{account.login}")
 
         self.input = Input(hwnd)
-        # Tamanho real da janela manda; a resolução da interface é só um palpite.
-        largura, altura = self.input.client_size()
-        self.coords: Coords = coords_for_size(largura, altura)
+        # Tamanho real da janela manda; ver a propriedade `coords`.
+        self._coords_do_tamanho: tuple[tuple[int, int], Coords] | None = None
         self.memory = Memory(pid)
+        diagnostico_ia.fonte_de_estado(account.login, self.memory)  # estado dos eventos
         # SEM `pid`/`hwnd` FIXOS: eles mudam no relogin, e guardá-los aqui era
         # ler processo morto e capturar janela inexistente em silêncio. Cada
         # leitura recebe os atuais.
@@ -371,6 +432,21 @@ class BotContext:
         state.location = m.location()
         return state
 
+    # -- fim de run --------------------------------------------------------
+
+    def fechar_run(self, ok: bool, motivo: str = "") -> None:
+        """Fecha a run da sessão e grava no histórico DIÁRIO da conta.
+
+        DEPENDÊNCIA CRUZADA (29/09/2026): BC, HH e PCP fecham a run por aqui (a BC
+        fazia o par `stats.end_run` + `stats_diarias.registrar_run` sozinha, a HH
+        só a primeira metade). `motivo`: categoria do aborto de run que falhou
+        (só o PCP passa), gravada em `falhas_por_motivo` do dia.
+        """
+        self.stats.end_run(ok)
+        stats_diarias.registrar_run(
+            stats_diarias.chave(self.account), ok, self.stats.last_run_seconds,
+            self.stats.boss_time_seconds, self.stats.last_prep_seconds, motivo)
+
     # -- controle de fluxo -------------------------------------------------
 
     def tick(self, seconds: float = 0.2) -> None:
@@ -411,6 +487,8 @@ class BotContext:
         """
         self.wait_if_paused()
         self.check_watchdog()
+        aprendiz_de_rotas.observar(self.account_login, self.memory)  # só lê memória
+        getattr(self, "ao_esperar", bool)()   # o convite do time (`bot/aceite_continuo`)
 
         # Um sorteio, para o tempo todo -- exatamente como `sleep()` fazia.
         total = jitter(seconds)
@@ -455,8 +533,8 @@ class BotContext:
            já pode ter matado o cliente enquanto ESTA thread estava bloqueada.
            É consultado ANTES por dois motivos: ele é o único que enxerga o
            travamento, e ele responde sem custo nenhum (uma leitura de
-           dicionário) mesmo quando a conta não tem `Watchdog` configurado --
-           que é o caso de tudo que não é BC.
+           dicionário) mesmo quando o `Watchdog` inline não roda -- ele só lê
+           dentro de `tick()`, e APP e Fada não o chamam (S04-10).
 
            Este braço é o que fecha o buraco que sobrava: até aqui, conta sem
            `Watchdog` saía por `return` na primeira linha e NUNCA percebia
@@ -496,8 +574,8 @@ class BotContext:
         # este braço nunca dispara em movimento não-BC, login ou conta de reset.
         if self.farming and not self._a_cave_continua_ligada():
             raise FarmDesligado()
-        if self.stop_event.is_set():
-            raise StopRequested()
+        if self.stop_event.is_set() or (self.parada_extra and not self.parada_extra()):
+            raise StopRequested() if self.stop_event.is_set() else FarmDesligado()
 
     @property
     def cave(self):
@@ -525,10 +603,8 @@ class BotContext:
         que ninguém pediu para abortar.
         """
         cave = self.cave_em_farm
-        if cave == CAVE_HH:
-            return bool(self.account.hh_farm)
-        if cave == CAVE_BC:
-            return bool(self.account.bc_farm)
+        if cave in _FARM_DA_CAVE:
+            return bool(getattr(self.account, _FARM_DA_CAVE[cave]))
         return bool(self.account.farms)
 
     def desligar_o_farm_desta_cave(self) -> str:
@@ -548,13 +624,8 @@ class BotContext:
         `espera_do_reseter.esperar_o_reseter`.
         """
         cave = self.cave_em_farm
-        if cave == CAVE_HH:
-            self.account.hh_farm = False
-        elif cave == CAVE_BC:
-            self.account.bc_farm = False
-        else:
-            self.account.bc_farm = False
-            self.account.hh_farm = False
+        for campo in ([_FARM_DA_CAVE[cave]] if cave in _FARM_DA_CAVE else _FARM_DA_CAVE.values()):
+            setattr(self.account, campo, False)
         return cave
 
     def wait_if_paused(self) -> None:
@@ -568,8 +639,7 @@ class BotContext:
         "nenhuma tecla e nenhum clique saem".
         """
         while self.pause_event.is_set():
-            if self.stop_event.is_set():
-                raise StopRequested()
+            self.raise_if_stopped()           # parada imediata, 08/11/2026
             time.sleep(0.075)
         self.raise_if_stopped()
 
@@ -579,11 +649,11 @@ class BotContext:
     def keys(self):
         return self.account.settings.keys
 
-    def press(self, key: str, hold: float = 0.10) -> bool:
+    def press(self, key: str, hold: float = TEMPO_SEGURANDO_A_TECLA) -> bool:
         if not key:
             return False
         self.wait_if_paused()
-        return self.input.key(key, hold=hold)
+        return hotbar.usar_pelo_jogo(self, key) or self.input.key(key, hold=hold)
 
     def key_down(self, key: str) -> bool:
         """Segura uma tecla. SEMPRE com `key_up` num `finally`."""
@@ -601,12 +671,29 @@ class BotContext:
             return False
         return self.input.key_up(key)
 
+    @property
+    def coords(self) -> Coords:
+        """Coordenadas do tamanho ATUAL do jogo, refeitas quando ele muda.
+
+        Era calculado uma vez na criação (13/10/2026): o jogador pode arrastar a
+        janela a qualquer hora, e a cena (`Anchor.WORLD`), os cantos e os raios
+        ficavam no tamanho velho até o relogin. A leitura do tamanho é a mesma
+        que cada clique já faz -- barata.
+        """
+        tamanho = self.input.client_size()
+        if self._coords_do_tamanho is None or self._coords_do_tamanho[0] != tamanho:
+            # Loga a troca e devolve a janela ao Screen Size (`tamanho_da_janela`).
+            antes = self._coords_do_tamanho[0] if self._coords_do_tamanho else None
+            tamanho = tamanho_da_janela.conferir(self, antes, tamanho)
+            self._coords_do_tamanho = (tamanho, coords_for_size(*tamanho))
+        return self._coords_do_tamanho[1]
+
     def click(self, point: tuple[int, int]) -> None:
         self.wait_if_paused()
         self.input.left_click(point[0], point[1])
 
     def right_click(self, point: tuple[int, int],
-                    repetir: bool = True) -> None:
+                    repetir: bool = True, andar: bool = False) -> None:
         """Clique direito. `repetir=False` para MOVIMENTO pelo minimapa.
 
         Ver `Input.right_click`: ali cada clique é uma ordem de andar, e a
@@ -614,15 +701,15 @@ class BotContext:
         deixou -- o destino sai deslocado.
         """
         self.wait_if_paused()
-        self.input.right_click(point[0], point[1], repetir=repetir)
+        self.input.right_click(point[0], point[1], repetir=repetir, andar=andar)
 
     def park_cursor(self) -> None:
-        """Devolve o cursor a um ponto neutro.
+        """Leva o cursor LÓGICO a um ponto neutro, só com hover (sem clique).
 
         Evita que o cursor fique sobre um elemento de UI e dispare tooltip
         ou hover que atrapalhe o próximo template matching.
         """
-        self.click(self.coords.mouse_park)
+        self.input.passar_o_mouse(*self.coords.cursor_livre)
 
     def apply_camera(self) -> None:
         """Põe a câmera na pose de referência E CONFERE se pegou.
@@ -634,8 +721,8 @@ class BotContext:
         =================================================================
 
         Esta escrita existe desde sempre e NUNCA tinha sido verificada.
-        `ADDR_CAMERA` é herança do T-R0XX/GhostBot da versão **6139** e, na
-        6400, ele resolve **NULO** -- ou seja, escreveu em lugar nenhum esse
+        `ADDR_CAMERA` é herança do T-R0XX/GhostBot da versão antiga e, no
+        cliente atual, ele resolve **NULO** -- ou seja, escreveu em lugar nenhum esse
         tempo todo, sem uma linha de log.
 
         O sintoma que o usuário relatou encaixa exatamente: *"o View Reset já
@@ -705,4 +792,7 @@ class BotContext:
     def close(self) -> None:
         from ..core.vision import release_pool
         self.memory.close()
+        # O `Memory` próprio do TargetHybrid (PROCESS_ALL_ACCESS) sobrava aberto:
+        # um handle por BotContext (S02-04 da auditoria, 30/09/2026).
+        self.target_hybrid.fechar()
         release_pool(self.hwnd)

@@ -92,6 +92,7 @@ e os dados dizem onde NÃO vale mexer.
 | rajada de clique direito | ~7 h (resolvida em 10/09) | sim — o diálogo |
 | janela de confirmação da entrada | 4,3 h (resolvida em 10/09) | sim — a posição |
 | `Input.key` `hold` = 50 ms | 8,6 h | **não** — tecla de duração zero é ignorada |
+| `BotContext.press` `hold` = **100 ms** (`context.TEMPO_SEGURANDO_A_TECLA`) | 3.696 s em 4,33 h (conta01, 27/09) | **não** — o DOBRO do `Input.key`, sem medição (herdado do commit inicial). Baixar para 50 ms exige A/B que confira que nenhuma skill da HH/combate deixa de sair (achado A3) |
 | delays do macro do APP | 67 h | **não é hardcoded** — é configuração do usuário |
 | painel Surroundings (2,0 s cegos) | ~60 s (30 usos) | sim, mas não paga |
 | View Reset (0,175 s cego) | ~8 min | sim, mas não paga o orçamento de linhas |

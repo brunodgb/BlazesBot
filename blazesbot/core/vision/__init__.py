@@ -4,9 +4,10 @@ Visão computacional: captura da janela do cliente e template matching.
 Usada apenas onde a memória não alcança -- basicamente elementos de UI que
 não têm flag mapeada (fila de login, ícone de fase do boss, botões).
 
-A captura usa PrintWindow com PW_RENDERFULLCONTENT, que funciona com janela
-em background e, na maioria dos casos, minimizada. Se voltar quadro preto,
-o cliente precisa estar visível (ver README).
+A captura é a cascata PrintWindow -> BitBlt, mas o pywin32 do `.venv` não
+expõe `win32gui.PrintWindow`: na prática é BitBlt (ver
+`captura.TENTAR_PRINTWINDOW`). Se voltar quadro preto, o cliente precisa estar
+visível (ver README).
 
 ================================================================
 POR QUE ESTE ARQUIVO É UM PACOTE
@@ -72,6 +73,7 @@ from blazesbot.core.vision.marcadores import (
     boss_na_segunda_fase,
     marcador_de_morte,
     marcador_de_morte_em_cor,
+    retrato_na_mira,
 )
 from blazesbot.core.vision.templates import (
     DEFAULT_THRESHOLD,
@@ -83,9 +85,11 @@ from blazesbot.core.vision.templates import (
     find_all_templates,
     find_highlighted_row,
     find_template,
+    find_texto,
     highlight_ratio,
     melhor_casamento,
     regiao_mudou,
+    regiao_sem_texto,
     region_is_uniform,
     template_present,
 )
@@ -121,6 +125,7 @@ __all__ = [
     "find_all_templates",
     "find_highlighted_row",
     "find_template",
+    "find_texto",
     "frame_is_blank",
     "get_pool",
     "highlight_ratio",
@@ -129,8 +134,10 @@ __all__ = [
     "marcador_de_morte_em_cor",
     "melhor_casamento",
     "regiao_mudou",
+    "regiao_sem_texto",
     "region_is_uniform",
     "release_pool",
+    "retrato_na_mira",
     "template_present",
     "vida_do_alvo",
 ]

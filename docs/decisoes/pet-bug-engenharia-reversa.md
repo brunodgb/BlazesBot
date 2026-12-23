@@ -268,14 +268,23 @@ Se aparecer `2 já estava(m)`, o `.exe` chegou primeiro — e os dois concordam.
 Se aparecer `RECUSADO`, o nativo achou algo diferente do esperado e **não
 escreveu**; nesse caso o `.exe` é quem está patchando, e há o que investigar.
 
-### Só BC e HH — nunca APP
+### Só BC e HH — nunca APP (REVOGADO em 13/10/2026)
+
+**13/10/2026:** o usuário reviu: *"eu tinha tomado a decisão só para cave, mas o
+petbug em si vai ser para todos, só cuida para não confundir com o F12 que é
+para esconder os outros personagens"*. Motivo: o patch ajuda a conta a ficar
+online, e isso vale para qualquer conta. O patch nativo saiu de
+`_aplicar_petbug` (que ficou só com o F12, de cave) para
+`supervisor._aplicar_o_pet_bug`, chamado em toda conta **depois** de a memória
+confirmar o personagem no mundo (`critical_ok`) — *"se ativar antes não vai
+funcionar"*. O texto abaixo é o histórico.
 
 Decisão do usuário no mesmo dia: *"vamos executar apenas nos que tiverem
 executando cave, HH e BC. Os APP não precisa aplicar."*
 
 Já era o portão que existia: a chamada mora atrás de `if self.account.farms:`, e
 `farms` é exatamente `bc_farm or hh_farm`. Conta de APP puro responde `False` e
-fica de fora sozinha. Travado por `tests/test_patch_do_cliente.py`, porque
+fica de fora sozinha. Travado por `test_patch_do_cliente` (removido em 06/10/2026), porque
 mover a chamada para fora daquele `if` passaria despercebido.
 
 ## CONFERIDO EM MEMÓRIA VIVA — 07/09/2026, seis clientes
@@ -454,3 +463,153 @@ são inequívocas.
   varia por cliente, mas não bate com o número de entidades do array.
 - **Qual das duas bandeiras do F12 é qual.** Hoje a redundância é usada como
   controle; separá-las exigiria uma tecla que esconda só uma das categorias.
+
+## OS TRÊS FIXES DO RAASKIBOT, TESTADOS AO VIVO — 14-15/10/2026
+
+O `RaaskiBot - PetBug.exe` que o usuário mais usa é **byte a byte idêntico** ao
+`BlazesBot - PetBug.exe` desmontado acima (3.081.728 bytes, `cmp` sem
+diferença): Fix 1 + Fix 2 + F12, sem Fix 3. O "Pet Fix" do RaaskiBot.exe tem
+três caixas; a pesquisa completa está em
+`D:\Versoes do Bot\RaaskiBot\Descobertas\porte_blazesbot\PETBUG_raaski_vs_blazesbot.md`.
+
+| Fix | sítio | o que o NOP anula |
+|---|---|---|
+| 1 (`guardar`) | `0x9CFA0B` | `mov [edi+0x10A8], ecx`: o dono registra o pet de OUTRO jogador que entra na visão |
+| 2 (`limpar`) | `0x457A02` | `mov [esi+0x10A8], edi` (edi = 0): o dono apaga o registro quando o pet some |
+| 3 (`sair_do_mundo`) | `0x44B897` | `mov ecx, [esi+0x7F8]` no "sair do mundo"; 17 bytes de assinatura porque os 16 primeiros têm um gêmeo em `0x444355` |
+
+### Fix 3: o que ele faz de verdade (memória viva, só leitura)
+
+- `+0x7F8` é o OBJETO DE CENA: 13 de 15 entidades vivas (monstros, jogadores,
+  o próprio personagem) apontavam para o mesmo, vtable `0xEAB1E4`.
+- O `vf40` dele (`0x713960`) termina chamando o despachante de eventos
+  (`0xA00F00`), então o ECX no retorno é lixo do despachante. O `vf40` não
+  toca `+0x7F8` (nem o `0x70CB00` que ele chama).
+- O `vf54` repassa o ECX como 2º argumento, tipo ponteiro, do evento global
+  `0x105BE10` = **`"cre leave scene"`**.
+- Sem o NOP o evento recebe a cena, ainda válida: ela já foi usada
+  (`call [[ecx]+0x40]`) ANTES do sítio, e só é zerada depois. Se estivesse
+  inválida, o cliente cairia antes, com ou sem o fix.
+
+**Conclusão:** nenhum mecanismo de proteção encontrado; o Fix 3 troca um
+ponteiro válido por lixo.
+
+### Os testes no BlazesAPP1 (conta conta08, modo APP, Night Ghost)
+
+| estado (Fix 1/2/3) | o que foi feito | resultado |
+|---|---|---|
+| 1+2+3 | 3 min de farm, 31 monstros mortos (todos acoplados à cena, então o caminho rodou) | vivo |
+| 1 + 3, sem 2 | 2 ciclos desinvocar/invocar o pet (tecla `9`) | **o cliente FECHOU** ~3 s depois de reinvocar (14/10 17:47:48). Sem evento no Log de Aplicativo, sem dump; o bot relogou sozinho |
+| 1 só | 3 ciclos, cliente novo | vivo |
+| 1+2+3 | 3 ciclos | vivo |
+| 1 + 3, sem 2 (a da queda) | 4 ciclos | vivo |
+
+A queda não se repetiu em 10 ciclos nas três combinações, então a causa ficou
+sem prova. O cliente que caiu rodava havia horas (810 MB privados) e estava com
+o fundo a 60 fps.
+
+### Fix 2 e o `pet_active()` — medido
+
+Com o Fix 2 DESLIGADO, `player+0x10A8` vai a 0 ao desinvocar e volta (com id
+novo) ao reinvocar, e `Memory.pet_active()` acompanha (True, False, True), em
+todos os ciclos. Com o Fix 2 LIGADO o campo ficou parado em dois de três
+ciclos. Isso confirma a hipótese dos 224/225 "pet ativo" do log: o Fix 2 cega o
+"pet sumiu, chamar de volta". O Fix 1 NÃO impede o próprio pet de ser gravado
+(o campo voltou a cada reinvocação com só o Fix 1).
+
+### O que entrou no bot
+
+Uma caixa por fix na aba Cliente (`pet_fix_1/2/3`). Padrão: 1 e 2 LIGADOS (o
+que o PetBug.exe sempre fez), 3 DESLIGADO pelo exposto acima. Salvar aplica os
+ligados nos clientes abertos e o supervisor a cada sessão; desligar não desfaz
+(vale para o próximo cliente). Nenhum dos três toca o crash real desta máquina
+(`0xA8A922`, `malloc` do motor devolvendo NULL num processo de 32 bits).
+
+## A COLETA — o Fix 1 sem o vazamento de pets (24-25/10/2026)
+
+### O defeito, medido
+
+Pedido do usuário: as contas paradas no mesmo spot (APP) e em Stone (Igni,
+loja) ficavam cada vez mais lentas, com *"N versões dos mesmos pets"* na tela.
+A árvore de entidades do cliente (`[0x1144BEC]+0x164`, o `std::map` de
+`gerente+0x158`) mediu, nos 9 clientes abertos:
+
+| conta | tempo aberta | entidades | o que se repetia |
+|---|---|---|---|
+| Igni001 / Igni002 (Stone) | ~41 h | 4847 / 4883 | ~4600 pets, 3140 num ponto só (286,-512) |
+| Igni003 (Stone) | ~1 h | 3816 | 3140 num ponto |
+| BlazesAPP1 / WizzOfBlazes (APP, mesmo spot) | ~30 h | 952 / 963 | AMOGUS 262x, outro pet 640x |
+| WizzOfBlazes5 (aberta 12h) | ~12 h | 136 | 79 cópias |
+| conta11 (BC, troca de mapa) | ~26 h | 59 | — |
+
+Toda cópia tinha **id próprio**, vtable `0xE9FE44` (`CGameNpc`), HP máx 243 e
+o MESMO dono em `+0xFAC`. A memória do processo acompanhava (Igni001 859 MB,
+contra ~300 MB das limpas) e os clientes cheios ficavam num núcleo inteiro.
+
+### A causa: o Fix 1 tira o único caminho que apaga o pet
+
+`0x9D0030` é `CGSSceneMgrClt::RemoveEntity(id, flag)`. O pet só é apagado por
+dois caminhos, e os dois leem o campo que o Fix 1 nunca deixa gravar:
+
+    0x9CFAF1  OnSmallPet, "pet sai da visão":  if (dono+0x10A8) RemoveEntity(dono+0x10A8, 1)
+    0x9D00DF  RemoveEntity(dono), ramo usuário: if (dono+0x10A8) RemoveEntity(dono+0x10A8, 1)
+
+Com `+0x10A8` sempre 0, todo pet que sai da visão fica na cena para sempre.
+Ligar e desligar o petbug NÃO limparia nada: restaurar os bytes só vale para os
+pets que entrarem depois; os órfãos não têm mais quem aponte para eles.
+
+### A correção: o id vai para uma tabela nossa (`core/coleta_de_pets.py`)
+
+| sítio | era | vira |
+|---|---|---|
+| `0x9CFA0B` (Fix 1) | 6 NOPs | `call guardar` — `tabela[dono.id] = pet.id` |
+| `0x9CFAF1` | `cmp [edi+0x10A8], 0` | `call buscar_edi` — `ULTIMO = tabela.tirar(dono.id)`, ZF igual |
+| `0x9CFB0A` | `mov ecx, [edi+0x10A8]` | `mov ecx, [ULTIMO]` |
+| `0x9D00DF` | `cmp [esi+0x10A8], ebx` | `call buscar_esi` |
+| `0x9D00FF` | `mov ecx, [esi+0x10A8]` | `mov ecx, [ULTIMO]` |
+
+`+0x10A8` continua ZERO para todo o resto — `GetPet` (`0x4578F0`) e o
+**religar** do pet quando o dono entra na visão (`0x9D096E`, `SetMaster`) — e
+é isso que o Fix 1 protege. O `0x9D096E` foi deixado de fora DE PROPÓSITO:
+redirecioná-lo religaria o pet ao dono.
+
+Os sítios trocam com as threads do cliente SUSPENSAS e nenhuma com EIP dentro
+deles; cada byte é conferido antes. O `patch_do_cliente` reconhece o Fix 1
+desviado como "já estava" (sem isso, todo reaplicar dizia RECUSADO).
+
+### A limpeza: o que já vazou, e a rede de segurança
+
+Gancho na entrada de `0x00B35DC0` (`Render3DEnvironment`, 1x por quadro, na
+thread do jogo; bytes roubados `6A FF 68 B0 B7 E3 00`, sem salto para dentro
+deles). O Python escreve (id, dono) e o cave chama `RemoveEntity(id, 1)` — o
+caminho vanilla, que NÃO envia pacote — depois de revalidar no jogo: `0x47D460`
+acha o id, a vtable é `CGameNpc` e `+0xFAC` é o dono esperado. `flag=1` só põe
+o id na lista "wait for delete" (`cena+0x1B8`); o tique da cena destrói 3-5 s
+depois. `flag=0` foi descartado: destrói e depois usa o ponteiro liberado.
+
+Sai todo pet de terceiro (cópias e o atual — só visual, local; volta ao
+reentrar na visão) e as cópias do próprio, NUNCA o atual (`eu+0x10A8`, que o
+SetPet grava e o patch não toca). Sem saber qual é o atual, nenhum pet próprio
+sai.
+
+**AO VIVO:** 16.640 pets removidos em 9 clientes, zero pulados, zero quedas.
+Igni003 3816 -> 165, Igni001 4847 -> 255, Igni002 4883 -> 264, BlazesAPP1 952
+-> 16; pet próprio preservado nas 4 contas que têm. O usuário sentiu a
+diferença no Igni003; os 9-12 fps que sobraram em Stone são a multidão REAL
+(o remédio para isso é o F12, hoje só na cave por decisão dele).
+
+**A COLETA AO VIVO (Igni003, 25/10/2026 00:11):** em 4 min, 18 pets guardados
+e 18 coletados pelo próprio cliente; a árvore caiu de 223 para 212 enquanto os
+dois Igni de controle, sem a coleta, subiam ~50 entidades/h.
+
+**A FAXINA (`bot/faxina_de_pets.py`)**, uma thread a cada 5 min por conta:
+instala a coleta onde faltar (cliente aberto antes desta versão) e, acima de
+**1000 entidades**, faz a limpeza radical — pedido do usuário: *"para casos
+extremos como os de mais de 2000/3000 entidades eu preciso que seja mais
+radical"*. Não mora no sentinela porque ele é proibido de ler memória e tem de
+voltar em segundos.
+
+**Hipótese não medida:** o crash `0xA8A922` acima é `malloc` devolvendo NULL
+num processo de 32 bits, e milhares de entidades vazadas são exatamente o que
+enche esse espaço. Se as quedas de cliente de longa duração caírem depois da
+coleta, é por isso.

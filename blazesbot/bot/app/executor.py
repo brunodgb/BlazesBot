@@ -85,9 +85,11 @@ from typing import Protocol
 # Importar do `core/` NAO quebra o isolamento deste modulo: o que ele nao pode e
 # importar `blazesbot.bot` (travado por `test_o_executor_do_app_so_usa_o_core`).
 from ...core import (
+    alvo_que_reseta,
     cadencia_da_bolsa,
     coleira_do_ponto,
     diagnostico_fino,
+    tab_direto,
     target_hybrid,
     teclado_mudo,
     vigia_da_vida,
@@ -355,6 +357,12 @@ PASSO_DA_CONFERENCIA_DO_ALVO = 0.16
 # aquisição propagando o False, é seguro — se as 4 falharem, a macro não roda.
 TENTATIVAS_DE_TAB = 1
 
+# TAB que TROCOU o id (≠ 0) para um alvo sem vida nem nome na memória é MOB
+# VÁLIDO, não cadáver (usuário, 23/10/2026): em 23/10 18:38-18:44 a conta01 pulou
+# esse mob ~15 vezes por "só cadáver", ele seguiu batendo e a vida foi de 72% a
+# 8%. A macro roda até o fim; troca no fim da volta ou com o id em 0.
+ACEITAR_ALVO_SEM_DADOS = True
+
 # Quanto esperar depois de uma aquisição FRACASSADA, antes da volta seguinte.
 #
 # É o que faz a retentativa começar do MOB MAIS PERTO em vez de continuar de
@@ -596,7 +604,9 @@ ESPERA_ANTES_DO_TAB = 0.4
 # vendo a primeira linha se perder.
 ESPERA_DEPOIS_DO_TAB = 0.01
 
-SEGUNDOS_PARA_A_TRAVA_DEVOLVER = 2.0
+# Era 2,0 s até 16/10/2026: a espera agora repete o clique perdido
+# (`volta_ao_ponto.RECLICAR_A_CAMINHADA`), e isso não cabe em 2 s. Teto, não gasto.
+SEGUNDOS_PARA_A_TRAVA_DEVOLVER = volta_ao_ponto.SEGUNDOS_PARA_CHEGAR
 
 # Piso de qualquer tempo do APP, em milissegundos. O MESMO número vive em
 # `config.MINIMO_DE_ESPERA_DO_APP_MS`, e a duplicata é deliberada: o executor
@@ -615,7 +625,8 @@ MINIMO_DE_ESPERA_DO_APP_MS = 100
 #      A MENOS QUE ESTEJA EM BATALHA é claro (...) é bom ter mais cuidado para
 #      não sair puxando os outros mobs e fazer ele morrer."*
 #
-# Os 2 s de `SEGUNDOS_PARA_A_TRAVA_DEVOLVER` FICAM -- o pedido não é andar
+# (Os 2 s de então viraram o teto de 5 s em 16/10/2026 -- ver
+# `SEGUNDOS_PARA_A_TRAVA_DEVOLVER`.) O pedido não é andar
 # menos, é não andar NA HORA ERRADA. Atravessar o ponto de farm com um mob em
 # cima é a receita do puxarão: o mob acompanha, o caminho passa por outros, e o
 # personagem chega na base com três em cima em vez de um.
@@ -812,12 +823,12 @@ PASSO_DA_ESPERA_DA_BASE = 0.1
 # o APP continuar lendo pelo nome que ele sempre usou. Duas copias de 0,01
 # divergiriam em silencio, e a que ficasse para tras perguntaria devagar.
 PASSO_DA_CONFIRMACAO_DO_TAB = target_hybrid.PASSO_DA_CONFIRMACAO_DO_TAB
-SHUFFLE_DEFAULT_PIXELS = 5
+SHUFFLE_DEFAULT_PIXELS = 4
 
 # Cada perna do shuffle anti-AFK (ida e volta). Era `time.sleep(1.0)` cego duas
 # vezes; hoje passa por `_esperar`, que responde ao Parar e confere a morte do
 # alvo dentro da espera. O número é o mesmo -- o que mudou é a natureza.
-SEGUNDOS_DO_PASSO_DO_SHUFFLE = 3.0
+SEGUNDOS_DO_PASSO_DO_SHUFFLE = 1.4
 
 
 class Passo(Protocol):
@@ -844,6 +855,10 @@ class ExecutorDeMacro:
     # (teste, ou um modo que não tem time) não deveria precisar saber disso para
     # que a espera funcione. O `__init__` sobrescreve por instância.
     _pulso_do_time: Callable[[], None] | None = None
+    # Só o FIM NATURAL da volta (S10-04 da auditoria, 30/09/2026). `voltas`
+    # também sobe em três cortes que passam por `_abortar_a_volta`; somada às
+    # abortadas, contava esses cortes duas vezes. Ver `_limpar_a_bolsa_se_for_a_hora`.
+    voltas_completas = 0
 
     def __init__(
         self,
@@ -872,6 +887,7 @@ class ExecutorDeMacro:
         grade_da_comida: Callable[[], float | None] | None = None,
         gravar_grade_da_comida: Callable[[float], None] | None = None,
         antes_da_volta: Callable[[], None] | None = None,
+        catar_o_chao: Callable[[], None] | None = None,
         # CONFERIR SAÚDE -- o ecossistema de LOGIN/RELOGIN é a base de todos os
         # outros, e por isso todo ecossistema tem que perceber a queda ENQUANTO
         # roda. Aqui isso chega como FUNÇÃO injetada pelo supervisor, no mesmo
@@ -903,6 +919,7 @@ class ExecutorDeMacro:
         # Os campos existem para persistência e UI.
         travar_posicao: bool = False,
         shuffle_apos_n_voltas: int = 30,
+        raio_do_perimetro: Callable[[], int] | None = None,  # lonjura da tela, ao vivo
         # Posição base salva no config (X, Y). Se vier preenchida, usa ela em vez
         # de ler a posição atual na largada. Isso permite que o personagem retorne
         # ao ponto exato onde o APP foi iniciado, mesmo se a leitura de memória
@@ -984,6 +1001,9 @@ class ExecutorDeMacro:
         # `TargetHybrid`. Quem monta é o supervisor, que já tem o `hwnd` e o
         # híbrido. `None` = APP sem tela, e aí vale só a memória, como antes.
         vida_do_alvo_pela_tela: Callable[[], float | None] | None = None,
+        # O TECLADO MUDO DA CONTA, que sobrevive ao relogin (ver abaixo).
+        # `None` = um novo, como os testes montam.
+        teclado_mudo_da_conta: teclado_mudo.TecladoMudo | None = None,
     ) -> None:
         self.input = Input(hwnd)
         self._fonte = fonte_dos_passos
@@ -1032,6 +1052,7 @@ class ExecutorDeMacro:
         # `core.inputs` e continua assim. Quem monta o clique (ou a tecla) é o
         # supervisor, que já sabe abrir a janela do jogo.
         self._antes_da_volta = antes_da_volta
+        self._catar_o_chao = catar_o_chao
         self._conferir_saude = conferir_saude
         # Limpeza da bolsa a cada N voltas. As DUAS chegam como função, e a
         # segunda é função (e não número) pelo mesmo motivo que `fonte_dos_passos`
@@ -1051,6 +1072,7 @@ class ExecutorDeMacro:
         # Os campos existem para persistência e UI.
         self._travar_posicao = travar_posicao
         self._shuffle_apos_n_voltas = shuffle_apos_n_voltas
+        self._raio = raio_do_perimetro or (lambda: coleira_do_ponto.RAIO_DO_PERIMETRO)
         self._base_pos: tuple[int, int] | None = base_pos
         # Recusas de alvo por DISTÂNCIA na rodada de aquisição em curso --
         # Recusas SEGUIDAS por distância -- ver `_alvo_longe_demais`. Zera no
@@ -1072,7 +1094,15 @@ class ExecutorDeMacro:
         # `_reflexo_de_sobrevivencia`: é o que impede um TAB por golpe levado.
         self._ultimo_tab_do_reflexo = 0.0
         # A CONTABILIDADE DO TECLADO MUDO -- ver `core/teclado_mudo.py`.
-        self._teclado_mudo = teclado_mudo.TecladoMudo()
+        #
+        # É DA CONTA, NÃO DA SESSÃO (27/09/2026, achado A5). O executor é
+        # recriado a cada relogin, e o teto de 2 relogins com 900 s entre eles
+        # vivia numa instância que nascia zerada junto com ele: o primeiro
+        # "relogar" matava a sessão e o teto nunca chegava. Chegando a da conta,
+        # zera só o INCIDENTE em curso -- nunca a contagem de relogins.
+        self._teclado_mudo = teclado_mudo_da_conta or teclado_mudo.TecladoMudo()
+        self._teclado_mudo.tab_respondeu()
+        self._teclado_mudo.bolsa_abriu()
         self._cadencia_da_bolsa = cadencia_da_bolsa.CadenciaDaBolsa(self.log)
         # Função para ler posição atual (injetada pelo supervisor).
         self._posicao_atual = posicao_atual
@@ -1207,8 +1237,11 @@ class ExecutorDeMacro:
                 # de 100% a zero em 21 s sem uma leitura no meio. Apontado pelo
                 # council: *"a verificação só entre linhas não é um watchdog"*.
                 #
-                # O socorro NÃO corta a volta: bebe e deixa a macro seguir --
-                # quem mata quem está batendo é ela. Ver `cura.socorro`.
+                # O socorro NÃO corta a volta: avisa a Fada e sinaliza socorro.
+                # A poção de fora de batalha não cura em luta -- `socorro` não
+                # bebe em batalha (03/10/2026); a poção sai via `_curar` quando a
+                # luta terminar. Quem mata quem está batendo é a macro. Ver
+                # `cura.socorro`.
                 if self.cura is not None:
                     self.cura.socorro()
                 # O PULSO DO TIME: "estou de pé" + "aceito convite".
@@ -1367,7 +1400,7 @@ class ExecutorDeMacro:
         self.invocacoes_de_pet += 1
         self.log.info("Pet caído; invocando com a tecla %r", self._tecla_do_pet)
         self.input.key(self._tecla_do_pet)
-        time.sleep(ESPERA_DEPOIS_DE_INVOCAR)
+        self._dormir(ESPERA_DEPOIS_DE_INVOCAR)    # parada imediata, 08/11/2026
 
     # -- alimentação do pet ------------------------------------------------
 
@@ -1990,48 +2023,12 @@ class ExecutorDeMacro:
         self._hp_de_referencia = pct
 
     def _alvo_intocavel(self) -> bool:
-        """`LINHAS_SEM_DANO_PARA_TROCAR` linhas e o personagem NÃO entrou em
-        batalha?
-
-        =================================================================
-        O CRITÉRIO MUDOU EM 01/09/2026: BATALHA, NÃO DANO
-        =================================================================
-
-        Decisão do usuário: *"em vez de ser sem dano, verifica se não entrou em
-        batalha (...) se em 4 linhas não entrar na batalha, você para a macro e
-        dá TAB novamente, para não ficar parado rodando a macro inteira sem ter
-        entrado em batalha."*
-
-        POR QUE É MELHOR QUE O DANO. A régua antiga comparava o HP do alvo com o
-        primeiro HP lido dele, e por isso dependia de LER a vida do alvo -- que
-        é justamente o que falha com o mob do penhasco, o mob longe e o alvo
-        cuja entidade some do array. Ela ficava cega no caso que existia para
-        pegar, e precisava de toda uma máquina em volta (`_hp_de_referencia`,
-        `_ja_tirou_vida`, a régua por identidade) para não largar mob em luta
-        legítima.
-
-        A FLAG DE COMBATE responde a mesma pergunta com uma leitura só e sem
-        ambiguidade: se o personagem está batendo em alguém, ele está em
-        batalha. Não estar em batalha depois de quatro linhas da macro significa
-        que as teclas estão indo para o vazio -- seja o mob do penhasco, seja um
-        alvo fora de alcance, seja um cadáver.
-
-        `None` NÃO LARGA. Sem leitura de combate a resposta é "não sei", e quem
-        não sabe não abandona alvo -- é o mesmo contrato do resto do arquivo, e
-        o que mantém o modo cego funcionando como sempre funcionou.
-
-        O NOME FICOU, a pedido do usuário: quem lê `_alvo_intocavel` continua
-        entendendo "não estou conseguindo tocar neste alvo".
+        """Trocar de alvo? Os dois critérios e o porquê de cada um moram em
+        `core/alvo_que_reseta.py`: 4 linhas sem entrar em batalha (01/09/2026) e
+        a macro inteira com a vida LIDA sem baixar — o mob que reseta (18/10/2026).
+        O nome ficou a pedido do usuário: "não estou conseguindo tocar neste alvo".
         """
-        if self._linha_da_rotacao < LINHAS_SEM_DANO_PARA_TROCAR:
-            return False
-        if self._ler_em_batalha() is not False:
-            return False
-        self.log.info(
-            "APP: %d linhas da macro e nem entrei em batalha — as teclas estão "
-            "indo para o vazio. Paro a volta e troco de alvo.",
-            self._linha_da_rotacao)
-        return True
+        return alvo_que_reseta.alvo_intocavel(self, LINHAS_SEM_DANO_PARA_TROCAR)
 
     def _alvo_ilegivel_demais(self, ident: int) -> bool:
         """Este alvo está selecionado e ILEGÍVEL há voltas demais?
@@ -2290,8 +2287,8 @@ class ExecutorDeMacro:
             if not self._avisou_sem_tecla_de_alvo:
                 self._avisou_sem_tecla_de_alvo = True
                 self.log.warning(
-                    "APP: sem tecla de 'próximo alvo' configurada. Configure-a "
-                    "em Editar conta > Teclas para o bot adquirir o alvo.")
+                    "APP: o próximo alvo não tem tecla simples no jogo. Ponha "
+                    "uma em System > Keys Setting para o bot pegar o alvo.")
             return True
         if not self._dormir(ESPERA_ANTES_DO_TAB):
             return False
@@ -2309,7 +2306,9 @@ class ExecutorDeMacro:
             self._inalcancavel_id = None
             forcar = True
 
-        if id_antes and not self._alvo_morreu() and not forcar:
+        # `forcar` PRIMEIRO (S10-05): no TAB forçado o `_alvo_morreu` só servia
+        # para logar um "HP ilegível" falso logo depois do TAB.
+        if id_antes and not forcar and not self._alvo_morreu():
             if not self._alvo_ilegivel_demais(id_antes):
                 # ALVO VIVO MANTIDO: zera o histórico de falhas
                 self._voltas_seguidas_sem_alvo = 0
@@ -2321,8 +2320,8 @@ class ExecutorDeMacro:
             if not self._avisou_sem_tecla_de_alvo:
                 self._avisou_sem_tecla_de_alvo = True
                 self.log.warning(
-                    "APP: sem alvo e sem tecla de 'próximo alvo' configurada. "
-                    "Configure-a em Editar conta > Teclas para o bot adquirir "
+                    "APP: sem alvo, e o próximo alvo não tem tecla simples no "
+                    "jogo. Ponha uma em System > Keys Setting para o bot pegar "
                     "o alvo sozinho.")
             return False
 
@@ -2363,17 +2362,24 @@ class ExecutorDeMacro:
             except Exception:
                 alvo = None
 
-            if not self._alvo_aceitavel(alvo):
+            sem_dados = alvo is None and bool(novo) and ACEITAR_ALVO_SEM_DADOS
+            if not sem_dados and not (self._alvo_aceitavel(alvo) and (  # reativo: sincronia
+                    self.sincronia is None or self.sincronia.alvo_serve_no_reativo(alvo))):
                 id_antes = novo
                 if not self._dormir(ESPERA_ENTRE_TABS):
                     return False
                 continue
 
             self._comecar_a_regua(novo, alvo)
-            self.log.info("APP: alvo novo %r %s/%s — começando a macro da "
-                          "linha 1.", alvo.get("nome") or "?", alvo.get("hp"),
-                          alvo.get("max_hp"))
-            
+            if sem_dados:
+                self.log.info("APP: alvo novo SEM DADOS (id %s, sem vida nem "
+                              "nome na memória) — mob válido pelo TAB; rodo a "
+                              "macro até o fim.", novo)
+                alvo = {"id": novo, "hp": None}
+            else:
+                self.log.info("APP: alvo novo %r %s/%s — começando a macro da "
+                              "linha 1.", alvo.get("nome") or "?",
+                              alvo.get("hp"), alvo.get("max_hp"))
             self._ultimo_alvo_dito = (alvo.get("id"), alvo.get("hp"))
             self._alvo_verificado = (alvo.get("id"), alvo.get("hp"))
 
@@ -2438,7 +2444,7 @@ class ExecutorDeMacro:
         - Se o personagem está a mais de TOLERANCIA_POSICAO (1 unidade) da base,
           clica no minimapa para mandar ele voltar andando (sem montaria).
         - Após SHUFFLE_APOS_N_VOLTAS (30) voltas sem o personagem sair do lugar,
-          faz um shuffle anti-AFK: move 6 pixels para o lado e volta à base.
+          faz um shuffle anti-AFK: move 4 pixels para o lado e volta à base.
 
         Devolve True se fez algum movimento (volta ou shuffle), False caso contrário.
         """
@@ -2453,6 +2459,13 @@ class ExecutorDeMacro:
             # Atravessar o ponto de farm com um mob em cima faz ele acompanhar
             # e passar por outros. Quando a luta acabar, a volta seguinte
             # devolve o personagem ao ponto.
+            if self._voltas_sem_movimento > 0:
+                # Log periódico: combate interrompeu a contagem para o shuffle.
+                self.log.debug(
+                    "Trava de posição: bloqueada por combate (%s/%s voltas "
+                    "sem movimento acumuladas)",
+                    self._voltas_sem_movimento, self._shuffle_apos_n_voltas
+                )
             return False
 
         try:
@@ -2461,6 +2474,10 @@ class ExecutorDeMacro:
             return False
 
         if pos_atual is None:
+            self.log.warning(
+                "Trava de posição: posição atual retornou None (leitura de "
+                "memória falhou) — travessia não disparada"
+            )
             return False
 
         # Se não tem posição base salva, usa a posição atual como base.
@@ -2480,10 +2497,10 @@ class ExecutorDeMacro:
         self._ultima_posicao_conhecida = pos_atual
 
         # Se está dentro da tolerância, não precisa fazer nada.
-        if dist <= TOLERANCIA_POSICAO:
+        if dist <= volta_ao_ponto.tolerancia():
             self._voltas_sem_movimento += 1
             # Shuffle anti-AFK após N voltas sem movimento.
-            if self._voltas_sem_movimento >= self._shuffle_apos_n_voltas:
+            if 0 < self._shuffle_apos_n_voltas <= self._voltas_sem_movimento:  # 0 = nunca
                 self._voltas_sem_movimento = 0
                 return self._fazer_shuffle_anti_afk()
             return False
@@ -2509,28 +2526,64 @@ class ExecutorDeMacro:
         # A MECÂNICA MORA NO `core/` desde 07/09/2026 -- a Fada manda andar do
         # mesmo jeito, e duas cópias disto seriam duas chances de só uma ser
         # corrigida. A espera continua aqui: ela é política do APP.
-        volta_ao_ponto.mandar_andar(
-            pos_atual, self._base_pos, self._minimap_center,
-            lambda x, y: self.input.right_click(x, y, repetir=False))
-        self._esperar_chegar_na_base(SEGUNDOS_PARA_A_TRAVA_DEVOLVER)
+        def clicar(x: int, y: int) -> None:
+            self._diag_da_caminhada("trava: clique", (x, y))
+            self.input.right_click(x, y, repetir=False, andar=True)
 
-    def _esperar_chegar_na_base(self, teto: float) -> bool:
+        volta_ao_ponto.mandar_andar(
+            pos_atual, self._base_pos, self._minimap_center, clicar)
+        # A TRAVA NÃO ANDA EM BATALHA (`ANDAR_SO_FORA_DE_BATALHA`): se a luta
+        # começar no meio do caminho, ela para de reclicar.
+        self._esperar_chegar_na_base(SEGUNDOS_PARA_A_TRAVA_DEVOLVER,
+                                     parar_em_batalha=ANDAR_SO_FORA_DE_BATALHA)
+        self._diag_da_caminhada("trava: fim da espera")
+
+    def _diag_da_caminhada(self, etapa: str,
+                           pixel: tuple[int, int] | None = None) -> None:
+        """SÓ LOG -- 13/10/2026. A conta01, mandada voltar a 10 da base, estava
+        a 23 dela 2,7 s depois (23:40:49, e o mesmo às 08:51 pela cura). O log
+        não tinha posição antes/depois do clique, nem o pixel, nem se havia
+        luta -- é o que separa "clique caiu em outra coisa", "mob arrastou" e
+        "posição lida em movimento"."""
+        pos = None
+        if self._posicao_atual is not None:
+            try:
+                pos = self._posicao_atual()
+            except Exception:
+                pos = None
+        distancia = (None if pos is None or self._base_pos is None
+                     else distancia_linear(pos, self._base_pos))
+        diagnostico_fino.anotar(
+            self.log,
+            "CAMINHADA %s: pos=%s base=%s dist=%s pixel=%s centro=%s "
+            "batalha=%s alvo=%s",
+            etapa, pos, self._base_pos,
+            "?" if distancia is None else f"{distancia:.1f}",
+            pixel, self._minimap_center, self._em_batalha_agora(),
+            self._ler_id_do_alvo())
+
+    def _em_batalha_agora(self) -> bool | None:
+        """A flag LIDA DIRETO: `_ler_em_batalha` grava `_estava_em_batalha`, e
+        quem só observa não pode mexer na transição que o laço vigia."""
+        try:
+            return None if self._em_batalha is None else self._em_batalha()
+        except Exception:
+            return None
+
+    def _esperar_chegar_na_base(self, teto: float,
+                                parar_em_batalha: bool = False) -> bool:
         """Espera chegar na base PERGUNTANDO a posição. `True` = chegou.
 
-        ERA `time.sleep(2.0)` CEGO, e isso violava a regra do projeto: onde
-        havia espera cega, agora se pergunta. O gasto era fixo mesmo quando o
-        personagem chegava no primeiro instante -- e, pior, o método dizia que
-        tinha devolvido o personagem sem nunca ter conferido.
-
-        O teto vira AVISO, não gasto.
+        ERA `time.sleep(2.0)` CEGO. Desde 16/10/2026 também confere se o clique
+        foi obedecido e repete o perdido -- a mecânica mora em
+        `volta_ao_ponto.esperar_chegar`. Com `parar_em_batalha`, a luta
+        começando encerra a espera em vez de reclicar.
         """
-        fim = time.time() + teto
-        while time.time() < fim and self._continuar():
-            distancia = self.distancia_da_base()
-            if distancia is not None and distancia <= TOLERANCIA_POSICAO:
-                return True
-            time.sleep(PASSO_DA_ESPERA_DA_BASE)
-        return False
+        return volta_ao_ponto.esperar_chegar(
+            self.distancia_da_base, self.mandar_voltar_para_base, teto,
+            PASSO_DA_ESPERA_DA_BASE, continuar=self._continuar,
+            desistir=lambda: bool(parar_em_batalha and self._em_batalha_agora()),
+            anotar=lambda m: diagnostico_fino.anotar(self.log, "%s", m))
 
     def distancia_da_base(self) -> float | None:
         """A quantas unidades da base o personagem está. `None` = não sei."""
@@ -2581,7 +2634,7 @@ class ExecutorDeMacro:
             return False
 
         distancia = self.distancia_da_base()
-        if distancia is not None and distancia <= TOLERANCIA_POSICAO:
+        if distancia is not None and distancia <= volta_ao_ponto.tolerancia():
             return True
 
         pos = None
@@ -2593,9 +2646,10 @@ class ExecutorDeMacro:
         pos = pos or self._ultima_posicao_conhecida
         if pos is None:
             return False
-        pixel = coord_para_pixel_do_minimapa(pos, self._base_pos,
+        pixel = volta_ao_ponto.pixel_do_clique(pos, self._base_pos,
                                              self._minimap_center)
-        self.input.right_click(pixel[0], pixel[1], repetir=False)
+        self._diag_da_caminhada("ponto: clique", pixel)
+        self.input.right_click(pixel[0], pixel[1], repetir=False, andar=True)
         return True
 
     def _lutando(self) -> bool:
@@ -2660,13 +2714,13 @@ class ExecutorDeMacro:
         pixel_shuffle = coord_para_pixel_do_minimapa(
             self._base_pos, alvo_shuffle, self._minimap_center
         )
-        self.input.right_click(pixel_shuffle[0], pixel_shuffle[1], repetir=False)
+        self.input.right_click(pixel_shuffle[0], pixel_shuffle[1], repetir=False, andar=True)
         self._esperar(int(SEGUNDOS_DO_PASSO_DO_SHUFFLE * 1000))
 
         pixel_base = coord_para_pixel_do_minimapa(
             alvo_shuffle, self._base_pos, self._minimap_center
         )
-        self.input.right_click(pixel_base[0], pixel_base[1], repetir=False)
+        self.input.right_click(pixel_base[0], pixel_base[1], repetir=False, andar=True)
         self._esperar(int(SEGUNDOS_DO_PASSO_DO_SHUFFLE * 1000))
 
         return True
@@ -2887,6 +2941,7 @@ class ExecutorDeMacro:
         # de voltas não deve levar em consideração os mobs que não conseguir
         # atacar como os do penhasco"*.
         self.voltas += 1
+        self.voltas_completas += 1
         return True
 
     def _uma_volta_simples(self, passos: list) -> bool:
@@ -2942,9 +2997,18 @@ class ExecutorDeMacro:
         # Fora dela a marca cai; dentro, uma queda a levanta.
         sob_ataque = self._vigiar_a_vida(lutando)
 
-        if lutando and sob_ataque and not self._tenho_alvo_vivo():
-            # EIXO 2 e 3: o desvio. Nada de pet, comida, caminhada ou bolsa --
-            # tem dano entrando e não há alvo para revidar.
+        if (lutando and self._inalcancavel_id
+                and self._ler_id_do_alvo() == self._inalcancavel_id):
+            # O MOB QUE NÃO PERDE VIDA, largado EM BATALHA (outro mob batendo):
+            # F1 + TAB até sair dele. Ver `core/alvo_que_reseta.py`.
+            if not alvo_que_reseta.sair_do_alvo_travado(
+                    self, TECLA_DE_LIMPEZA_DO_PERIMETRO, ESPERA_DEPOIS_DA_LIMPEZA):
+                self._abortar_a_volta(motivo="alvo travado: F1+TAB não trocou")
+                return False
+
+        elif lutando and not self._tenho_alvo_vivo() and (
+                sob_ataque or self.sincronia is None  # sem dano também (07/12/2026)
+                or self.sincronia.deve_dar_tab_na_abertura()):
             if not self._reflexo_de_sobrevivencia():
                 return False
 
@@ -3034,7 +3098,8 @@ class ExecutorDeMacro:
                               "volta.", i + 1)
                 self.mortes_vistas += 1
                 self.voltas += 1
-                self._confirmar_a_saida_de_batalha()
+                if not tab_direto.tentar(self):  # A/B 08/11/2026
+                    self._confirmar_a_saida_de_batalha()
                 return self._abortar_a_volta(motivo="alvo caiu (HP)")
             
             if self.sincronia is not None:
@@ -3110,7 +3175,15 @@ class ExecutorDeMacro:
                     return self._abortar_a_volta(motivo="pausa/parada")
                 return False
 
+            # `min(6, linhas)` linhas sem a vida do alvo baixar ⇒ troca.
+            if alvo_que_reseta.nao_perde_vida(self):
+                self.alvos_inalcancaveis += 1
+                alvo_que_reseta.diagnosticar(self)
+                self._largar_o_alvo_inalcancavel()
+                return self._abortar_a_volta(motivo="alvo não perde vida")
+
         self.voltas += 1
+        self.voltas_completas += 1
         self._ultimo_corte = "volta completa"
         diagnostico_fino.anotar(
             self.log, "VOLTA completa em %.1fs (%d linha(s)).",
@@ -3236,7 +3309,7 @@ class ExecutorDeMacro:
         if not self._travar_posicao or self._base_pos is None:
             return None
         distancia = self.distancia_da_base()
-        if distancia is None or distancia <= coleira_do_ponto.RAIO_DO_PERIMETRO:
+        if distancia is None or distancia <= self._raio():
             return None
         if time.time() < self._perimetro_desistido_ate:
             return None
@@ -3269,15 +3342,22 @@ class ExecutorDeMacro:
         """
         self.log.warning(
             "APP: PERÍMETRO — estou a %.0f unidades do ponto (limite %d). "
-            "Abortando tudo e voltando.", distancia,
-            coleira_do_ponto.RAIO_DO_PERIMETRO)
+            "Abortando tudo e voltando.", distancia, self._raio())
 
         if not self.mandar_voltar_para_base():
             self.log.warning("APP: PERÍMETRO — não havia como mandar andar "
                              "(sem base ou sem centro do minimapa).")
             return True
 
-        if not self._esperar_chegar_na_base(volta_ao_ponto.SEGUNDOS_PARA_CHEGAR):
+        chegou = self._esperar_chegar_na_base(volta_ao_ponto.SEGUNDOS_PARA_CHEGAR)
+        self._diag_da_caminhada("perímetro: fim da espera")
+        if not chegou:
+            # SÓ É FALHA O QUE NÃO PROGREDIU (16/10/2026): "não chegou a 1" deu
+            # 17 "paredes" falsas em 77. Ver `decisoes/coleira-do-ponto.md`.
+            depois = self.distancia_da_base()
+            if depois is not None and depois <= distancia - 1.0:
+                self._recolhimentos_falhos = 0
+                return True
             self._recolhimentos_falhos += 1
             if self._recolhimentos_falhos >= RECOLHIMENTOS_SEGUIDOS_PARA_DESISTIR:
                 self._perimetro_desistido_ate = (
@@ -3362,11 +3442,15 @@ class ExecutorDeMacro:
         agora = time.time()
         if agora - self._ultimo_tab_do_reflexo < ESPERA_SEM_ALVO:
             self._abortar_a_volta(motivo="reflexo: aguardando cadência")
+            # DORME O RESTO DA CADÊNCIA (BAIXO 8 da revisão, 29/09/2026): voltar
+            # na hora fazia `rodar()` refazer a volta inteira até vencer os
+            # 0,4 s -- uns 5 apertos da tecla da página 1 por reflexo.
+            self._dormir(ESPERA_SEM_ALVO - (agora - self._ultimo_tab_do_reflexo))
             return False
         self._ultimo_tab_do_reflexo = agora
         self.urgencias += 1
-        self.log.info("APP: REFLEXO — em batalha, sem alvo vivo e levando "
-                      "dano. TAB imediato, pulando a manutenção.")
+        self.log.info("APP: REFLEXO — em batalha e sem alvo vivo. "
+                      "TAB imediato, pulando a manutenção.")
 
         if self._alvo_atual is None or self._id_do_alvo is None:
             # APP CEGO: sem as leituras de alvo não há como confirmar nada, e o
@@ -3445,7 +3529,7 @@ class ExecutorDeMacro:
         #
         # Somar as abortadas é o que garante que a cadência SEMPRE anda -- e,
         # com o conserto acima, não existe mais saída do laço que não conte.
-        tentativas = self.voltas + self.voltas_abortadas
+        tentativas = self.voltas_completas + self.voltas_abortadas
         if not self._cadencia_da_bolsa.deve_limpar(
                 voltas=tentativas, abortadas=self.voltas_abortadas,
                 a_cada=self._voltas_por_limpeza(),
@@ -3462,9 +3546,13 @@ class ExecutorDeMacro:
         # pode ser circunstância do jogo; a tecla de inventário TAMBÉM sem
         # efeito, no mesmo período, é entrada inoperante. Ver
         # `core/teclado_mudo.py` -- e as 9 h 30 min de 07/09/2026.
+        # Limpeza sem tecla (bolsa já aberta, nada escolhido, tela cega) NÃO
+        # depõe: zerar a testemunha por ela calou o desfecho por 56 min em
+        # 07/11/2026 -- ver `teclado_mudo.SemTestemunho`.
         if resultado == teclado_mudo.BOLSA_NAO_ABRIU:
             self._teclado_mudo.bolsa_nao_abriu(time.time())
-        elif resultado is not None:
+        elif resultado is not None and not isinstance(
+                resultado, teclado_mudo.SemTestemunho):
             self._teclado_mudo.bolsa_abriu()
 
     def rodar(self) -> None:
@@ -3546,6 +3634,10 @@ class ExecutorDeMacro:
             # a fila não está vazia; fila vazia -> cuida da própria mana.
             if self.fada is not None:
                 self.fada.cuidar()
+
+            # Loot do chão: depois da cura e da fada. Ver `loot_do_chao`.
+            if self._catar_o_chao is not None:
+                self._catar_o_chao()
 
         self.log.info(
             "Modo APP encerrado -- %s volta(s) completa(s), %s abortada(s), "

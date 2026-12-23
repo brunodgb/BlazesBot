@@ -77,7 +77,12 @@ FOLGA_ANTES_DE_PODAR = 100
 #
 # Log de dev nao e historico: e a fotografia do bot DE AGORA. Sete dias de
 # retencao pressupoem um codigo estavel por sete dias, e este nao e.
-DIAS_DE_ARQUIVO_MORTO = 2
+#
+# 2 -> 3 em 30/09/2026, decisao do usuario: *"prefiro 3 dias do que 2 dias,
+# entao se e para padronizar, mantem os 2 em 3 dias"* -- o mesmo prazo do
+# Historico de Quedas (`quedas.DIAS_GUARDADOS`). Tres dias ainda nao misturam
+# semanas de codigo; quem mede uma mudanca recente filtra pela data dela.
+DIAS_DE_ARQUIVO_MORTO = 3
 
 # De quanto em quanto tempo varrer a pasta do arquivo morto.
 #
@@ -108,6 +113,12 @@ SEGUNDOS_DE_SILENCIO_ANTES_DE_COMPRIMIR = 60.0
 #
 # Sem isto a conta é 23 MB por noite x 7 dias de retenção = ~165 MB. Com isto,
 # ~5 MB. O único custo é `gzip.open` para ler depois, e ler é raro.
+#
+# O DE HOJE TAMBÉM, desde 24/11/2026: medido nesse dia, o arquivo do dia da
+# latência tinha 463 MB em texto (2,29 milhões de linhas) e o de dev 150 MB -- o
+# disco do usuário encheu e o zip dos logs pedia 1,5 GB. Cada poda anexa o bloco
+# como um membro gzip a mais no `.gz` do dia (`_arquivar`); a compressão da
+# virada do dia continua para o texto de versões antigas.
 COMPRIMIR_ARQUIVO_MORTO = True
 
 
@@ -285,12 +296,23 @@ class ArquivoDeLogLimitado(logging.FileHandler):
         return self.pasta_do_arquivo_morto / f"{self.caminho.stem}-{dia}{self.caminho.suffix}"
 
     def _arquivar(self, linhas: list[str]) -> None:
-        """Anexa em bloco o que a poda vai descartar. Falha nunca propaga."""
+        """Anexa em bloco o que a poda vai descartar. Falha nunca propaga.
+
+        Com `COMPRIMIR_ARQUIVO_MORTO`, o bloco vai como um membro gzip a mais no
+        `.gz` do DIA (gzip aceita membros concatenados; `gzip.open` lê todos).
+        """
         try:
             self.pasta_do_arquivo_morto.mkdir(parents=True, exist_ok=True)
-            with open(self._caminho_do_dia(), "a",
-                      encoding=self.encoding or "utf-8") as arq:
-                arq.writelines(linhas)
+            texto = "".join(linhas)
+            caminho = self._caminho_do_dia()
+            if COMPRIMIR_ARQUIVO_MORTO:
+                bloco = gzip.compress(texto.encode(self.encoding or "utf-8"),
+                                      compresslevel=6)
+                with open(f"{caminho}.gz", "ab") as arq:
+                    arq.write(bloco)
+            else:
+                with open(caminho, "a", encoding=self.encoding or "utf-8") as arq:
+                    arq.write(texto)
         except Exception:
             pass
 
@@ -366,12 +388,19 @@ class ArquivoDeLogLimitado(logging.FileHandler):
         A ordem importa: comprime para um `.tmp`, renomeia, e só então apaga. Uma
         queda no meio deixa o original intacto -- perder a evidência de uma noite
         para economizar disco seria o pior negócio possível.
+
+        `.gz` do mesmo dia JÁ EXISTE (o dia em que a versão que grava comprimido
+        entrou: a manhã em texto, a tarde em `.gz`): o texto vai na FRENTE, como
+        outro membro gzip, e a ordem das linhas se mantém.
         """
         try:
             destino = arquivo.with_suffix(arquivo.suffix + ".gz")
             temporario = destino.with_suffix(".tmp")
             with open(arquivo, "rb") as entrada,                     gzip.open(temporario, "wb", compresslevel=6) as saida:
                 shutil.copyfileobj(entrada, saida, length=1 << 20)
+            if destino.exists():
+                with open(destino, "rb") as ja, open(temporario, "ab") as saida:
+                    shutil.copyfileobj(ja, saida, length=1 << 20)
             temporario.replace(destino)
             arquivo.unlink(missing_ok=True)
         except Exception:

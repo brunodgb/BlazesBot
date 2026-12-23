@@ -74,7 +74,7 @@ Decide **uma vez por rótulo, por processo**, e guarda. Decisão INCONCLUSIVA
 texto quando está ABERTO, e cravar a resposta com ele fechado seria decidir no
 vazio.
 
-Travado por `tests/test_rebase_de_endereco.py` (18 casos, lógica pura, sem jogo).
+Travado por `test_rebase_de_endereco` (removido em 06/10/2026) (18 casos, lógica pura, sem jogo).
 
 ---
 
@@ -99,7 +99,7 @@ que mais se repete de forma regular. Desenha o que achou num JPEG e grava o PNG.
 **O critério de aceite é o mesmo que o consumidor usa** — um template que passa
 ali é um template que funciona lá, não "parece certo na imagem".
 
-Travado por `tests/test_recorte_do_time.py`, com quadros **sintéticos**: um teste
+Travado por `test_recorte_do_time` (removido em 06/10/2026), com quadros **sintéticos**: um teste
 que dependesse de captura real do cliente não rodaria em máquina nenhuma sem o
 jogo instalado, logado e com o time formado — e teste que não roda não trava nada.
 
@@ -146,7 +146,7 @@ para quem acionar o global sem passar pelo fan-out. `FATIA_DA_ESPERA` passou de
 0,025 para 0,25 e **mudou de significado**: não é mais a latência do Parar (que
 virou zero), é a cadência do watchdog dentro de esperas longas.
 
-Travado por `tests/test_parada_acorda_na_hora.py`.
+Travado por `test_parada_acorda_na_hora` (removido em 06/10/2026).
 
 ---
 

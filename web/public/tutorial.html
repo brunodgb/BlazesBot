@@ -1,0 +1,1515 @@
+<!doctype html>
+<html lang="pt-BR">
+<!-- REGRA DESTE TUTORIAL (docs/INVARIANTES.md, seção "Tutorial"): o leitor tem só o BlazesBot.exe. Escreva apenas o que ele VÊ na tela do bot (menu, botões, campos, mensagens). Nunca cite .bat, client.exe, nomes de arquivo ou pasta do disco, código-fonte, terminal ou ambiente de teste. Travado por tests/test_tutorial_so_tela.py. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#150807">
+<title>Central de Ajuda BlazesBot</title>
+<style>
+/* Tokens alinhados à paleta da interface do bot. Escuro é o padrão; claro só pelo sistema. */
+:root{
+  color-scheme:dark;
+  --bg:#150807;--surface:#1f0c0b;--panel:#2c1311;--panel2:#3a1815;
+  --line:#4a201c;--linesoft:rgba(122,50,44,.4);
+  --ink:#f7f5f5;--dim:#beb7b6;--faint:#8e8483;
+  --accent:#e08a4c;--accent2:#f0a063;--accent-ink:#f0a063;--accentsoft:rgba(224,138,76,.15);--on-accent:#2a1206;
+  --ok:#8fc46a;--warn:#f0c24a;--err:#ef4444;--err-ink:#f2837d;--mana:#3b82f6;--mana-ink:#7aa9f7;
+  --bc:#d84a3e;--bc-bg:rgba(216,74,62,.18);--bc-ink:#ffbfb6;
+  --hh:#8b7ae8;--hh-bg:rgba(139,122,232,.18);--hh-ink:#d9d2ff;
+  --m-bg:#1a0a09;--m-inp:#140706;--m-chrome:#241010;
+  --shadow:0 18px 50px rgba(8,3,2,.55);
+  --radius:14px;
+  --font:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --mono:"Cascadia Code",Consolas,monospace;
+}
+@media (prefers-color-scheme:light){
+  :root{
+    color-scheme:light;
+    --bg:#faf7f6;--surface:#ffffff;--panel:#f5efed;--panel2:#efe7e5;
+    --line:rgba(0,0,0,.12);--linesoft:rgba(0,0,0,.07);
+    --ink:#2b1a18;--dim:#5f4d49;--faint:#77655f;
+    --accent:#e08a4c;--accent2:#c96f2e;--accent-ink:#a4531a;--accentsoft:rgba(224,138,76,.16);--on-accent:#2a1206;
+    --ok:#3f8a1f;--warn:#9a6b00;--err:#c23b30;--err-ink:#b4231a;--mana:#2f6fe0;--mana-ink:#2257b8;
+    --bc:#c23b30;--bc-bg:rgba(216,74,62,.12);--bc-ink:#8a1e16;
+    --hh:#6b58d6;--hh-bg:rgba(107,88,214,.12);--hh-ink:#392c8f;
+    --m-bg:#fdfbfa;--m-inp:#ffffff;--m-chrome:#f3ece9;
+    --shadow:0 14px 36px rgba(60,30,20,.12);
+  }
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{scroll-behavior:smooth;scroll-padding-top:24px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 var(--font);overflow-x:hidden}
+a{color:inherit}
+a:not([class]){color:var(--accent-ink);text-underline-offset:3px}
+kbd{display:inline-block;min-width:1.7em;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--panel);color:var(--ink);font:600 .82em/1.5 var(--mono);text-align:center}
+strong{color:var(--ink);font-weight:650}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.skip{position:absolute;left:12px;top:-60px;z-index:50;padding:10px 14px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none}
+.skip:focus{top:12px}
+.ic{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-3px}
+.shell{max-width:1440px;margin:auto;padding:0 34px}
+
+/* Topo */
+.topbar{height:64px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--linesoft)}
+.brand{display:flex;align-items:center;gap:11px;font-weight:750;letter-spacing:-.01em}
+.brand-mark{display:grid;place-items:center;width:30px;height:30px;border:1px solid rgba(224,138,76,.55);border-radius:9px;background:var(--accentsoft);color:var(--accent-ink);font-weight:800}
+.brand small{padding:3px 8px;border:1px solid rgba(224,138,76,.45);border-radius:6px;color:var(--accent-ink);font-size:9.5px;font-weight:750;letter-spacing:.12em}
+.top-right{display:flex;align-items:center;gap:14px}
+.offline{display:flex;align-items:center;gap:7px;color:var(--faint);font-size:11.5px}
+.offline i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.ghost{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:99px;background:transparent;color:var(--dim);font:600 12px var(--font);cursor:pointer;transition:border-color .15s,color .15s}
+.ghost:hover{border-color:var(--accent);color:var(--ink)}
+
+/* Hero */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:48px;align-items:center;padding:52px 0 44px;border-bottom:1px solid var(--linesoft)}
+.eyebrow{display:flex;align-items:center;gap:9px;color:var(--accent-ink);font-size:10.5px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+.eyebrow:before{content:"";width:22px;height:1px;background:var(--accent)}
+h1{max-width:780px;margin:14px 0 14px;font-size:clamp(36px,5.2vw,64px);line-height:1.04;letter-spacing:-.045em;text-wrap:balance}
+.hero p{max-width:640px;margin:0;color:var(--dim);font-size:16.5px}
+.hero-tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid var(--line);border-radius:99px;background:var(--surface);color:var(--dim);font-size:12px}
+.tag .ic{color:var(--accent-ink);width:14px;height:14px}
+.hero-card{padding:16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);box-shadow:var(--shadow)}
+.hero-card .cap{margin:12px 2px 0;color:var(--faint);font-size:11px;line-height:1.5}
+
+/* Layout */
+.layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:44px;padding:34px 0 90px}
+.side{position:sticky;top:18px;align-self:start;max-height:calc(100vh - 36px);overflow:auto;padding-right:6px;scrollbar-width:thin}
+.side label{display:block;margin:0 0 9px;color:var(--faint);font-size:10px;font-weight:800;letter-spacing:.13em}
+.searchbox{position:relative;margin-bottom:18px}
+.searchbox .ic{position:absolute;left:11px;top:11px;color:var(--faint);width:15px;height:15px}
+.search{width:100%;height:38px;padding:0 34px 0 33px;border:1px solid var(--line);border-radius:9px;outline:none;background:var(--surface);color:var(--ink);font:13px var(--font)}
+.search:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accentsoft)}
+.searchbox kbd{position:absolute;right:9px;top:9px;font-size:10px}
+.navgroup{margin:18px 0 6px;color:var(--faint);font-size:10px;font-weight:800;letter-spacing:.14em}
+.side nav a{display:flex;align-items:center;gap:9px;margin:1px 0;padding:7px 9px;border:1px solid transparent;border-radius:8px;color:var(--dim);font-size:13px;line-height:1.35;text-decoration:none;transition:background .15s,color .15s}
+.side nav a:hover{background:var(--accentsoft);color:var(--ink)}
+.side nav a.active{border-color:rgba(224,138,76,.3);background:var(--accentsoft);color:var(--accent-ink);font-weight:600}
+.side nav b{flex:0 0 20px;color:var(--faint);font:600 10.5px var(--mono)}
+.side nav a.active b{color:var(--accent-ink)}
+
+/* Seções */
+.content{min-width:0;max-width:980px}
+.section{margin:0 0 72px;scroll-margin-top:24px}
+.section-head{display:flex;align-items:flex-start;gap:15px;margin-bottom:20px}
+.num{display:grid;flex:0 0 38px;place-items:center;width:38px;height:38px;border:1px solid rgba(224,138,76,.5);border-radius:11px;background:var(--accentsoft);color:var(--accent-ink);font:700 12.5px var(--mono)}
+.section h2{margin:2px 0 0;font-size:26px;line-height:1.2;letter-spacing:-.025em;text-wrap:balance}
+.section-head p{margin:6px 0 0;color:var(--dim);font-size:14.5px}
+.section h3{margin:26px 0 10px;font-size:16px;letter-spacing:-.01em}
+.eco{display:inline-flex;align-items:center;gap:6px;margin-bottom:6px;color:var(--faint);font-size:10.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.card{margin:16px 0;padding:20px;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}
+.card>h3:first-child{margin-top:0}
+.card p{margin:7px 0;color:var(--dim);font-size:14px}
+
+.steps{display:grid;gap:10px;margin:18px 0;padding:0;list-style:none;counter-reset:p}
+.steps>li{display:grid;grid-template-columns:30px 1fr;gap:11px;align-items:start;padding:3px 6px 3px 0;border-radius:10px;transition:background .15s}
+.steps>li:before{counter-increment:p;content:counter(p);display:grid;place-items:center;width:27px;height:27px;border:1px solid rgba(224,138,76,.35);border-radius:50%;background:var(--accentsoft);color:var(--accent-ink);font:700 11px var(--mono)}
+.steps>li>div{padding-top:2px}
+.steps>li>div>strong{display:block;font-size:14.5px;line-height:1.45}
+.steps>li>div>span{display:block;margin-top:2px;color:var(--dim);font-size:13.5px}
+.steps .lstep{display:inline-grid}
+.steps>li .tm{display:inline-block;margin-left:6px;padding:0 7px;border-radius:99px;background:var(--panel2);color:var(--faint);font:600 10.5px/1.7 var(--mono);vertical-align:1px}
+.steps.trail>li{padding:12px 14px 12px 12px;border:1px solid var(--line);background:var(--surface)}
+.steps.trail>li:hover{border-color:rgba(224,138,76,.45)}
+.steps.trail a.go{display:inline-flex;align-items:center;gap:4px;margin-top:6px;color:var(--accent-ink);font-size:12.5px;font-weight:650;text-decoration:none}
+.steps.trail a.go:hover{text-decoration:underline}
+.ok-line{display:flex!important;align-items:center;gap:6px;margin-top:6px!important;color:var(--ok)!important;font-size:12.5px!important}
+.ok-line .ic{width:14px;height:14px}
+
+.grid2,.grid3{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.grid3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.feature{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.feature .icon{display:grid;place-items:center;width:32px;height:32px;margin-bottom:11px;border-radius:9px;background:var(--accentsoft);color:var(--accent-ink)}
+.feature .icon .ic{width:17px;height:17px}
+.feature h3,.feature h4{margin:0 0 5px;font-size:15px}
+.feature p{margin:0;color:var(--dim);font-size:13.5px}
+.feature ul{margin:6px 0 0;padding-left:18px;color:var(--dim);font-size:13.5px}
+.feature li{margin:3px 0}
+.feature .selos{margin-bottom:10px}
+.checklist{display:grid;gap:8px;margin:16px 0;padding:0;list-style:none}
+.checklist li{display:flex;gap:11px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--dim);font-size:14px}
+.checklist li:before{content:"";flex:0 0 16px;width:16px;height:16px;margin-top:3px;border:1.5px solid var(--accent);border-radius:4px}
+.checklist strong{color:var(--ink)}
+.trailb{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0 0}
+.trailb a{display:block;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--dim);font-size:13.5px;text-decoration:none;transition:border-color .15s}
+.trailb a:hover{border-color:rgba(224,138,76,.5)}
+.trailb b{display:block;margin:8px 0 4px;color:var(--ink);font-size:15px}
+.trailb em{display:block;margin-top:8px;color:var(--accent-ink);font-style:normal;font-weight:650;font-size:12.5px}
+.parte{margin:28px 0 4px;color:var(--accent-ink);font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase}
+.pill{display:inline-flex;margin-bottom:8px;padding:3px 9px;border:1px solid rgba(224,138,76,.4);border-radius:99px;color:var(--accent-ink);font-size:10.5px;font-weight:750;letter-spacing:.04em}
+.pill.bc{border-color:var(--bc);color:var(--bc-ink);background:var(--bc-bg)}
+.pill.hh{border-color:var(--hh);color:var(--hh-ink);background:var(--hh-bg)}
+
+.callout{display:flex;gap:12px;margin:18px 0;padding:14px 16px;border:1px solid rgba(224,138,76,.35);border-left:3px solid var(--accent);border-radius:10px;background:rgba(224,138,76,.06)}
+.callout .symbol{display:grid;flex:0 0 22px;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--accentsoft);color:var(--accent-ink)}
+.callout .symbol .ic{width:14px;height:14px}
+.callout p{margin:0;color:var(--dim);font-size:13.5px}
+.callout.good{border-color:rgba(143,196,106,.35);border-left-color:var(--ok);background:rgba(143,196,106,.06)}
+.callout.good .symbol{background:rgba(143,196,106,.16);color:var(--ok)}
+.callout.warn{border-color:rgba(239,68,68,.35);border-left-color:var(--err);background:rgba(239,68,68,.06)}
+.callout.warn .symbol{background:rgba(239,68,68,.15);color:var(--err-ink)}
+
+/* Tabela de referência */
+.ref{width:100%;margin:14px 0;border-collapse:separate;border-spacing:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:13.5px}
+.ref th{padding:10px 14px;background:var(--panel);color:var(--faint);font-size:10.5px;font-weight:800;letter-spacing:.09em;text-align:left;text-transform:uppercase}
+.ref td{padding:11px 14px;border-top:1px solid var(--line);color:var(--dim);vertical-align:top}
+.ref td:first-child{width:28%;color:var(--ink);font-weight:650}
+.ref td:last-child{width:17%;color:var(--accent-ink);font:600 12px/1.5 var(--mono)}
+.ref.sym td:first-child{width:30%}
+.ref.sym td:last-child{width:auto;color:var(--dim);font:13.5px/1.6 var(--font)}
+.ref.sym td:nth-child(2){width:28%}
+.ref tr:hover td{background:rgba(224,138,76,.04)}
+.muted{color:var(--faint)}
+
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin:14px 0;padding:0;list-style:none;counter-reset:f}
+.flow li{position:relative;padding:11px 12px 11px 38px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--dim);font-size:12.5px;line-height:1.45}
+.flow li:before{counter-increment:f;content:counter(f);position:absolute;left:11px;top:11px;display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:var(--panel2);color:var(--accent-ink);font:700 10px var(--mono)}
+
+/* FAQ e fim */
+.faq{border-top:1px solid var(--line)}
+details{border-bottom:1px solid var(--line)}
+summary{display:flex;justify-content:space-between;gap:16px;padding:15px 2px;color:var(--ink);font-size:14.5px;font-weight:650;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--accent-ink);font-size:19px;font-weight:400;line-height:1}
+details[open] summary:after{content:"\2212"}
+summary:hover{color:var(--accent-ink)}
+details p{max-width:780px;margin:0;padding:0 0 16px;color:var(--dim);font-size:14px}
+.endcard{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:26px;border:1px solid rgba(224,138,76,.4);border-radius:var(--radius);background:var(--surface)}
+.endcard h2{margin:0 0 6px;font-size:22px;letter-spacing:-.02em}
+.endcard p{margin:0;color:var(--dim);font-size:14px}
+.endcard a{flex:0 0 auto;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 16px;border-radius:99px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:13px;text-decoration:none}
+.footer{padding:22px 0 34px;border-top:1px solid var(--linesoft);color:var(--faint);font-size:11.5px}
+.no-results{margin:18px 0;padding:24px;border:1px dashed var(--line);border-radius:12px;color:var(--dim);text-align:center;font-size:14px}
+.no-results div{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:12px}
+
+/* ===== Ilustrações da tela (mock) ===== */
+.mock{margin:20px 0;border:1px solid var(--line);border-radius:12px;background:var(--m-bg);box-shadow:var(--shadow);overflow:hidden}
+.mock-top{display:flex;align-items:center;gap:5px;height:30px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--m-chrome)}
+.mock-top i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.mock-top i:first-child{background:var(--accent)}
+.mock-top span{margin-left:8px;color:var(--faint);font-size:10.5px}
+.scrollx{overflow-x:auto;scrollbar-width:thin}
+.ui{padding:16px;font-size:11px;line-height:1.45;color:var(--ink)}
+.caption{padding:9px 14px;border-top:1px solid var(--line);color:var(--faint);font-size:11.5px}
+.caption b{color:var(--dim);font-weight:650}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sp{flex:1}
+.ui-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.ui-h{font-size:17px;font-weight:750;letter-spacing:-.01em}
+.ui-sub{display:flex;align-items:center;gap:5px;color:var(--dim);font-size:10.5px}
+.btn{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 11px;border:1px solid var(--line);border-radius:99px;background:var(--panel);color:var(--ink);font-size:10.5px;font-weight:650;white-space:nowrap}
+.btn .ic{width:12px;height:12px}
+.btn.pri{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.btn.dan{border-color:rgba(239,68,68,.45);background:rgba(239,68,68,.08);color:var(--err-ink)}
+.btn.go{border-color:rgba(143,196,106,.32);background:rgba(143,196,106,.14);color:var(--ok);box-shadow:0 0 14px rgba(143,196,106,.25)}
+.btn.dan.glow{box-shadow:0 0 14px rgba(239,68,68,.3)}
+.btn.sq{border-radius:7px}
+.btn.off{opacity:.5}
+.lbl{display:block;margin-bottom:4px;color:var(--dim);font-size:9px;font-weight:750;letter-spacing:.07em;text-transform:uppercase}
+.q{display:inline-grid;place-items:center;width:12px;height:12px;margin-left:3px;border-radius:50%;background:var(--accentsoft);color:var(--accent-ink);font-size:8.5px;font-weight:800;vertical-align:1px}
+.inp,.sel{position:relative;display:flex;align-items:center;min-height:26px;padding:4px 9px;border:1px solid var(--line);border-radius:6px;background:var(--m-inp);color:var(--ink);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sel{padding-right:22px}
+.sel:after{content:"";position:absolute;right:9px;top:50%;margin-top:-4px;border:4px solid transparent;border-top-color:var(--ink);border-bottom:0}
+.inp.num{justify-content:flex-end;font-variant-numeric:tabular-nums}
+.ph{color:var(--faint)}
+.ck{display:inline-flex;align-items:center;gap:6px;font-size:10.5px}
+.ck:before{content:"";flex:0 0 12px;width:12px;height:12px;border:1.5px solid var(--faint);border-radius:3px}
+.ck.on:before{border-color:var(--accent);background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.2 2.2L9.5 3.6' fill='none' stroke='%232a1206' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/10px no-repeat}
+.ck.err{color:var(--err-ink)}
+.tg{display:inline-block;width:26px;height:15px;border-radius:99px;background:var(--line);vertical-align:middle;position:relative}
+.tg:after{content:"";position:absolute;left:2px;top:2px;width:11px;height:11px;border-radius:50%;background:#d9cfcd}
+.tg.on{background:var(--accent)}
+.tg.on:after{left:13px;background:#fff}
+.dot{display:inline-block;width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.dot.ok{background:var(--ok)}.dot.err{background:var(--err)}
+.chip{display:inline-flex;align-items:center;padding:1px 7px;border-radius:99px;background:var(--panel2);color:var(--dim);font-size:9px}
+.selos{display:inline-flex;gap:3px;align-items:center}
+.selo{display:inline-grid;place-items:center;min-width:24px;height:18px;padding:0 4px;border:1px solid var(--line);border-radius:5px;color:var(--faint);font-size:9px;font-weight:750}
+.selo.bc{border-color:var(--bc);background:var(--bc-bg);color:var(--bc-ink)}
+.selo.hh{border-color:var(--hh);background:var(--hh-bg);color:var(--hh-ink)}
+.selo.app{border-color:var(--accent);background:var(--accentsoft);color:var(--accent-ink)}
+.selo.hollow{border-color:var(--ok);background:rgba(143,196,106,.15);color:var(--ok)}
+.selo.cwc{border-color:var(--mana);background:rgba(59,130,246,.15);color:var(--mana-ink)}
+.segue{padding:1px 6px;border:1px dashed var(--accent);border-radius:5px;background:var(--accentsoft);color:var(--accent-ink);font-size:9px;font-weight:700;white-space:nowrap}
+.solog{color:var(--faint);font-size:9px;font-style:italic}
+.t{width:100%;border-collapse:collapse}
+.t th{padding:6px 7px;color:var(--dim);font-size:9px;font-weight:750;letter-spacing:.07em;text-align:left}
+.t td{padding:7px;border-top:1px solid var(--line);color:var(--ink);white-space:nowrap}
+.t tr.grp td{padding:7px;color:var(--accent-ink);font-size:9.5px;font-weight:800;letter-spacing:.05em}
+.t tr.dimr td{opacity:.45}
+.t tr.dimr td:has(.hl){opacity:1}
+.t tr.selr td{background:rgba(224,138,76,.07)}
+.t tr.selr td:first-child{box-shadow:inset 3px 0 0 var(--accent)}
+.grip{color:var(--faint);width:14px}
+.pw{color:var(--ok);letter-spacing:1px}
+.run{color:var(--ok);font-weight:700;text-align:center}
+.edit{color:var(--dim)}
+/* editor */
+.ed{border:1px solid rgba(224,138,76,.55);border-radius:12px;background:var(--surface);overflow:hidden}
+.ed-head{display:flex;align-items:flex-start;gap:14px;padding:14px 16px 8px}
+.ed-head small{display:block;color:var(--dim);font-size:9px;font-weight:750;letter-spacing:.08em}
+.ed-head b{font-size:15px}
+.ed-desc{flex:1;color:var(--dim);font-size:10px;text-align:right;padding-top:6px}
+.ed-x{color:var(--dim);font-size:13px;padding-top:4px}
+.ed-tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.ed-tab{display:inline-flex;align-items:center;gap:5px;padding:7px 9px;color:var(--dim);font-size:10.5px;white-space:nowrap;border-bottom:2px solid transparent}
+.ed-tab .ic{width:12px;height:12px}
+.ed-tab.on{color:var(--ink);font-weight:700;border-bottom-color:var(--accent)}
+.emuso{padding:1px 5px;border-radius:99px;background:rgba(143,196,106,.18);color:var(--ok);font-size:8.5px;font-weight:800;letter-spacing:.04em}
+.ed-body{padding:12px;display:grid;gap:9px}
+.ed-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--line);background:var(--m-chrome)}
+.blk{padding:11px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.blk-t{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--accent-ink);font-size:9px;font-weight:800;letter-spacing:.07em;text-transform:uppercase}
+.blk-t.blue{color:var(--mana-ink)}
+.blk-t.red,.lbl.red{color:var(--err-ink)}
+.blk-t .usa{margin-left:auto}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.g7{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.usa{display:inline-flex;align-items:center;gap:4px;color:var(--dim);font-size:9px;font-weight:400;letter-spacing:0;text-transform:none}
+.uk{display:inline-flex;align-items:center;gap:4px;padding:1px 3px 1px 7px;border:1px solid var(--line);border-radius:99px;background:var(--panel2);color:var(--ink)}
+.uk kbd{min-width:14px;padding:0 4px;border-width:1px;font-size:8.5px;background:var(--m-inp)}
+.uk em{padding-right:4px;color:var(--accent-ink);font-style:normal;font-weight:700;font-size:8.5px}
+.troca{color:var(--accent-ink);font-weight:700;text-decoration:underline;text-underline-offset:2px}
+.keyf{display:grid;place-items:center;height:24px;border:1px solid var(--line);border-radius:6px;background:var(--panel2);font:700 9.5px var(--mono)}
+.keyf.empty{border-style:dashed;background:transparent;color:var(--faint)}
+.keyf.cap{border-color:var(--accent);background:var(--accentsoft);color:var(--accent-ink);font:600 8.5px var(--font)}
+.sl{position:relative;height:16px;margin-top:2px}
+.sl:before{content:"";position:absolute;left:0;right:0;top:7px;height:3px;border-radius:2px;background:var(--line)}
+.sl i{position:absolute;left:0;top:7px;height:3px;border-radius:2px;background:var(--err)}
+.sl i:after{content:"";position:absolute;right:-6px;top:-4.5px;width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--err)}
+.sl.blue i{background:var(--mana)}.sl.blue i:after{border-color:var(--mana)}
+.slv{float:right;color:var(--err-ink);font-weight:700;font-size:9.5px}
+.slv.blue{color:var(--mana-ink)}
+.macro{border:1px solid var(--line);border-radius:9px;background:var(--panel);overflow:hidden}
+.mrow{display:grid;grid-template-columns:28px 1fr 82px;gap:10px;align-items:center;padding:5px 12px;border-top:1px solid var(--line)}
+.mrow.h{border-top:0;color:var(--dim);font-size:9px;font-weight:750;letter-spacing:.07em}
+.mrow.h span:nth-child(2){text-align:center}.mrow.h span:last-child{text-align:right}
+.mrow.zero{background:rgba(224,138,76,.06)}
+.mrow.zero>span:first-child{color:var(--accent-ink);font-weight:700}
+.mrow .keyf{height:22px}
+.mrow .inp{min-height:22px;justify-content:flex-end}
+.mrow.vazia .inp{color:var(--faint);background:transparent}
+.mrow>span:first-child{color:var(--dim)}
+.sidec{display:grid;gap:9px;align-content:start}
+.lixo{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--line);border-radius:99px;background:var(--panel2);font-size:10px;font-weight:650}
+.lixo .ic{width:12px;height:12px}
+.lixo small{margin-left:auto;color:var(--dim);font-weight:400;font-size:9px}
+.fr{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.fr .inp{width:64px}
+.blk>b{font-size:14px}
+/* itens do deletador */
+.itens{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px}
+.item{display:grid;justify-items:center;gap:3px;padding:7px 3px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:9px;text-align:center;line-height:1.2}
+.item i{width:24px;height:24px;border-radius:4px;background:var(--panel2);border:1px solid var(--line)}
+.item.del{border:1px dashed var(--err)}
+.item.del b{padding:0 5px;border:1px solid var(--err);border-radius:99px;color:var(--err-ink);font-size:8.5px;letter-spacing:.05em}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg span{padding:4px 9px;font-size:10px;color:var(--dim)}
+.seg span.on{background:var(--accent);color:var(--on-accent);font-weight:700}
+.cnt{padding:3px 9px;border-radius:99px;background:rgba(239,68,68,.12);color:var(--err-ink);font-size:9.5px;font-weight:700}
+/* cartão de controle (lateral do bot) */
+.ctl{padding:11px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+.ctl-h{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;margin-bottom:8px;font-size:11.5px;font-weight:750}
+.ctl-h small{flex-basis:100%;color:var(--dim);font-weight:400;font-size:9.5px}
+.ctl-g{display:grid;gap:3px;margin-bottom:9px}
+.ctl-g div{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:4px 8px;border-radius:7px;background:var(--panel2)}
+.ctl-g span{color:var(--dim);font-size:8.5px;font-weight:750;letter-spacing:.07em}
+.ctl-g b{font-size:14px}
+.ctl-b{display:flex;flex-direction:column;gap:5px}
+.ctl-b .btn{flex:1;justify-content:center}
+.dot.warn{background:var(--warn)}.dot.off{background:var(--faint)}
+.vok{color:var(--ok)}.verr{color:var(--err-ink)}.vacc{color:var(--accent-ink)}
+/* log */
+.logl{display:grid;grid-template-columns:58px 92px 1fr;gap:8px;align-items:center;padding:5px 8px;border-bottom:1px solid var(--linesoft);font:10px var(--mono)}
+.logl .h{color:var(--faint)}
+.nk{padding:0 6px;border-radius:4px;font-weight:700;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nk.a{background:rgba(216,74,62,.16);color:var(--bc-ink)}
+.nk.b{background:rgba(59,130,246,.16);color:var(--mana-ink)}
+.nk.c{background:var(--hh-bg);color:var(--hh-ink)}
+/* painel da conta */
+.pc{display:grid;grid-template-columns:1fr 1.35fr 1.1fr;gap:14px;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.stats div{padding:5px 7px;border-radius:6px;background:var(--panel2)}
+.stats span{display:block;color:var(--dim);font-size:9px}
+.stats b{font-size:12px}
+/* queda */
+.queda{display:grid;grid-template-columns:18px 1fr 96px;gap:10px;padding:11px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.queda .ico{display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--err);color:#fff}
+.queda .ico .ic{width:10px;height:10px}
+.thumb{height:62px;border-radius:6px;background:linear-gradient(160deg,#5a5a2a,#3d4a22 45%,#2b3a2a);position:relative}
+.thumb:after{content:"";position:absolute;left:38%;top:28%;width:28%;height:26%;border:1px solid #c9b77a;background:rgba(20,15,10,.6)}
+/* destaques numerados */
+.hl{position:relative;outline:2px solid var(--accent);outline-offset:2px;border-radius:7px}
+.mk{position:absolute;top:-11px;left:-11px;z-index:3;display:grid;place-items:center;width:19px;height:19px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:800 10px/1 var(--mono);box-shadow:0 0 0 2px var(--m-bg)}
+.mk.lit{animation:pulse .9s ease-out 2}
+@keyframes pulse{0%{box-shadow:0 0 0 2px var(--m-bg),0 0 0 2px var(--accent)}100%{box-shadow:0 0 0 2px var(--m-bg),0 0 0 12px rgba(224,138,76,0)}}
+.lstep{display:inline-grid;place-items:center;width:17px;height:17px;margin:0 2px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:800 9.5px/1 var(--mono);vertical-align:1px}
+
+/* Responsivo */
+@media (max-width:1080px){.hero{grid-template-columns:minmax(0,1fr) 260px;gap:32px}}
+@media (max-width:920px){
+  .shell{padding:0 22px}
+  .layout{grid-template-columns:200px minmax(0,1fr);gap:26px}
+  .grid3{grid-template-columns:1fr}
+  .hero{grid-template-columns:1fr}
+  .hero-card{max-width:320px}
+}
+@media (max-width:760px){
+  .shell{padding:0 16px}
+  .topbar{height:56px}
+  .offline span{display:none}
+  .layout{display:block;padding-top:0}
+  .side{position:sticky;top:0;z-index:20;max-height:none;overflow:visible;margin:0 -16px 26px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+  .side label,.navgroup,.searchbox kbd{display:none}
+  .searchbox{margin-bottom:8px}
+  .side nav{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .side nav::-webkit-scrollbar{display:none}
+  .side nav a{flex:0 0 auto;margin:0;padding:6px 10px;border-color:var(--line);font-size:12.5px}
+  .hero{padding:34px 0 28px}
+  .hero p{font-size:15px}
+  .grid2{grid-template-columns:1fr}
+  .section{margin-bottom:56px}
+  .section h2{font-size:22px}
+  .section-head{gap:12px}
+  .num{flex-basis:34px;width:34px;height:34px}
+  .ref,.ref tbody,.ref tr,.ref td{display:block;width:auto!important}
+  .ref thead{display:none}
+  .ref tr{border-top:1px solid var(--line)}
+  .ref tr:first-child{border-top:0}
+  .ref td{border-top:0;padding:4px 14px}
+  .ref td:first-child{padding-top:12px}
+  .ref td:last-child{padding-bottom:12px}
+  .ref td[data-l]:before{content:attr(data-l) ": ";color:var(--faint);font:600 10.5px var(--font);letter-spacing:.06em;text-transform:uppercase}
+  .endcard{flex-direction:column;align-items:flex-start}
+  html{scroll-padding-top:116px}
+  .section{scroll-margin-top:116px}
+  .scrollx+.caption:before{content:"Arraste a ilustração para o lado → ";color:var(--accent-ink);font-weight:650}
+  .trailb{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*:before,*:after{animation:none!important;transition:none!important}
+}
+@media print{
+  :root{--bg:#fff;--surface:#fff;--panel:#f6f2f1;--panel2:#eee6e4;--line:#ccc;--ink:#1d1210;--dim:#3d302d;--faint:#6b5c58;--m-bg:#fff;--m-inp:#fff;--m-chrome:#f3eeec;--shadow:none;--accent-ink:#8a4515}
+  body{background:#fff;font-size:12pt}
+  .shell{max-width:none;padding:0}
+  .topbar .top-right,.side,.skip,.no-results{display:none!important}
+  .layout{display:block;padding:12px 0}
+  .hero{grid-template-columns:1fr;padding:16px 0}
+  .section{break-inside:auto;margin-bottom:28px}
+  .mock,.feature,.card,.callout,.ref tr,.steps>li{break-inside:avoid}
+  details{break-inside:avoid}
+  details>p{display:block}
+  .scrollx{overflow:visible}
+  a{text-decoration:none}
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 20v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1"/><circle cx="9" cy="7.5" r="3.5"/><path d="M22 20v-1a4 4 0 0 0-3-3.9M16 3.6a3.8 3.8 0 0 1 0 7.6"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M6 13h.01M18 13h.01M10 13h4M8 16h8"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 2c1 4 5.5 5.5 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2.7 1.6-3.8 2.2-5.4 1 1.6 2 2.2 3.2 2.2C10.8 6.2 12 4 12 2z"/></symbol>
+  <symbol id="i-tent" viewBox="0 0 24 24"><path d="M2 20L12 4l10 16z"/><path d="M12 20l-3.5-6h7z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V11M11 20V5M17 20v-7M3 20h18"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 11v6M12 7.5h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M4 20h16"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V8M6 13l6-6 6 6M4 4h16"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M8 3v5h7M8 21v-7h8v7"/></symbol>
+</svg>
+
+<a class="skip" href="#content">Pular para o conteúdo</a>
+<div class="shell">
+<header class="topbar">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">B</span> BlazesBot <small>CENTRAL DE AJUDA</small></div>
+  <div class="top-right">
+    <div class="offline"><i aria-hidden="true"></i><span>Guia local · funciona sem internet</span></div>
+    <button class="ghost" type="button" id="imprimir"><svg class="ic"><use href="#i-print"/></svg>Imprimir</button>
+  </div>
+</header>
+
+<section class="hero" aria-labelledby="titulo">
+  <div>
+    <div class="eyebrow">Central de ajuda · Talisman Online</div>
+    <h1 id="titulo">Do primeiro login ao farm rodando sozinho.</h1>
+    <p>Cadastre suas contas, escolha o que cada uma faz e acompanhe tudo pelo painel. Cada tópico mostra a tela do jeito que ela é, com o botão certo marcado.</p>
+    <div class="hero-tags">
+      <a class="tag" href="#trilha"><svg class="ic"><use href="#i-clock"/></svg>Rode o bot em 10 minutos</a>
+      <a class="tag" href="#problemas"><svg class="ic"><use href="#i-help"/></svg>Algo deu errado?</a>
+      <span class="tag"><svg class="ic"><use href="#i-search"/></svg>Aperte <kbd>/</kbd> para buscar</span>
+    </div>
+  </div>
+  <figure class="hero-card" aria-label="Cartão de estado do bot, no canto inferior esquerdo do BlazesBot">
+    <div class="ctl" aria-hidden="true">
+      <div class="ctl-h"><span class="dot ok"></span>Rodando<small>3 contas</small></div>
+      <div class="ctl-g"><div><span>RUNS</span><b>15</b></div><div><span>SUCESSOS</span><b class="vok">14</b></div><div><span>FALHAS</span><b class="verr">1</b></div><div><span>RELOGINS</span><b>1</b></div></div>
+      <div class="ctl-b"><span class="btn sq"><svg class="ic"><use href="#i-pause"/></svg>Pausar</span><span class="btn sq dan glow"><svg class="ic"><use href="#i-stop"/></svg>Parar</span></div>
+    </div>
+    <figcaption class="cap">O cartão do canto inferior esquerdo do bot: o estado, os números da sessão e os botões. Dados fictícios.</figcaption>
+  </figure>
+</section>
+
+<div class="layout">
+<aside class="side" aria-label="Tópicos do guia">
+  <label for="q">ENCONTRE UM TÓPICO</label>
+  <div class="searchbox">
+    <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
+    <input class="search" id="q" type="search" placeholder="Buscar: reset, macro, lixo…" autocomplete="off" aria-controls="content">
+    <kbd aria-hidden="true">/</kbd>
+  </div>
+  <nav>
+    <div class="navgroup">COMECE AQUI</div>
+    <a href="#trilha"><b>00</b>Rode o bot em 10 minutos</a>
+    <a href="#conheca"><b>01</b>Conheça o BlazesBot</a>
+    <a href="#requisitos"><b>02</b>Prepare o computador</a>
+    <a href="#primeiro"><b>03</b>Detalhes do primeiro login</a>
+    <div class="navgroup">CONTAS</div>
+    <a href="#contas"><b>04</b>Cadastre e organize contas</a>
+    <a href="#personagem"><b>05</b>Ajuste o personagem</a>
+    <a href="#teclas"><b>06</b>Configure as teclas</a>
+    <a href="#reset"><b>07</b>Conta de reset (BC, HH e Hollow)</a>
+    <div class="navgroup">APP · MACRO</div>
+    <a href="#macro"><b>08</b>Monte uma macro</a>
+    <a href="#lixo"><b>09</b>Limpe a bolsa com segurança</a>
+    <a href="#time"><b>10</b>Monte um time no APP</a>
+    <div class="navgroup">BEWITCHER CAVE</div>
+    <a href="#bc"><b>11</b>Farme a Bewitcher Cave</a>
+    <a href="#bc-ajustes"><b>12</b>Ajuste a Bewitcher Cave</a>
+    <div class="navgroup">HAPPINESS HALL</div>
+    <a href="#hh"><b>13</b>Farme a HH sozinho</a>
+    <div class="navgroup">HOLLOW · LW</div>
+    <a href="#hollow"><b>14</b>Farme o Hollow</a>
+    <a href="#hollow-ajustes"><b>15</b>Ajuste o Hollow</a>
+    <div class="navgroup">CWC</div>
+    <a href="#cwc"><b>16</b>Farme a CWC</a>
+    <div class="navgroup">ACOMPANHAR</div>
+    <a href="#iniciar"><b>17</b>Inicie, pause e pare</a>
+    <a href="#acompanhar"><b>18</b>Acompanhe uma conta e o log</a>
+    <a href="#resultados"><b>19</b>Estatísticas, quedas e mortes</a>
+    <a href="#cliente"><b>20</b>Cliente e diagnóstico</a>
+    <div class="navgroup">AJUDA</div>
+    <a href="#problemas"><b>21</b>Resolva um problema</a>
+    <a href="#faq"><b>22</b>Perguntas frequentes</a>
+  </nav>
+</aside>
+
+<main class="content" id="content" tabindex="-1">
+
+<!-- 00 TRILHA -->
+<section class="section" id="trilha" data-search="começar inicio rapido 10 minutos primeiros passos rodar">
+  <div class="section-head"><span class="num">00</span><div><h2>Rode o bot em 10 minutos</h2><p>Primeiro faça a conta entrar no jogo. Depois escolha a função e siga a receita dela. Cada passo diz como saber que deu certo.</p></div></div>
+  <div class="parte">Parte A · Primeiro login · 5 min</div>
+  <ol class="steps trail">
+    <li><div><strong>Abra o BlazesBot como administrador <span class="tm">1 min</span></strong><span>Abra o <strong>BlazesBot.exe</strong> e responda <strong>Sim</strong> quando o Windows perguntar.</span><span class="ok-line"><svg class="ic"><use href="#i-check"/></svg>A janela do BlazesBot abre na tela Contas</span><a class="go" href="#requisitos">Por que isso importa <svg class="ic"><use href="#i-arrow"/></svg></a></div></li>
+    <li><div><strong>Mostre onde está o jogo <span class="tm">1 min</span></strong><span>Abra <strong>Cliente e diag.</strong> (grupo Sistema) no menu lateral, clique em <strong>Procurar</strong>, escolha a <strong>pasta do Talisman Online</strong> e clique em <strong>Salvar</strong>.</span><span class="ok-line"><svg class="ic"><use href="#i-check"/></svg>Aparece “Configuração do cliente salva.”</span><a class="go" href="#primeiro">Ver a tela <svg class="ic"><use href="#i-arrow"/></svg></a></div></li>
+    <li><div><strong>Cadastre a conta e escolha o servidor <span class="tm">2 min</span></strong><span>Em <strong>Contas</strong>, clique em <strong>＋ Adicionar conta</strong>. Digite o login e aperte <kbd>Enter</kbd>, digite a senha e aperte <kbd>Enter</kbd>. Na coluna <strong>Servidor</strong>, escolha o seu servidor. Deixe a <strong>Função</strong> sem nada aceso.</span><span class="ok-line"><svg class="ic"><use href="#i-check"/></svg>A coluna Senha mostra •••• e o Servidor é o seu</span><a class="go" href="#contas">Ver a tabela de contas <svg class="ic"><use href="#i-arrow"/></svg></a></div></li>
+    <li><div><strong>Clique em Iniciar <span class="tm">1 min</span></strong><span>O botão verde fica no cartão do canto inferior esquerdo. O bot abre o jogo e entra na conta.</span><span class="ok-line"><svg class="ic"><use href="#i-check"/></svg>Bolinha verde ao lado do login: “No ar agora”</span><a class="go" href="#iniciar">Iniciar, pausar e parar <svg class="ic"><use href="#i-arrow"/></svg></a></div></li>
+    <li><div><strong>Clique em Parar <span class="tm">1 min</span></strong><span>O teste acabou. O jogo continua aberto e logado.</span><span class="ok-line"><svg class="ic"><use href="#i-check"/></svg>O cartão volta a mostrar “Parado”</span></div></li>
+  </ol>
+  <div class="parte">Parte B · Escolha a função e siga a receita dela · 5 min</div>
+  <div class="trailb">
+    <a href="#bc"><span class="selos"><span class="selo bc">BC</span></span><b>Bewitcher Cave</b>Antes do Iniciar: prepare a conta de reset e confira o <strong>Slot inicial</strong>.<em>Tópicos 07 e 11 →</em></a>
+    <a href="#hh"><span class="selos"><span class="selo hh">HH</span></span><b>Happiness Hall</b>Antes do Iniciar: prepare a conta de reset e confira o <strong>Vender a partir do slot</strong>.<em>Tópicos 07 e 13 →</em></a>
+    <a href="#hollow"><span class="selos"><span class="selo hollow">HOLLOW</span></span><b>Hollow e LW</b>Antes do Iniciar: marque <strong>Hollow</strong> na aba Hollow, monte o time e confira a tecla <strong>Retorno</strong> em todas as contas.<em>Tópicos 07 e 14 →</em></a>
+    <a href="#macro"><span class="selos"><span class="selo app">APP</span></span><b>Macro de teclado</b>Monte a macro, acenda o selo APP e leve o personagem ao ponto de farm.<em>Tópico 08 →</em></a>
+  </div>
+</section>
+
+<!-- 01 CONHEÇA -->
+<section class="section" id="conheca" data-search="o que é função funções bc hh hollow lw app ativa conta reset relogin explicação visão geral">
+  <div class="section-head"><span class="num">01</span><div><h2>Conheça o BlazesBot</h2><p>Várias contas ao mesmo tempo, cada uma com uma tarefa. Se o jogo cair, a conta volta sozinha.</p></div></div>
+  <div class="grid2">
+    <article class="feature"><span class="selos"><span class="selo bc">BC</span><span class="selo">HH</span><span class="selo">HOLLOW</span><span class="selo">CWC</span><span class="selo">APP</span></span><h3>Bewitcher Cave</h3><p>Um boss por run: o Blaze Skull Marshal. O bot vai até a cave, entra, derrota os 4 Gun Witch e o boss, e vende de tempos em tempos.</p></article>
+    <article class="feature"><span class="selos"><span class="selo">BC</span><span class="selo hh">HH</span><span class="selo">HOLLOW</span><span class="selo">CWC</span><span class="selo">APP</span></span><h3>Happiness Hall</h3><p>Quatro bosses em sequência. Você entra sozinho: a conta de reset só ajuda os bosses a renascerem.</p></article>
+    <article class="feature"><span class="selos"><span class="selo">BC</span><span class="selo">HH</span><span class="selo hollow">HOLLOW</span><span class="selo">CWC</span><span class="selo">APP</span></span><h3>Hollow e LW</h3><p>O Hollow Demon Ghost em grupo, de 1 a 3 runs, com as quests no Moon Dragon Village. Pode seguir para a cave do LW e para a quest de Super Skill. No fim, a função se desliga sozinha.</p></article>
+    <article class="feature"><span class="selos"><span class="selo">BC</span><span class="selo">HH</span><span class="selo">HOLLOW</span><span class="selo">CWC</span><span class="selo app">APP</span></span><h3>Macro de teclado</h3><p>Sem cave: repete a sua sequência de teclas no ponto de farm. Sozinho ou em time de até 5 personagens.</p></article>
+    <article class="feature"><span class="selos"><span class="selo">BC</span><span class="selo">HH</span><span class="selo">HOLLOW</span><span class="selo cwc">CWC</span><span class="selo">APP</span></span><h3>Chill Wind Cave</h3><p>A CWC em grupo, saindo de Stone City. Uma run: no fim, a conta para dentro da cave.</p></article>
+  </div>
+  <h3>Quatro palavras que você vai ver o tempo todo</h3>
+  <table class="ref sym">
+    <thead><tr><th>Na tela</th><th>O que é</th><th>Por que importa</th></tr></thead>
+    <tbody>
+      <tr><td>Ativa</td><td data-l="O que é">Interruptor de cada conta.</td><td data-l="Por que importa">Ligada, a conta entra no jogo quando o bot roda. Desligada, fica guardada e o bot não a usa.</td></tr>
+      <tr><td>Função (BC · HH · HOLLOW · CWC · APP)</td><td data-l="O que é">A tarefa da conta. Uma por vez.</td><td data-l="Por que importa">Escolha pelo selo, na tabela Contas. Sem nenhuma, a conta só entra e reconecta.</td></tr>
+      <tr><td>Conta de reset</td><td data-l="O que é">Uma conta sua que ajuda a fazer o boss renascer.</td><td data-l="Por que importa">Sem ela, da segunda run em diante a cave vem vazia.</td></tr>
+      <tr><td>Relogin</td><td data-l="O que é">Volta automática depois de uma queda.</td><td data-l="Por que importa">Você não precisa fazer nada. Cada volta fica anotada em Quedas.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Trocar a função não apaga nada.</strong> Os ajustes de cada aba ficam guardados. A aba da função ligada ganha a marca <strong>EM USO</strong> no editor.</p></div>
+</section>
+
+<!-- 02 REQUISITOS -->
+<section class="section" id="requisitos" data-search="requisitos administrador admin resolução 1024 tela janela senha windows preparar computador antes de começar">
+  <div class="section-head"><span class="num">02</span><div><h2>Prepare o computador</h2><p>Quatro conferências evitam quase todos os problemas da primeira vez.</p></div></div>
+  <ul class="checklist">
+    <li><span><strong>Abri o BlazesBot.exe e respondi Sim.</strong> Sem administrador, o jogo ignora as teclas e os cliques do bot.</span></li>
+    <li><span><strong>O jogo está com 1024 de largura ou mais.</strong> 1024x768 é a base. O bot não muda o tamanho da janela do jogo.</span></li>
+    <li><span><strong>A barra do jogo tem o que o bot vai usar.</strong> Ataques, poções, montaria, comida do pet, Return Charm ou Guild Token.</span></li>
+    <li><span><strong>Vou usar este computador e este usuário do Windows.</strong> A senha fica protegida pelo Windows e só funciona neste computador, neste usuário. Ela nunca aparece de volta na tela.</span></li>
+  </ul>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>O bot parece rodar e nada acontece?</strong> Quase sempre é falta de administrador. Feche o BlazesBot e abra de novo pelo atalho, respondendo <strong>Sim</strong>.</p></div>
+</section>
+
+<!-- 03 PRIMEIRO LOGIN -->
+<section class="section" id="primeiro" data-search="primeiro login pasta do jogo caminho procurar salvar cliente diag diagnóstico proteção das senhas jogo pasta teste só login">
+  <div class="section-head"><span class="num">03</span><div><h2>Detalhes do primeiro login</h2><p>A Parte A da trilha, com a tela. Teste só a entrada no jogo antes de configurar o farm.</p></div></div>
+  <figure class="mock" aria-label="Tela Cliente e diagnóstico: campo Pasta do Talisman Online com o botão Procurar e o botão Salvar no topo">
+    <div class="mock-top"><i></i><i></i><i></i><span>BlazesBot · Cliente e diagnóstico</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:560px" aria-hidden="true">
+      <div class="ui-head"><div class="ui-h">Cliente e diagnóstico</div><span class="hl"><span class="mk">3</span><span class="btn pri"><svg class="ic"><use href="#i-save"/></svg>Salvar</span></span></div>
+      <div class="blk"><span class="lbl">Pasta do Talisman Online</span>
+        <div class="row" style="flex-wrap:nowrap"><div class="inp" style="flex:1">C:\Jogos\TalismanOnline</div><span class="hl"><span class="mk">2</span><span class="btn sq"><svg class="ic"><use href="#i-folder"/></svg>Procurar</span></span></div>
+      </div>
+    </div></div>
+    <figcaption class="caption"><b>Passos 2 e 3</b> marcados na tela real. Caminho fictício: use o da sua instalação.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>No menu lateral, abra Cliente e diag.</strong><span>Fica no grupo SISTEMA. O título da tela é “Cliente e diagnóstico”.</span></div></li>
+    <li><div><strong>Clique em Procurar <span class="lstep">2</span> e escolha a pasta do Talisman Online.</strong><span>É a pasta onde o jogo está instalado. O bot abre o jogo dela para cada conta.</span></div></li>
+    <li><div><strong>Clique em Salvar <span class="lstep">3</span>.</strong><span>O botão ganha um pontinho quando há mudança. Sem salvar, a mudança não vale. Logo abaixo, em <strong>Diagnóstico</strong>, confira a linha <strong>Proteção das senhas</strong>: ela deve dizer “Ativa”. Se disser “Indisponível”, o bot não consegue guardar senhas neste computador.</span></div></li>
+    <li><div><strong>Cadastre uma conta, escolha o Servidor e deixe a Função sem nada aceso.</strong><span>Veja como no <a href="#contas">tópico 04</a>. Sem função, a conta “só faz login”.</span></div></li>
+    <li><div><strong>Clique em Iniciar.</strong><span>O bot abre o jogo e entra na conta. A bolinha ao lado do login fica verde: “No ar agora”.</span></div></li>
+  </ol>
+  <div class="callout good"><span class="symbol"><svg class="ic"><use href="#i-check"/></svg></span><p><strong>Deu certo?</strong> Clique em <strong>Parar</strong>. O jogo continua aberto e logado; no próximo <strong>Iniciar</strong> o bot usa a mesma janela.</p></div>
+</section>
+
+<!-- 04 CONTAS -->
+<section class="section" id="contas" data-search="adicionar conta cadastrar login senha servidor posição função selo bc hh hollow cwc app editar remover grupo arrastar ordem ativa run tabela salvar posições janela">
+  <div class="eco"><svg class="ic"><use href="#i-users"/></svg>Contas</div>
+  <div class="section-head"><span class="num">04</span><div><h2>Cadastre e organize suas contas</h2><p>Quase tudo se faz direto na tabela: login, senha, servidor, posição e função.</p></div></div>
+  <figure class="mock" aria-label="Tela Contas: tabela com as colunas Ativa, Login, Senha, Run, Servidor, Posição, Função e Editar, agrupada por grupo, e o botão Adicionar conta">
+    <div class="mock-top"><i></i><i></i><i></i><span>BlazesBot · Contas</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:760px" aria-hidden="true">
+      <div class="ui-head">
+        <div><div class="ui-h">Contas</div><div class="ui-sub">6 contas <span class="dot ok"></span><b>4</b> <span class="dot err"></span><b>1</b></div></div>
+        <div class="row"><span class="btn">Salvar posições</span><span class="hl"><span class="mk">1</span><span class="btn pri"><svg class="ic"><use href="#i-plus"/></svg>Adicionar conta</span></span></div>
+      </div>
+      <table class="t">
+        <thead><tr><th></th><th>ATIVA</th><th>LOGIN</th><th>SENHA</th><th>RUN</th><th>SERVIDOR</th><th>POSIÇÃO</th><th>FUNÇÃO</th><th>EDITAR</th></tr></thead>
+        <tbody>
+          <tr class="grp"><td colspan="9">FARM <span class="chip">2 contas</span></td></tr>
+          <tr><td class="grip">⠿</td><td><span class="tg on"></span></td><td><span class="dot ok"></span>&nbsp; conta_bc01</td><td class="pw">••••</td><td class="run">12</td><td>Light in the Darkness ⌄</td><td>Center ⌄</td><td><span class="selos"><span class="selo bc">BC</span><span class="selo">HH</span><span class="selo">APP</span></span></td><td class="edit">✎ Editar</td></tr>
+          <tr><td class="grip">⠿</td><td><span class="tg on"></span></td><td><span class="dot err"></span>&nbsp; conta_hh02</td><td class="pw">••••</td><td class="run">3</td><td>Light in the Darkness ⌄</td><td>Left ⌄</td><td><span class="selos"><span class="selo">BC</span><span class="selo hh">HH</span><span class="selo">APP</span></span></td><td class="edit">✎ Editar</td></tr>
+          <tr class="grp"><td colspan="9">TIME APP <span class="chip">2 contas</span></td></tr>
+          <tr><td class="grip">⠿</td><td><span class="tg on"></span></td><td><span class="dot ok"></span>&nbsp; lider_app</td><td class="pw">••••</td><td></td><td>Tiger Fish (WW) ⌄</td><td>Center ⌄</td><td><span class="selos"><span class="selo">BC</span><span class="selo">HH</span><span class="selo app">APP</span></span></td><td class="edit">✎ Editar</td></tr>
+          <tr><td class="grip">⠿</td><td><span class="tg on"></span></td><td><span class="dot ok"></span>&nbsp; seguidor_01</td><td class="pw">••••</td><td></td><td>Tiger Fish (WW) ⌄</td><td>Right ⌄</td><td><span class="selos"><span class="selo">BC</span><span class="selo">HH</span><span class="selo">APP</span><span class="segue">segue</span></span></td><td class="edit">✎ Editar</td></tr>
+          <tr class="grp"><td colspan="9">sem grupo</td></tr>
+          <tr><td class="grip">⠿</td><td><span class="tg on"></span></td><td><span class="dot ok"></span>&nbsp; apoio_reset</td><td class="pw">••••</td><td></td><td>Light in the Darkness ⌄</td><td>Center ⌄</td><td><span class="selos"><span class="selo">BC</span><span class="selo">HH</span><span class="selo">APP</span><span class="solog">só login</span></span></td><td class="edit">✎ Editar</td></tr>
+          <tr class="selr dimr"><td class="grip">⠿</td><td><span class="tg"></span></td><td><span class="hl"><span class="mk">2</span><span class="inp" style="width:104px"><span class="ph">—</span></span></span></td><td><span class="hl"><span class="mk">3</span><span class="inp" style="width:64px"><span class="ph">sem senha</span></span></span></td><td></td><td><span class="hl"><span class="mk">4</span><span class="sel" style="width:150px">Light in the Darkness</span></span></td><td><span class="hl"><span class="mk">5</span><span class="sel" style="width:66px">Center</span></span></td><td><span class="hl"><span class="mk">6</span><span class="selos"><span class="selo">BC</span><span class="selo">HH</span><span class="selo">APP</span></span></span></td><td><span class="hl"><span class="mk">7</span><span class="edit">✎ Editar</span></span></td></tr>
+        </tbody>
+      </table>
+    </div></div>
+    <figcaption class="caption"><b>Números = passos abaixo.</b> A última linha acabou de ser criada com o bot rodando, por isso nasceu com <b>Ativa</b> desligada e aparece esmaecida. Dados fictícios.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Clique em ＋ Adicionar conta <span class="lstep">1</span>.</strong><span>Uma linha vazia aparece no fim da tabela. Com o bot parado ela já nasce ativa; com o bot rodando, nasce desligada para você preencher com calma.</span></div></li>
+    <li><div><strong>Digite o login na coluna Login <span class="lstep">2</span> e aperte <kbd>Enter</kbd>.</strong><span><kbd>Esc</kbd> desfaz. Deixar vazio não apaga o login atual.</span></div></li>
+    <li><div><strong>Digite a senha na coluna Senha <span class="lstep">3</span> e aperte <kbd>Enter</kbd>.</strong><span>O campo vazio mostra “sem senha”; depois de gravar, vira ••••. Para trocar depois, digite outra; vazio mantém a atual.</span></div></li>
+    <li><div><strong>Escolha o Servidor <span class="lstep">4</span> e a Posição da janela <span class="lstep">5</span>.</strong><span>Grava na hora. Esses dois só existem aqui na tabela.</span></div></li>
+    <li><div><strong>Clique no selo da função <span class="lstep">6</span>: BC, HH, HOLLOW, CWC ou APP.</strong><span>Acender um apaga os outros. Clicar no aceso desliga tudo e a conta fica “só login”.</span></div></li>
+    <li><div><strong>Clique em Editar <span class="lstep">7</span> para o resto.</strong><span>Personagem, teclas e os ajustes da função ficam no editor.</span></div></li>
+    <li><div><strong>Confira o interruptor Ativa: laranja = ligada.</strong><span>Com o bot parado, ela já nasce ligada. Com o bot rodando, ligue-a quando terminar de preencher: a conta sobe na hora.</span></div></li>
+  </ol>
+  <table class="ref sym">
+    <thead><tr><th>Na tabela</th><th>O que mostra</th><th>Como usar</th></tr></thead>
+    <tbody>
+      <tr><td>Bolinha ao lado do login</td><td data-l="O que mostra">Verde: no ar. Vermelha: conectando ou reconectando. Sem bolinha: parada.</td><td data-l="Como usar">Passe o mouse para ler o estado, como “Caiu. O bot está reconectando (tentativa 2)”.</td></tr>
+      <tr><td>Run</td><td data-l="O que mostra">Runs de cave fechadas desde o último Iniciar.</td><td data-l="Como usar">Só aparece em conta de BC ou HH rodando.</td></tr>
+      <tr><td>Ícone de pausa no lugar do número</td><td data-l="O que mostra">A conta está no jogo, mas parou de farmar.</td><td data-l="Como usar">Passe o mouse no ícone para ler o motivo.</td></tr>
+      <tr><td>segue</td><td data-l="O que mostra">A conta segue o líder do time (APP ou Hollow).</td><td data-l="Como usar">Passe o mouse no “segue” para ver o nome do líder. Os selos dela ficam apagados de propósito. Veja <a href="#time">Time no APP</a>.</td></tr>
+      <tr><td>Alça ⠿ e grupos</td><td data-l="O que mostra">A ordem e os cabeçalhos de grupo.</td><td data-l="Como usar">Arraste pela alça para reordenar. Solte sob outro cabeçalho para mudar de grupo. <kbd>Esc</kbd> cancela.</td></tr>
+      <tr><td>Salvar posições</td><td data-l="O que mostra">Grava onde está a janela do jogo de cada conta aberta agora.</td><td data-l="Como usar">Com o bot rodando, arrume as janelas e clique. Sempre que o jogo reabrir, a janela volta para esse lugar. Depois de salvar, aparece ao lado um ícone de borracha que remove as posições salvas.</td></tr>
+      <tr><td>Remover conta</td><td data-l="O que mostra">Apaga a conta. O botão fica no painel que abre embaixo da tabela.</td><td data-l="Como usar">Clique numa área vazia da linha, clique em Remover conta e confirme. Some com a senha e todos os ajustes.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>Conta ativa sem senha impede o bot inteiro de iniciar.</strong> Preencha a senha ou desligue <strong>Ativa</strong>. Com o bot parado, o aviso é “Conta adicionada. Preencha login, senha e servidor na linha nova.”. Com o bot rodando, é “Conta adicionada desligada, porque o bot está rodando. Preencha e ligue Ativa quando estiver pronta.”.</p></div>
+</section>
+
+<!-- 05 PERSONAGEM -->
+<section class="section" id="personagem" data-search="personagem nick montaria velocidade grupo pet alimentar invocar mana sentar poções hp curar abortar luta catar loot salvar alterações editor">
+  <div class="eco"><svg class="ic"><use href="#i-users"/></svg>Contas</div>
+  <div class="section-head"><span class="num">05</span><div><h2>Ajuste o personagem</h2><p>Aba <strong>Personagem</strong>: vale para todas as funções: pet, poções, mana e conta de reset.</p></div></div>
+  <figure class="mock" aria-label="Editor de conta, aba Personagem: login, senha, nick, montaria, conta de reset, grupo, pet, regras de poções e mana">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · Personagem</span></div>
+    <div class="scrollx"><div style="min-width:720px;padding:14px" aria-hidden="true"><div class="ed">
+      <div class="ed-head"><div><b>MeuGuerreiro</b><small>Wizard</small></div><div class="ed-desc">Vale para todas as caves: acesso, time e reset, pet, bolsa e poções.</div><span class="ed-x">✕</span></div>
+      <div class="ed-tabs"><span class="ed-tab on"><svg class="ic"><use href="#i-user"/></svg>Personagem</span><span class="ed-tab"><svg class="ic"><use href="#i-key"/></svg>Teclas</span><span class="ed-tab"><svg class="ic"><use href="#i-users"/></svg>Time</span><span class="ed-tab"><svg class="ic"><use href="#i-repeat"/></svg>APP</span><span class="ed-tab"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave <span class="emuso">EM USO</span></span><span class="ed-tab"><svg class="ic"><use href="#i-tent"/></svg>HH</span><span class="ed-tab">PCP</span><span class="ed-tab">Hollow</span></div>
+      <div class="ed-body">
+        <div class="blk">
+          <div class="g3">
+            <div><span class="lbl">Login</span><div class="inp">conta_bc01</div></div>
+            <div><span class="lbl">Senha</span><div class="inp"><span class="ph">senha já existe: digite para trocar, deixe vazio para manter</span></div></div>
+            <div class="hl"><span class="mk">1</span><span class="lbl">Nick do personagem (janela)</span><div class="inp">MeuGuerreiro</div></div>
+            <div class="hl"><span class="mk">2</span><span class="lbl">Velocidade da montaria</span><div class="sel">90%   (1.9x)</div></div>
+            <div><span class="lbl">Conta de reset <span class="q">?</span></span><div class="sel">Apoio01 (apoio_reset)</div></div>
+            <div><span class="lbl">Grupo <span class="q">?</span></span><div class="inp">FARM</div></div>
+          </div>
+          <div class="row" style="margin-top:9px"><span class="ck">Catar loot do chão <span class="q">?</span></span><span class="sp"></span><span class="usa">Usa <span class="uk">Montaria <kbd>0</kbd></span><span class="uk">Velocidade <kbd>8</kbd></span> <span class="troca">trocar</span></span></div>
+        </div>
+        <div class="blk hl"><span class="mk">3</span><div class="blk-t">Configurações do pet <span class="usa">Usa <span class="uk">Pet Invoc <kbd>R</kbd></span><span class="uk">Comida Pet <kbd>6</kbd></span> <span class="troca">trocar</span></span></div>
+            <div style="display:grid;gap:6px"><span class="ck on">Invocar ao entrar</span><span class="ck">Alimentar ao iniciar</span><div class="fr"><span>Alimentar a cada (min):</span><div class="inp num">50</div></div></div></div>
+        <div class="blk hl"><span class="mk">4</span><div class="blk-t red">Regras de poções e HP <span class="usa">Usa <span class="uk">Cura <em>sem tecla</em></span><span class="uk">Poção HP <kbd>9</kbd></span><span class="uk">Poção HP (luta) <em>sem tecla</em></span> <span class="troca">trocar</span></span></div>
+          <div class="g3"><div><span class="lbl">Curar até, antes de sair (%) <span class="slv">85%</span></span><div class="sl"><i style="width:85%"></i></div></div><div><span class="lbl">Poção de luta abaixo de (%) <span class="slv">15%</span></span><div class="sl"><i style="width:15%"></i></div></div><div><span class="lbl">Abortar a luta abaixo de (%) <span class="slv">25%</span></span><div class="sl"><i style="width:25%"></i></div></div></div>
+          <div class="row" style="margin-top:9px"><span class="ck">Cuidar da mana (senta até encher)</span></div>
+        </div>
+      </div>
+      <div class="ed-foot"><span class="btn">Cancelar</span><span class="hl"><span class="mk">6</span><span class="btn pri"><svg class="ic"><use href="#i-save"/></svg>Salvar alterações</span></span></div>
+    </div></div></div>
+    <figcaption class="caption"><b>Valores padrão do bot</b>, com nomes fictícios. A marca EM USO está na aba Bewitcher Cave porque esta conta tem a função BC.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Confira o Nick do personagem (janela) <span class="lstep">1</span>.</strong><span>O bot preenche sozinho no primeiro login. É por esse nome que a conta aparece como opção de reset para as outras.</span></div></li>
+    <li><div><strong>Escolha a Velocidade da montaria <span class="lstep">2</span>.</strong><span>A mesma do jogo, de 90% a 150%. O bot ajusta o tempo de viagem por ela.</span></div></li>
+    <li><div><strong>Ajuste as Configurações do pet <span class="lstep">3</span>.</strong><span><strong>Alimentar a cada (min)</strong> aceita de 40 a 60, de 5 em 5.</span></div></li>
+    <li><div><strong>Ajuste as Regras de poções e HP <span class="lstep">5</span>.</strong><span>Arraste a barra, ou use a roda do mouse para andar de 5 em 5.</span></div></li>
+    <li><div><strong>Clique em Salvar alterações <span class="lstep">6</span>.</strong><span>Um ponto no botão avisa que há mudança não salva.</span></div></li>
+  </ol>
+  <table class="ref">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td>Curar até, antes de sair (%)</td><td data-l="Para que serve">Fora de combate, o personagem se cura até essa vida antes de seguir caminho.</td><td data-l="Padrão">85%</td></tr>
+      <tr><td>Poção de luta abaixo de (%)</td><td data-l="Para que serve">Em combate, bebe a <strong>Poção HP (luta)</strong> só abaixo disso. É a reserva.</td><td data-l="Padrão">15%</td></tr>
+      <tr><td>Abortar a luta abaixo de (%)</td><td data-l="Para que serve">Abaixo disso, abandona a luta. Com o padrão, o aborto vem antes da poção de luta.</td><td data-l="Padrão">25%</td></tr>
+      <tr><td>Cuidar da mana</td><td data-l="Para que serve">Só BC e HH. O personagem senta até a mana encher antes de entrar na cave e, na HH, até a <strong>Mana mínima entre bosses</strong> antes de ir ao próximo.</td><td data-l="Padrão">desmarcado (mínima 40%)</td></tr>
+      <tr><td>Catar loot do chão</td><td data-l="Para que serve">Cata o loot depois do boss. Só para pet SEM a skill de auto pick.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Grupo</td><td data-l="Para que serve">Rótulo só para organizar a tabela. Não é time nem party.</td><td data-l="Padrão">vazio</td></tr>
+      <tr><td>Usa … trocar</td><td data-l="Para que serve">Mostra a tecla que aquela parte usa. <strong>trocar</strong> leva à aba Teclas.</td><td data-l="Padrão">—</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Nada é gravado até Salvar alterações.</strong> <strong>Cancelar</strong> e o <strong>✕</strong> fecham sem salvar; se você mudou algo, o bot pergunta antes. <kbd>Esc</kbd> e clique fora da janela não fecham o editor, para você não perder o que digitou.</p></div>
+</section>
+
+<!-- 06 TECLAS -->
+<section class="section" id="teclas" data-search="teclas atalhos barra hotkey tecla repetida copiar atalhos esc limpar ataque aoe break soul healing spell cure spell cura poção montaria velocidade retorno guild token keys setting sentar seguir auto-alvo prox alvo inventário amigos hotbar esconder jogadores trocar tecla no jogo">
+  <div class="eco"><svg class="ic"><use href="#i-users"/></svg>Contas</div>
+  <div class="section-head"><span class="num">06</span><div><h2>Configure as teclas</h2><p>Deixe cada tecla igual à da barra do seu jogo. Assim o personagem faz o que o bot manda.</p></div></div>
+  <figure class="mock" aria-label="Editor de conta, aba Teclas: os grupos Combate base, Magias de suporte, Consumíveis e Deslocamento, Interface e sistema, e Copiar atalhos de">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · Teclas</span></div>
+    <div class="scrollx"><div style="min-width:720px;padding:14px" aria-hidden="true"><div class="ed">
+      <div class="ed-head"><div><small>EDITAR CONTA</small><b>conta_bc01</b></div><div class="ed-desc">As teclas da barra do jogo que o bot aperta. Esc limpa o campo.</div><span class="hl"><span class="mk">3</span><span class="sel" style="width:150px"><svg class="ic" style="width:12px;margin-right:5px"><use href="#i-copy"/></svg>Copiar atalhos de…</span></span><span class="ed-x">✕</span></div>
+      <div class="ed-tabs"><span class="ed-tab"><svg class="ic"><use href="#i-user"/></svg>Personagem</span><span class="ed-tab on"><svg class="ic"><use href="#i-key"/></svg>Teclas</span><span class="ed-tab"><svg class="ic"><use href="#i-users"/></svg>Time</span><span class="ed-tab"><svg class="ic"><use href="#i-repeat"/></svg>APP</span><span class="ed-tab"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave <span class="emuso">EM USO</span></span><span class="ed-tab"><svg class="ic"><use href="#i-tent"/></svg>HH</span><span class="ed-tab">PCP</span><span class="ed-tab">Hollow</span></div>
+      <div class="ed-body">
+        <div class="blk"><div class="blk-t">Combate base</div><div class="g7">
+          <div><span class="lbl">Ataque 1</span><div class="keyf">1</div></div><div><span class="lbl">Ataque 2</span><div class="keyf">2</div></div><div><span class="lbl">Ataque 3</span><div class="keyf">3</div></div>
+          <div class="hl"><span class="mk">1</span><span class="lbl">Ataque 4</span><div class="keyf cap">Pressione uma tecla…</div></div>
+          <div><span class="lbl">AoE</span><div class="keyf empty">–</div></div><div><span class="lbl">Break Soul</span><div class="keyf empty">–</div></div></div></div>
+        <div class="blk"><div class="blk-t blue">Magias de suporte</div><div class="g7">
+          <div><span class="lbl">Super Skill</span><div class="keyf empty">–</div></div><div><span class="lbl red">Healing Spell</span><div class="keyf empty">–</div></div><div><span class="lbl red">Cure Spell</span><div class="keyf empty">–</div></div><div><span class="lbl">Reviver</span><div class="keyf empty">–</div></div><div><span class="lbl">Buff 1</span><div class="keyf empty">–</div></div><div><span class="lbl">Buff 2</span><div class="keyf empty">–</div></div><div><span class="lbl">Buff 3</span><div class="keyf empty">–</div></div><div><span class="lbl">Buff 4</span><div class="keyf empty">–</div></div></div></div>
+        <div class="blk"><div class="blk-t">Consumíveis e deslocamento</div><div class="g7">
+          <div><span class="lbl red">Poção HP</span><div class="keyf">9</div></div><div><span class="lbl red">Poção HP (luta)</span><div class="keyf empty">–</div></div><div><span class="lbl">Comida Pet</span><div class="keyf">6</div></div><div><span class="lbl">Retorno</span><div class="keyf">7</div></div><div><span class="lbl">Montaria</span><div class="keyf">0</div></div><div><span class="lbl">Velocidade</span><div class="keyf">8</div></div></div></div>
+        <div class="blk"><div class="blk-t">Interface e sistema</div><div class="g7">
+          <div><span class="lbl">Guild Token</span><div class="keyf empty">–</div></div><div><span class="lbl">Pet Invoc</span><div class="keyf">R</div></div></div></div>
+      </div>
+      <div class="ed-foot"><span class="btn">Cancelar</span><span class="hl"><span class="mk">4</span><span class="btn pri"><svg class="ic"><use href="#i-save"/></svg>Salvar alterações</span></span></div>
+    </div></div></div>
+    <figcaption class="caption"><b>Teclas padrão do bot</b>, mais Montaria <kbd>0</kbd> e Velocidade <kbd>8</kbd> de exemplo (essas duas nascem vazias). Campo tracejado = sem tecla.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Clique no campo <span class="lstep">1</span> e aperte a tecla no teclado.</strong><span>Não se digita: a tecla apertada vira o valor. Espaço vira SPACE e Tab vira TAB.</span></div></li>
+    <li><div><strong>Aperte <kbd>Esc</kbd> no campo para limpar.</strong><span>Sem tecla, o bot não usa aquela ação.</span></div></li>
+    <li><div><strong>Mesma classe em outra conta? Use Copiar atalhos de… <span class="lstep">3</span>.</strong><span>Todas as teclas da outra conta substituem as desta no formulário. Confira e salve.</span></div></li>
+    <li><div><strong>Clique em Salvar alterações <span class="lstep">4</span>.</strong></div></li>
+  </ol>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Sentar, Seguir, Auto-alvo, Próximo alvo, Inventário, Lista de amigos, Página 1 da barra e Esconder jogadores não aparecem aqui.</strong> O bot pega essas teclas do próprio jogo (System &gt; Keys Setting) toda vez que a conta entra no mundo. Para trocar uma delas, troque no jogo; o bot percebe sem relogar, na próxima saída da cave ou, no APP, na próxima limpeza da bolsa. Se o jogo só tiver tecla com SHIFT, CTRL ou ALT para uma dessas funções, o bot fica sem ela e avisa no log. Ao entrar, o bot também tira do jogo a tecla de trocar o modo PK e as das páginas 2 e 3 da barra.</p></div>
+  <h3>Quais teclas cada função exige</h3>
+  <table class="ref sym">
+    <thead><tr><th>Para usar</th><th>Preencha</th><th>Se faltar</th></tr></thead>
+    <tbody>
+      <tr><td>BC ou HH</td><td data-l="Preencha">Ao menos um <strong>Ataque</strong> e <strong>Montaria</strong>; e <strong>Poção HP</strong> ou <strong>Healing Spell</strong> (uma das duas).</td><td data-l="Se faltar">O bot não inicia e mostra o que falta.</td></tr>
+      <tr><td>Venda da BC</td><td data-l="Preencha">Retorno ou Guild Token (pelo menos um).</td><td data-l="Se faltar">O BC dessa conta é desligado sozinho.</td></tr>
+      <tr><td>Conta de reset</td><td data-l="Preencha">Nada na aba Teclas: a tecla da lista de amigos vem do jogo.</td><td data-l="Se faltar">Se o jogo não tiver tecla simples para a lista de amigos, o farm da cave dessa conta é desligado na porta.</td></tr>
+      <tr><td>Hollow</td><td data-l="Preencha">As mesmas de BC ou HH; e <strong>Retorno</strong> em todas as contas do time.</td><td data-l="Se faltar">Sem o Retorno em alguma conta, o Iniciar recusa e diz quais contas faltam. O Guild Token não substitui o Retorno.</td></tr>
+      <tr><td>APP</td><td data-l="Preencha">Poção HP, para se recuperar. Próximo alvo, Inventário e Sentar vêm do jogo.</td><td data-l="Se faltar">Sem tecla do Inventário no jogo, a limpeza fica desligada. Sem tecla na macro, a conta não tem o que repetir.</td></tr>
+      <tr><td>Time do APP</td><td data-l="Preencha">Healing Spell na Fada do time; Cure Spell só se usar a cura contínua. Lista de amigos, Sentar e Auto-alvo vêm do jogo.</td><td data-l="Se faltar">Sem tecla da lista de amigos no jogo, o líder não consegue convidar. Sem tecla de Auto-alvo no jogo, a Fada não cura aquela conta.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>“A tecla X já está em …”?</strong> O jogo não aceita a mesma tecla em duas funções. O campo que já a usa pisca por 3 segundos: clique nele, aperte <kbd>Esc</kbd> e volte ao primeiro.</p></div>
+</section>
+
+<!-- 07 RESET -->
+<section class="section" id="reset" data-search="conta de reset reseter apoio convites de time boss renascer block list amigos nick ainda não logou cinza não aparece">
+  <div class="eco"><svg class="ic"><use href="#i-users"/></svg>Contas</div>
+  <div class="section-head"><span class="num">07</span><div><h2>Prepare a conta de reset</h2><p>Para Bewitcher Cave e HH, e para o Hollow quando a conta joga sozinha; no APP e no Hollow em time você não precisa dela. Trocar de time faz o boss renascer: com uma conta de apoio, cada run encontra a cave cheia.</p></div></div>
+  <div class="grid2">
+    <article class="feature"><span class="pill">CONTA DE APOIO</span><h3>A que ajuda</h3><ul><li><strong>Ativa</strong> ligada.</li><li>Nenhum selo BC, HH ou APP aceso na <strong>Função</strong>.</li><li>Logou ao menos uma vez.</li><li>Escolhida como <strong>Conta de reset</strong> por outra conta: a partir daí ela aceita os convites sozinha.</li></ul></article>
+    <article class="feature"><span class="pill">CONTA QUE FARMA</span><h3>A que vai à cave</h3><ul><li><strong>Conta de reset</strong> apontando para a de apoio.</li><li>Lista de amigos com tecla simples no jogo.</li><li>Uma escolha só, que vale para BC e HH.</li></ul></article>
+  </div>
+  <figure class="mock" aria-label="Aba Personagem com a lista Conta de reset aberta">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · Personagem · lista Conta de reset aberta</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:620px" aria-hidden="true">
+      <div class="blk">
+        <div class="g3" style="margin-bottom:9px">
+          <div><span class="lbl">Login</span><div class="inp">conta_bc01</div></div>
+          <div><span class="lbl">Senha</span><div class="inp"><span class="ph">senha já existe: digite para trocar…</span></div></div>
+          <div><span class="lbl">Nick do personagem (janela)</span><div class="inp">MeuGuerreiro</div></div>
+        </div>
+        <div class="g3">
+          <div><span class="lbl">Velocidade da montaria</span><div class="sel">90%   (1.9x)</div></div>
+          <div class="hl"><span class="mk">1</span><span class="lbl">Conta de reset <span class="q">?</span></span><div class="sel">Apoio01 (apoio_reset)</div>
+            <div style="margin-top:4px;border:1px solid var(--line);border-radius:6px;background:var(--m-inp);font-size:10px">
+              <div style="padding:5px 9px">Nenhuma (sem reset de time)</div>
+              <div style="padding:5px 9px;background:var(--accentsoft);color:var(--accent-ink);font-weight:700">Apoio01 (apoio_reset)</div>
+              <div style="padding:5px 9px;color:var(--faint)">(apoio_dois): ainda não entrou, sem nick</div>
+            </div></div>
+          <div><span class="lbl">Grupo <span class="q">?</span></span><div class="inp">FARM</div></div>
+        </div>
+        <div class="row" style="margin-top:10px"><span class="ck">Catar loot do chão</span></div>
+      </div>
+    </div></div>
+    <figcaption class="caption"><b>Passo 1</b> se faz na conta que farma: a lista mostra as contas de apoio possíveis. Opção cinza = conta de apoio que ainda não entrou no jogo. Nomes fictícios.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Cadastre a conta de apoio e deixe Ativa ligada.</strong><span>Na coluna <strong>Função</strong>, deixe sem selo BC, HH ou APP.</span></div></li>
+    
+    <li><div><strong>Faça ela entrar no jogo uma vez.</strong><span>Assim o nick dela aparece sozinho na lista. Se preferir, digite-o em <strong>Nick do personagem (janela)</strong>.</span></div></li>
+    <li><div><strong>Confira no jogo (System &gt; Keys Setting) se a lista de amigos tem uma tecla simples.</strong><span>O convite sai pela lista de amigos do jogo. O bot lê a tecla quando a conta entra no mundo.</span></div></li>
+    <li><div><strong>Escolha, na conta que farma, Personagem &gt; Conta de reset <span class="lstep">1</span>.</strong><span>Selecione “Nick (login)” da conta de apoio e clique em <strong>Salvar alterações</strong>. Ao escolher, a conta de apoio já passa a aceitar os convites.</span></div></li>
+  </ol>
+  <table class="ref sym">
+    <thead><tr><th>Se acontecer</th><th>O que o bot faz</th><th>O que você faz</th></tr></thead>
+    <tbody>
+      <tr><td>A conta de apoio caiu</td><td data-l="O que o bot faz">Termina a run e espera parado na porta. Avisa no log a cada 5 minutos.</td><td data-l="O que você faz">Nada. Quando ela volta, o farm segue sozinho.</td></tr>
+      <tr><td>Ela foi desativada ou ganhou BC, HH ou APP; ou o jogo não tem tecla simples para a lista de amigos</td><td data-l="O que o bot faz">Desliga a função da cave na conta que farma. A conta continua logada.</td><td data-l="O que você faz">Corrija e clique de novo no selo BC ou HH.</td></tr>
+      <tr><td>Quer aposentar a conta de apoio</td><td data-l="O que o bot faz">Recusa desativar ou remover enquanto outra depende dela.</td><td data-l="O que você faz">Troque antes a <strong>Conta de reset</strong> das outras.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>A lista de bloqueio (Block) da conta que farma é usada pelo bot.</strong> Ele escreve ali o nick da conta de apoio e pode apagar as entradas que estavam lá. Não guarde nomes importantes nessa lista.</p></div>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>No Hollow, a conta de reset só vale para quem joga sozinho.</strong> Com time (lista na aba Time), a líder desfaz o time em Stone City no começo de cada run e convida de novo: é isso que faz o Hollow reaparecer, sem conta de reset. Sozinho e sem Conta de reset, o jogo não deixa entrar na cave. Veja o <a href="#hollow">tópico 14</a>.</p></div>
+</section>
+
+<!-- 08 MACRO -->
+<section class="section" id="macro" data-search="app macro sequência tecla delay ms espera linha 0 tab exportar importar travar posição coordenada fixa lonjura parar após mortes shuffle anti-afk ativar modo app ponto de farm">
+  <div class="eco"><svg class="ic"><use href="#i-repeat"/></svg>APP · Macro</div>
+  <div class="section-head"><span class="num">08</span><div><h2>Monte uma macro no APP</h2><p>Até 20 teclas com o tempo entre elas. O bot repete de cima para baixo, sem parar.</p></div></div>
+  <figure class="mock" aria-label="Editor de conta, aba APP: a macro com a linha 0 e as linhas de tecla e delay, e os blocos Modo APP, Comportamento e Time">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · APP</span></div>
+    <div class="scrollx"><div style="min-width:740px;padding:14px" aria-hidden="true"><div class="ed">
+      <div class="ed-head"><div><small>EDITAR CONTA</small><b>lider_app</b></div><div class="ed-desc">A sequência de teclas do modo APP, o comportamento e o time.</div><span class="btn sq" style="background:transparent;border-color:transparent"><svg class="ic"><use href="#i-up"/></svg>Exportar macro</span><span class="btn sq" style="background:transparent;border-color:transparent"><svg class="ic"><use href="#i-down"/></svg>Importar macro</span><span class="ed-x">✕</span></div>
+      <div class="ed-tabs"><span class="ed-tab"><svg class="ic"><use href="#i-user"/></svg>Personagem</span><span class="ed-tab"><svg class="ic"><use href="#i-key"/></svg>Teclas</span><span class="ed-tab"><svg class="ic"><use href="#i-users"/></svg>Time</span><span class="ed-tab on"><svg class="ic"><use href="#i-repeat"/></svg>APP <span class="emuso">EM USO</span></span><span class="ed-tab"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave</span><span class="ed-tab"><svg class="ic"><use href="#i-tent"/></svg>HH</span><span class="ed-tab">PCP</span><span class="ed-tab">Hollow</span></div>
+      <div class="ed-body" style="grid-template-columns:1.5fr 1fr;align-items:start">
+        <div class="macro">
+          <div class="mrow h"><span>#</span><span>TECLA</span><span>DELAY (MS)</span></div>
+          <div class="mrow zero"><span>0</span><div class="keyf" style="background:var(--panel2);color:var(--dim)">TAB</div><div class="hl"><span class="mk">3</span><div class="inp">1000</div></div></div>
+          <div class="mrow"><span>1</span><div class="hl"><span class="mk">1</span><div class="keyf">1</div></div><div class="hl"><span class="mk">2</span><div class="inp">800</div></div></div>
+          <div class="mrow"><span>2</span><div class="keyf">2</div><div class="inp">800</div></div>
+          <div class="mrow"><span>3</span><div class="keyf">3</div><div class="inp">1200</div></div>
+          <div class="mrow"><span>4</span><div class="keyf">1</div><div class="inp">800</div></div>
+          <div class="mrow vazia"><span>5</span><div class="keyf empty">–</div><div class="inp">800</div></div>
+          <div class="mrow vazia"><span>6</span><div class="keyf empty">–</div><div class="inp">800</div></div>
+          <div class="mrow vazia"><span>…</span><div class="keyf empty">até a linha 20</div><div class="inp">800</div></div>
+        </div>
+        <div class="sidec">
+          <div class="blk hl"><span class="mk">4</span><div class="blk-t">Modo APP</div><span class="ck on">Ativar o modo APP (macro independente)</span></div>
+          <div class="blk"><div class="blk-t">Comportamento</div>
+            <div style="display:grid;gap:7px">
+              <div class="fr"><span>Limpar a bolsa a cada</span><div class="inp num">10</div></div>
+              <div class="lixo"><svg class="ic"><use href="#i-trash"/></svg>Escolher os itens…</div>
+              <span class="ck on">Travar posição</span>
+              <div class="fr"><span>Coordenada fixa</span><div class="inp num">[-714, 697]</div></div>
+              <div class="fr"><span>Lonjura (unidades)</span><div class="inp num">14</div></div>
+              <div class="fr"><span>Parar após (mortes)</span><div class="inp num">3</div></div>
+              <div class="fr"><span>Shuffle a cada (voltas)</span><div class="inp num">30</div></div>
+            </div></div>
+          <div class="blk"><div class="blk-t">Time <span class="q">?</span></div><span class="lbl">Macro do time</span><div class="sel">Copiar macro do líder</div></div>
+        </div>
+      </div>
+      <div class="ed-foot"><span class="btn">Cancelar</span><span class="hl"><span class="mk">5</span><span class="btn pri"><svg class="ic"><use href="#i-save"/></svg>Salvar alterações</span></span></div>
+    </div></div></div>
+    <figcaption class="caption"><b>Macro de exemplo</b>: ajuste as teclas e tempos à sua classe. Linhas sem tecla (tracejadas) são ignoradas. Dados fictícios.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Clique no campo Tecla da linha 1 <span class="lstep">1</span> e aperte a skill.</strong><span>Siga pelas linhas 2, 3… A mesma tecla pode se repetir.</span></div></li>
+    <li><div><strong>Ajuste o Delay (ms) de cada linha <span class="lstep">2</span>.</strong><span>Quanto esperar depois daquela tecla. Padrão 800, mínimo 100.</span></div></li>
+    <li><div><strong>Ajuste o tempo da linha 0 <span class="lstep">3</span>.</strong><span>Espera entre pegar o próximo alvo e a linha 1. Padrão 1000.</span></div></li>
+    <li><div><strong>Ligue o APP pelo selo APP da coluna Função, na tabela Contas.</strong><span>O selo desliga BC e HH. A caixa <strong>Ativar o modo APP (macro independente)</strong> <span class="lstep">4</span> mostra o mesmo estado. Prefira o selo: a caixa sozinha não desliga BC nem HH.</span></div></li>
+    <li><div><strong>Clique em Salvar alterações <span class="lstep">5</span>.</strong></div></li>
+    <li><div><strong>Leve o personagem ao ponto de farm e clique em Iniciar.</strong><span>Com <strong>Travar posição</strong> marcado e sem coordenada fixa, esse lugar vira a base.</span></div></li>
+  </ol>
+  <table class="ref">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td>Linha 0 (TAB, cinza)</td><td data-l="Para que serve">Pega o próximo alvo, fora de batalha, no começo de cada volta. A tecla vem do jogo (System &gt; Keys Setting) e não sai do lugar.</td><td data-l="Padrão">1000 ms</td></tr>
+      <tr><td>Linhas 1 a 20</td><td data-l="Para que serve">Tecla e tempo. Se a batalha acaba no meio, o bot volta ao topo e pega outro alvo.</td><td data-l="Padrão">800 ms</td></tr>
+      <tr><td>Travar posição</td><td data-l="Para que serve">Se o personagem se afastar do ponto, volta andando, sem montaria, fora de batalha. Em time, vale o ponto do líder.</td><td data-l="Padrão">marcado</td></tr>
+      <tr><td>Coordenada fixa</td><td data-l="Para que serve">O ponto da trava, no lugar de onde o personagem estiver ao iniciar. <strong>Salvar</strong> com X e Y como estão lê a posição do jogo; digitando X e Y, grava o digitado. <strong>Apagar</strong> volta ao jeito de sempre. A do líder vale para o time inteiro; a de um membro só vale quando ele joga sozinho. Com o APP rodando na conta, não dá para mudar.</td><td data-l="Padrão">sem</td></tr>
+      <tr><td>Parar após (mortes)</td><td data-l="Para que serve">Quantas mortes seguidas (de 1 a 5) param o APP desta conta. Até o limite, o personagem revive e volta ao ponto (montado, se a tecla da montaria estiver na aba Teclas, e desmonta ao chegar). A morte conta quando ele revive; revive pela Fada não conta. Zera depois de 2 h sem morrer.</td><td data-l="Padrão">3</td></tr>
+      <tr><td>Lonjura (unidades)</td><td data-l="Para que serve">Até onde o personagem pode se afastar do ponto lutando, antes de largar tudo e voltar. De 2 a 50. Só aparece com <strong>Travar posição</strong> marcado; em time vale a do líder.</td><td data-l="Padrão">14</td></tr>
+      <tr><td>Shuffle a cada (voltas)</td><td data-l="Para que serve">Evita que o personagem fique parado tempo demais: depois de N voltas sem sair do lugar, dá um passo para o lado e volta. Precisa de <strong>Travar posição</strong>.</td><td data-l="Padrão">30</td></tr>
+      <tr><td>Exportar macro / Importar macro</td><td data-l="Para que serve">Salva as 20 linhas num arquivo e carrega em outra conta. Depois de importar, clique em Salvar alterações.</td><td data-l="Padrão">—</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13.5px">Antes de cada volta, fora de batalha, o APP também deixa a barra na página 1, chama o pet se ele sumiu, dá comida ao pet e volta ao ponto se estiver longe.</p>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Para mudar o ponto de farm:</strong> clique em <strong>Parar</strong>, ande com o personagem até o lugar novo e clique em <strong>Iniciar</strong>. Uma queda com relogin mantém o ponto salvo.</p></div>
+</section>
+
+<!-- 09 LIXO -->
+<section class="section" id="lixo" data-search="limpar bolsa lixo deletar apagar delete itens do deletador escolher os itens apaga mantém lvl60 inventário irreversível">
+  <div class="eco"><svg class="ic"><use href="#i-repeat"/></svg>APP · Macro</div>
+  <div class="section-head"><span class="num">09</span><div><h2>Limpe a bolsa com segurança</h2><p>No APP e na HH. O bot apaga só o que você marcou. Nada marcado, nada apagado.</p></div></div>
+  <figure class="mock" aria-label="Janela Itens do deletador: busca, filtros Todos, Apaga e Mantém, e cartões de itens com o selo APAGA">
+    <div class="mock-top"><i></i><i></i><i></i><span>Janela Itens do deletador</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:700px" aria-hidden="true">
+      <div class="ui-head"><div><div class="ui-h" style="font-size:14px">Itens do deletador</div><div class="ui-sub">Itens que o modo APP pode apagar</div></div><span class="cnt">8 itens · 3 selecionados para apagar</span></div>
+      <div class="row" style="margin-bottom:10px;flex-wrap:nowrap"><div class="inp" style="flex:1;border-color:var(--accent)"><svg class="ic" style="width:12px;margin-right:6px"><use href="#i-search"/></svg><span class="ph">Buscar por nome ou lvl60…</span></div><span class="seg"><span class="on">Todos</span><span>Apaga</span><span>Mantém</span></span><span class="btn">Apagar os visíveis (8)</span><span class="btn">Manter os visíveis (8)</span></div>
+      <div class="itens">
+        <div class="item del hl"><span class="mk">2</span><i></i>Buddha Bone<b>APAGA</b></div>
+        <div class="item del"><i></i>Diamond Sutra<b>APAGA</b></div>
+        <div class="item"><i></i>Dragon Roc</div>
+        <div class="item del"><i></i>Hasty Shoes<b>APAGA</b></div>
+        <div class="item"><i></i>Heart Lotus</div>
+        <div class="item"><i></i>Ice Shield</div>
+        <div class="item"><i></i>Jade Vessel</div>
+        <div class="item"><i></i>Treasure Leaf</div>
+      </div>
+      <div class="row" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line)"><span class="btn" style="background:transparent;border-color:transparent"><svg class="ic"><use href="#i-up"/></svg>Exportar…</span><span class="btn" style="background:transparent;border-color:transparent"><svg class="ic"><use href="#i-down"/></svg>Importar…</span><span class="ph" style="font-size:9.5px">Vale na próxima limpeza, sem religar o bot.</span><span class="sp"></span><span class="btn">Cancelar</span><span class="hl"><span class="mk">3</span><span class="btn pri">Salvar</span></span></div>
+    </div></div>
+    <figcaption class="caption"><b>Itens da lista real.</b> Tracejado vermelho com o selo APAGA = vai ser apagado. Na tela, cada cartão traz a figura do item.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Abra Editar &gt; APP e clique em Escolher os itens…, no bloco Comportamento.</strong><span>Abre a janela <strong>Itens do deletador</strong>.</span></div></li>
+    <li><div><strong>Clique em cada item que pode ser apagado <span class="lstep">2</span>.</strong><span>Ele ganha o selo APAGA. Busque por nome ou por nível: <strong>lvl60</strong> traz do 60 ao 69. <strong>Apagar os visíveis</strong> marca todos os filtrados.</span></div></li>
+    <li><div><strong>Clique em Salvar na janela <span class="lstep">3</span>.</strong><span>Grava na hora e vale na próxima limpeza. A janela só fecha por Salvar ou Cancelar.</span></div></li>
+    <li><div><strong>Escolha em Limpar a bolsa a cada de quantas em quantas voltas limpar.</strong><span>Padrão 10. <strong>0 = nunca</strong>.</span></div></li>
+    <li><div><strong>Confira no jogo se o Inventário tem tecla (System &gt; Keys Setting) e clique em Salvar alterações.</strong><span>Sem a tecla, a limpeza fica desligada.</span></div></li>
+  </ol>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Ligou a limpeza sem marcar nenhum item?</strong> Ao clicar em Iniciar, o bot pergunta: <strong>Iniciar assim</strong> ou <strong>Desligar essas e iniciar</strong>. Veja o <a href="#iniciar">tópico 17</a>.</p></div>
+  <h3>Na HH</h3>
+  <ol class="steps">
+    <li><div><strong>Abra Editar &gt; HH e clique em Escolher os itens….</strong><span>A lista da HH é separada da do APP.</span></div></li>
+    <li><div><strong>Marque os itens e clique em Salvar na janela.</strong><span>O botão passa a mostrar “(N selecionados para apagar)”.</span></div></li>
+    <li><div><strong>Pronto: não há caixa para ligar.</strong><span>O bot sempre joga fora o que estiver marcado, uma vez na porta, ao começar, e uma vez por run. Sem item marcado, nada é apagado. Também precisa da tecla do Inventário no jogo.</span></div></li>
+  </ol>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>Apagar item não tem desfazer.</strong> Antes de confiar na limpeza do APP, use <strong>Conferir modelos de exclusão</strong> em <a href="#cliente">Cliente e diagnóstico</a>: o bot desenha o que apagaria na sua bolsa, sem apagar nada. Para isso, deixe o bot parado, o jogo desta conta aberto com o personagem já no jogo e a tecla <strong>Inventário</strong> preenchida. A conferência mostra só o que você marcou na lista do APP.</p></div>
+</section>
+
+<!-- 10 TIME -->
+<section class="section" id="time" data-search="time app líder seguidor seguidores contas do time copiar macro do líder cada conta usa sua própria macro fada do time pedir cura parar de curar poção em luta poção de batalha convite party loot free aba time atacar só com juntos derrubar sozinho cura contínua cure spell posição perfeita lonjura">
+  <div class="eco"><svg class="ic"><use href="#i-repeat"/></svg>APP · Macro</div>
+  <div class="section-head"><span class="num">10</span><div><h2>Monte um time no APP</h2><p>Até 5 personagens farmando juntos. O líder convida quem já está no jogo e começa; quem entra depois é convidado em seguida.</p></div></div>
+  <figure class="mock" aria-label="Aba Time com Contas do time, e bloco Time da aba APP com Macro do time, Fada do time e limites de cura">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta (líder) · aba Time e bloco Time da aba APP</span></div>
+    <div class="ui" aria-hidden="true">
+      <div class="blk" style="max-width:420px">
+        <div class="blk-t">Time <span class="q">?</span></div>
+        <div class="hl"><span class="mk">3</span><span class="lbl">Macro do time</span><div class="sel">Copiar macro do líder</div></div>
+        <div class="hl" style="margin-top:12px"><span class="mk">4</span>
+          <div class="fr"><span class="lbl" style="margin:0">Contas do time</span><span class="vacc" style="font-weight:700;font-size:10px">2/4</span></div>
+          <div style="display:grid;gap:5px;margin-top:6px"><span class="ck on">Seguidor01 (seguidor_01)</span><span class="ck on">Curandeira (seguidor_02)</span><span class="ck">Seguidor03 (seguidor_03)</span></div>
+          <div class="ph" style="margin-top:5px;font-size:9.5px">2 contas não aparecem: estão inativas, com outra função ou em outro time</div>
+        </div>
+        <div style="display:grid;gap:7px;margin-top:12px">
+          <span class="ck">Esta conta é a Fada do time</span>
+          <div class="fr"><span>Pedir cura abaixo de (%)</span><div class="inp num">30</div></div>
+          <div class="fr"><span>Parar de curar em (%)</span><div class="inp num">90</div></div>
+        </div>
+      </div>
+    </div>
+    <figcaption class="caption"><b>Na conta líder.</b> Contas do time fica na aba Time; o resto, na aba APP. “Esta conta é a Fada do time” se marca na conta que vai curar, não no líder. Nomes fictícios.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Deixe os seguidores Ativos e sem função.</strong><span>Nenhum selo aceso e <strong>Ativar o modo APP (macro independente)</strong> desmarcado neles.</span></div></li>
+    <li><div><strong>Monte a macro no líder e acenda o selo APP dele.</strong><span>Veja <a href="#macro">Monte uma macro</a>.</span></div></li>
+    <li><div><strong>Escolha a Macro do time <span class="lstep">3</span>.</strong><span><strong>Copiar macro do líder</strong>: todos rodam a do líder. <strong>Cada conta usa sua própria macro</strong>: monte e salve uma em cada seguidor. Se algum seguidor ficar sem tecla na macro, o Iniciar não deixa começar e diz qual conta falta. Dica: <strong>Exportar macro</strong> no líder e <strong>Importar macro</strong> no seguidor.</span></div></li>
+    <li><div><strong>Abra a aba Time e marque até 4 Contas do time <span class="lstep">4</span>.</strong></div></li>
+    <li><div><strong>Confira no jogo se a lista de amigos do líder tem tecla simples, salve e clique em Iniciar.</strong><span>O líder convida quem já está no jogo e começa sem esperar os outros; quem entrar depois é convidado em até cerca de meio minuto. O loot do time vai para Free. Na tabela, os seguidores mostram “segue &lt;líder&gt;”.</span></div></li>
+  </ol>
+  <h3>Quer uma Fada curando o time?</h3>
+  <table class="ref">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td>Esta conta é a Fada do time</td><td data-l="Para que serve">Só aparece para personagem da classe Fada. Marque na conta que cura (um seguidor). Ela não ataca: senta para recuperar mana e cura quem pedir. Precisa da tecla Healing Spell na aba Teclas e da tecla de Sentar no jogo.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Pedir cura abaixo de (%)</td><td data-l="Para que serve">Abaixo disso, depois da batalha, o personagem volta ao ponto e pede cura. Sem Fada, bebe Poção HP ou senta. Em time, vale o do líder.</td><td data-l="Padrão">30%</td></tr>
+      <tr><td>Parar de curar em (%)</td><td data-l="Para que serve">Até onde cura antes de passar ao próximo. Em time, vale o do líder.</td><td data-l="Padrão">90%</td></tr>
+      <tr><td>Poção em luta (%)</td><td data-l="Para que serve">Lutando com a vida abaixo deste número, o personagem bebe a poção de batalha e continua atacando. Vale só para esta conta. A poção comum não funciona em batalha, então é preciso ter a de batalha e escolher a tecla “Poção HP (luta)”.</td><td data-l="Padrão">0 (nunca usa)</td></tr>
+      <tr><td>Cura contínua (sem parar o ataque)</td><td data-l="Para que serve">Vale a do líder. Quem pede cura continua atacando e a Fada lança a Cure Spell nele, até o “parar de curar”. Com a vida crítica, ou com a própria Fada em batalha, ela volta à Healing Spell. Precisa da tecla Cure Spell.</td><td data-l="Padrão">desmarcado</td></tr>
+    </tbody>
+  </table>
+  <h3>Opções do líder</h3>
+  <table class="ref">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td>Atacar só com (juntos)</td><td data-l="Para que serve">Quantas contas do time precisam estar juntas no spot (a Fada conta) para procurar mob. Abaixo disso, só revidam quem bater nelas. Só aparece com mais alguém no time. 1 = sempre atacar.</td><td data-l="Padrão">1</td></tr>
+      <tr><td>Derrubar quem ficar sozinho</td><td data-l="Para que serve">Se só uma conta do time ficar no spot, o bot a tira do jogo depois de 4 minutos, ou na hora se a vida dela cair abaixo de 20%. O relogin automático a traz de volta. A Fada sozinha sai sempre, mesmo sem marcar.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Posição perfeita do time</td><td data-l="Para que serve">Líder, seguidores e Fada ficam na mesma coordenada X e Y do ponto do líder, sem folga. Se saírem do ponto, voltam pelas regras de sempre e terminam com um ajuste fino.</td><td data-l="Padrão">desmarcado</td></tr>
+    </tbody>
+  </table>
+  <p class="muted" style="font-size:13.5px">Na aba APP de um seguidor, as opções que só o líder decide não aparecem: a tela diz de qual líder a conta faz parte. Para mudá-las, edite a conta do líder.</p>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>Seguidor não aparece na lista?</strong> Só entram contas ativas, sem BC, HH ou APP ligados, e fora do time de outro líder. Desmarque <strong>Ativar Modo APP</strong> no seguidor e salve.</p></div>
+</section>
+
+<!-- 11 BC -->
+<section class="section" id="bc" data-search="bc bewitcher cave farmar boss blaze skull marshal gun witch run venda rich man stone city skull herald transport fay ghost din woods">
+  <div class="eco"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave</div>
+  <div class="section-head"><span class="num">11</span><div><h2>Farme a Bewitcher Cave</h2><p>Runs seguidas no Blaze Skull Marshal, com venda automática no Rich Man.</p></div></div>
+  <ol class="steps">
+    <li><div><strong>Prepare o personagem no jogo.</strong><span>Equipamento e poções nos primeiros espaços da bolsa. Return Charm ou Guild Token na barra. Montaria com skill de velocidade. Pet com comida.</span></div></li>
+    <li><div><strong>Clique no selo BC da coluna Função, em Contas.</strong><span>Aparece “BC ligada. As outras foram desligadas”.</span></div></li>
+    <li><div><strong>Preencha as teclas em Editar &gt; Teclas.</strong><span>Ao menos um <strong>Ataque</strong> e <strong>Montaria</strong>; <strong>Poção HP</strong> ou <strong>Cura</strong> (uma das duas); e <strong>Retorno</strong> ou <strong>Guild Token</strong> (uma das duas). Próximo alvo, Inventário e lista de amigos o bot pega do jogo.</span></div></li>
+    <li><div><strong>Escolha a Conta de reset em Editar &gt; Personagem.</strong><span>Sem ela, da segunda run em diante o boss não renasce. Veja <a href="#reset">Conta de reset</a>.</span></div></li>
+    <li><div><strong>Ajuste a venda em Editar &gt; Bewitcher Cave e clique em Salvar alterações.</strong><span>Comece pelo <strong>Slot inicial</strong>. Veja <a href="#bc-ajustes">Ajuste a Bewitcher Cave</a>.</span></div></li>
+    <li><div><strong>Clique em Iniciar e assista a primeira run inteira.</strong><span>Clique na linha da conta para ver o andamento.</span></div></li>
+  </ol>
+  <h3>O que o bot faz numa run</h3>
+  <ol class="flow">
+    <li>Descobre onde o personagem está e retoma do ponto certo.</li>
+    <li>Prepara pet, buffs e câmera. Com <strong>Cuidar da mana</strong> marcado (aba Personagem), senta até encher a mana.</li>
+    <li>Vai pelo Transport Fay até Ghost Din Woods e anda até o Skull Herald.</li>
+    <li>Monta o time de reset e insiste na entrada, que é disputada.</li>
+    <li>Cruza a cave até o Altar Stone e entra no Secret Cemetery.</li>
+    <li>Desmonta e derrota os 4 Gun Witch. Senta 4 segundos. Com <strong>Ir direto ao boss</strong>, pula esta parada.</li>
+    <li>Luta com o Blaze Skull Marshal, nas suas 2 fases.</li>
+    <li>Sai pelo Skull Herald e volta para a entrada.</li>
+    <li>Na vez da venda: Stone City, Rich Man e recompra do charm.</li>
+  </ol>
+  <div class="callout good"><span class="symbol"><svg class="ic"><use href="#i-check"/></svg></span><p><strong>Cura antes do boss é automática.</strong> Depois dos Gun Witch, se a vida estiver abaixo da metade, o personagem se cura antes de chegar ao boss. Com <strong>Ir direto ao boss</strong> ligado não há essa parada: a cura fica por conta da poção durante a luta.</p></div>
+</section>
+
+<!-- 12 BC AJUSTES -->
+<section class="section" id="bc-ajustes" data-search="bc ajustes intervalo de ataque aoe até mana velocidade montaria runs antes de ir slot inicial recomprar charm de retorno ir direto ao boss skill de velocidade venda">
+  <div class="eco"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave</div>
+  <div class="section-head"><span class="num">12</span><div><h2>Ajuste a Bewitcher Cave</h2><p>Aba <strong>Bewitcher Cave</strong>: ritmo de ataque, rota e venda. O caminho em si é fixo.</p></div></div>
+  <figure class="mock" aria-label="Editor de conta, aba Bewitcher Cave: Configurações do Chefe, Rota na Cave e Regras de Venda Automática">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · Bewitcher Cave</span></div>
+    <div class="scrollx"><div style="min-width:700px;padding:14px" aria-hidden="true"><div class="ed">
+      <div class="ed-head"><div><small>EDITAR CONTA</small><b>conta_bc01</b></div><div class="ed-desc">O boss, o caminho e a venda da Bewitcher Cave.</div><span class="ed-x">✕</span></div>
+      <div class="ed-tabs"><span class="ed-tab"><svg class="ic"><use href="#i-user"/></svg>Personagem</span><span class="ed-tab"><svg class="ic"><use href="#i-key"/></svg>Teclas</span><span class="ed-tab"><svg class="ic"><use href="#i-repeat"/></svg>APP</span><span class="ed-tab on"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave <span class="emuso">EM USO</span></span><span class="ed-tab"><svg class="ic"><use href="#i-tent"/></svg>HH</span><span class="ed-tab">PCP</span><span class="ed-tab">Hollow</span></div>
+      <div class="ed-body">
+        <div class="blk"><div class="blk-t">Configurações do Chefe</div>
+          <div class="g2"><div class="hl"><span class="mk">1</span><span class="lbl">Intervalo de ataque (ms)</span><div class="inp">500</div></div>
+          <div class="hl"><span class="mk">2</span><span class="lbl">AoE até mana (%) <span class="slv blue">30%</span></span><div class="sl blue"><i style="width:30%"></i></div></div></div></div>
+        <div class="blk"><div class="blk-t blue">Rota na Cave</div><span class="ck">Ir direto ao boss (não parar nos Gun Witch) <span class="q">?</span></span><div style="margin-top:6px"><span class="usa">Usa <span class="uk">Velocidade <kbd>8</kbd></span> <span class="troca">trocar</span></span></div></div>
+        <div class="blk hl"><span class="mk">3</span><div class="blk-t">Regras de venda automática (NPC)</div>
+          <div class="g3"><div><span class="lbl">Runs antes de ir</span><div class="inp">5</div></div><div><span class="lbl">Slot inicial</span><div class="inp">3</div></div><div style="align-self:end"><span class="ck">Recomprar Charm de Retorno</span></div></div>
+          <div style="margin-top:6px"><span class="usa">Usa <span class="uk">Retorno <kbd>7</kbd></span> <span class="troca">trocar</span></span></div></div>
+      </div>
+      <div class="ed-foot"><span class="btn">Cancelar</span><span class="btn pri"><svg class="ic"><use href="#i-save"/></svg>Salvar alterações</span></div>
+    </div></div></div>
+    <figcaption class="caption"><b>Valores padrão do bot.</b> 1 e 2 = ritmo do combate; 3 = venda. Velocidade <kbd>8</kbd> é tecla de exemplo.</figcaption>
+  </figure>
+  <table class="ref">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td><span class="lstep">1</span> Intervalo de ataque (ms)</td><td data-l="Para que serve">Tempo entre uma tecla de ataque e a próxima. Skill em recarga é pulada e a rotação segue.</td><td data-l="Padrão">500 ms</td></tr>
+      <tr><td><span class="lstep">2</span> AoE até mana (%)</td><td data-l="Para que serve">Com a mana nesse valor ou acima, a skill de área entra. Abaixo, só ataques comuns. Guardada para o boss: nunca é usada nos Gun Witch. Precisa da tecla AoE. A HH tem o seu próprio valor, na aba HH.</td><td data-l="Padrão">30%</td></tr>
+      <tr><td>Skill de velocidade da montaria</td><td data-l="Para que serve">Não tem caixa para marcar: o bot usa sempre que a tecla <strong>Velocidade</strong> estiver preenchida. Montado e andando dentro da cave, usa e conta a recarga sozinho. Para não usar, deixe a tecla em branco em Editar &gt; Teclas.</td><td data-l="Padrão">usa, se tiver tecla</td></tr>
+      <tr><td>Ir direto ao boss (não parar nos Gun Witch)</td><td data-l="Para que serve">Passa montado pelos 4 Gun Witch, eles vêm junto, e no boss o bot dá TAB até mirar no boss e ataca com AoE. Ganha segundos por run. Só para classe com dano em área (Wizard, Tamer...).</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td><span class="lstep">3</span> Runs antes de ir</td><td data-l="Para que serve">Quantas runs antes de vender em Stone City. A contagem fica salva: fechar e abrir o bot não zera. Recomeça do zero após cada venda. Bolsa cheia não dispara venda.</td><td data-l="Padrão">5</td></tr>
+      <tr><td>Slot inicial</td><td data-l="Para que serve">Primeiro espaço que pode ser vendido, de 1 a 24. O campo não aceita mais que 24. Os anteriores nunca são vendidos: deixe ali equipamento e poções. A venda termina sozinha quando acaba o que vender.</td><td data-l="Padrão">3 (protege 1 e 2)</td></tr>
+      <tr><td>Recomprar Charm de Retorno</td><td data-l="Para que serve">Depois de vender, compra a mesma quantidade de Return Charm que gastou. O bot nunca compra poção.</td><td data-l="Padrão">desmarcado</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>Slot inicial errado vende o equipamento ou as poções.</strong> Na primeira venda, deixe só itens descartáveis depois do slot escolhido e confira se os primeiros ficaram.</p></div>
+</section>
+
+<!-- 13 HH -->
+<section class="section" id="hh" data-search="hh happiness hall black wind camp farmar solo quatro bosses roaming apothecary vender a partir do slot cura entre os bosses recomprar poção de hp lixo jogar fora mutual west suburb">
+  <div class="eco"><svg class="ic"><use href="#i-tent"/></svg>Happiness Hall</div>
+  <div class="section-head"><span class="num">13</span><div><h2>Farme a HH sozinho</h2><p>Quatro bosses em sequência, venda na porta e o lixo jogado fora sozinho.</p></div></div>
+  <figure class="mock" aria-label="Editor de conta, aba HH: bloco Combate com ataque e lixo, bloco Cura entre os bosses e bloco Venda">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · HH</span></div>
+    <div class="scrollx"><div style="min-width:700px;padding:14px" aria-hidden="true"><div class="ed">
+      <div class="ed-head"><div><small>EDITAR CONTA</small><b>conta_hh02</b></div><div class="ed-desc">O combate, o lixo e a venda da HH.</div><span class="ed-x">✕</span></div>
+      <div class="ed-tabs"><span class="ed-tab"><svg class="ic"><use href="#i-user"/></svg>Personagem</span><span class="ed-tab"><svg class="ic"><use href="#i-key"/></svg>Teclas</span><span class="ed-tab"><svg class="ic"><use href="#i-repeat"/></svg>APP</span><span class="ed-tab"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave</span><span class="ed-tab on"><svg class="ic"><use href="#i-tent"/></svg>HH <span class="emuso">EM USO</span></span><span class="ed-tab">PCP</span><span class="ed-tab">Hollow</span></div>
+      <div class="ed-body">
+        <div class="blk"><div class="blk-t">Combate</div>
+          <div class="g3">
+            <div><span class="lbl">Intervalo de ataque (ms) <span class="q">?</span></span><div class="inp">500</div></div>
+            <div><span class="lbl">AoE até mana (%) <span class="slv blue">30%</span></span><div class="sl blue"><i style="width:30%"></i></div></div>
+            <div style="grid-column:span 2;display:grid;gap:6px;align-content:start;padding-top:12px"><div class="lixo"><svg class="ic"><use href="#i-trash"/></svg>Escolher os itens…<small>(6 selecionados para apagar)</small></div></div>
+          </div></div>
+        <div class="blk"><div class="blk-t">Cura entre os bosses <span class="q">?</span></div>
+          <div class="g2"><div><span class="lbl">Curar quando abaixo de (%) <span class="slv">30%</span></span><div class="sl"><i style="width:30%"></i></div></div>
+          <div><span class="lbl">Curar até (%) <span class="slv">80%</span></span><div class="sl"><i style="width:80%"></i></div></div></div></div>
+        <div class="blk hl"><span class="mk">3</span><div class="blk-t">Venda</div>
+          <div class="g3"><div><span class="lbl">Vender a partir do slot <span class="q">?</span></span><div class="inp">3</div></div><div><span class="lbl">Vender no máximo a cada (runs)</span><div class="inp">5</div></div><div style="align-self:end"><span class="ck on">Recomprar poção de HP na HH <span class="q">?</span></span></div></div></div>
+      </div>
+      <div class="ed-foot"><span class="btn">Cancelar</span><span class="btn pri"><svg class="ic"><use href="#i-save"/></svg>Salvar alterações</span></div>
+    </div></div></div>
+    <figcaption class="caption"><b>Valores padrão</b>, com 6 itens marcados de exemplo. A conta de reset não fica aqui: fica na aba Personagem.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Clique no selo HH da coluna Função, em Contas.</strong><span>A aba HH ganha a marca EM USO.</span></div></li>
+    <li><div><strong>Escolha a Conta de reset em Editar &gt; Personagem.</strong><span>A conta de apoio precisa estar <strong>Ativa</strong> e sem nenhuma função ligada; ao ser escolhida aqui, ela já passa a aceitar os convites. No jogo desta conta, a lista de amigos precisa ter uma tecla simples. Na HH, a conta de reset só aceita o convite para fazer os bosses renascerem; ela não entra na cave. Veja o <a href="#reset">tópico 07</a>.</span></div></li>
+    <li><div><strong>Confira a Cura entre os bosses.</strong><span>Depois de cada boss, antes de montar, se a vida estiver abaixo de <strong>Curar quando abaixo de (%)</strong>, o bot se cura até <strong>Curar até (%)</strong>. Arraste o primeiro até 0 para desligar.</span></div></li>
+    <li><div><strong>Ajuste o bloco Venda <span class="lstep">3</span>.</strong><span><strong>Vender a partir do slot</strong> de 1 a 24, depois do equipamento e das poções. O campo não aceita mais que 24. Deixe <strong>Recomprar poção de HP na HH</strong> marcado para o bot repor as poções gastas depois de cada venda; desmarque para ele não comprar nada.</span></div></li>
+    <li><div><strong>Confira as teclas e clique em Salvar alterações.</strong><span>Em Teclas: ao menos um <strong>Ataque</strong> e <strong>Montaria</strong>; e <strong>Poção HP</strong> ou <strong>Cura</strong> (uma das duas). Todas iguais às do jogo.</span></div></li>
+    <li><div><strong>Clique em Iniciar e acompanhe a primeira run.</strong><span>Viagem, venda na porta, entrada e os quatro bosses.</span></div></li>
+  </ol>
+  <table class="ref">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td>Intervalo de ataque (ms)</td><td data-l="Para que serve">Tempo entre duas teclas da rotação. Separado do da BC.</td><td data-l="Padrão">500 ms</td></tr>
+      <tr><td>AoE até mana (%)</td><td data-l="Para que serve">Com a mana nesse valor ou acima, a skill de área entra. Abaixo, só ataques comuns. Separado do da BC. Precisa da tecla AoE.</td><td data-l="Padrão">30%</td></tr>
+      <tr><td>Escolher os itens…</td><td data-l="Para que serve">Marque item a item o que a conta pode apagar da bolsa na porta e na saída da cave. Sem nenhum marcado, nada é apagado, e apagar não tem desfazer. O Iniciar avisa se não houver nenhum marcado.</td><td data-l="Padrão">nenhum marcado</td></tr>
+      <tr><td>Curar quando abaixo de (%)</td><td data-l="Para que serve">Depois de cada boss, antes de montar: se a vida estiver abaixo disso, o bot se cura (Super Skill, skill de cura e por último poção). Não vale depois do último boss. 0 desliga.</td><td data-l="Padrão">30%</td></tr>
+      <tr><td>Curar até (%)</td><td data-l="Para que serve">Até onde o bot cura. Fica sempre acima do valor de cima.</td><td data-l="Padrão">80%</td></tr>
+      <tr><td>Vender a partir do slot</td><td data-l="Para que serve">Primeiro espaço que o Roaming Apothecary pode comprar, de 1 a 24. Os anteriores ficam protegidos.</td><td data-l="Padrão">3</td></tr>
+      <tr><td>Vender no máximo a cada (runs)</td><td data-l="Para que serve">De quantas em quantas runs vende. Além disso, sempre vende uma vez na porta ao começar.</td><td data-l="Padrão">5</td></tr>
+      <tr><td>Recomprar poção de HP na HH</td><td data-l="Para que serve">Depois de vender, o bot compra poções de HP para repor as que usou. Desmarque para não comprar nada.</td><td data-l="Padrão">marcado</td></tr>
+    </tbody>
+  </table>
+  <h3>O que o bot faz numa run</h3>
+  <ol class="flow">
+    <li>Descobre se está dentro, na porta ou em Stone City.</li>
+    <li>Vai pela Transport Fay a West Suburb of Stone City e anda até a porta.</li>
+    <li>Na porta: vende, repõe as poções de HP (se ligado), joga fora os itens marcados e confere o pet.</li>
+    <li>Monta o time com a conta de reset e insiste na entrada por até 1 hora.</li>
+    <li>Dentro: cura, buffs, pet e montaria. Com <strong>Cuidar da mana</strong> marcado (aba Personagem), senta até encher a mana.</li>
+    <li>Percorre os quatro trechos, derrota cada boss e cata o loot. Entre um boss e outro, se a vida estiver baixa, se cura antes de montar.</li>
+    <li>Sai da cave. Se for a vez, vende, repõe as poções (se ligado) e joga o lixo fora.</li>
+  </ol>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>Vender a partir do slot baixo demais vende o equipamento.</strong> Na primeira venda, deixe só itens descartáveis depois do slot escolhido e confira se os primeiros ficaram.</p></div>
+</section>
+
+<!-- 14 HOLLOW -->
+<section class="section" id="hollow" data-search="hollow hollow demon ghost lw cave super skill quest mystic believer moon dragon village mdv clear water dam stone city time líder membro ajudante conta de reset retorno return charm reset state runs 1x 2x 3x iniciar bc ao terminar farmar em grupo sozinho">
+  <div class="eco"><svg class="ic"><use href="#i-bolt"/></svg>Hollow</div>
+  <div class="section-head"><span class="num">14</span><div><h2>Farme o Hollow</h2><p>O Hollow Demon Ghost em grupo, com as quests do Moon Dragon Village. De 1 a 3 runs: no fim, a função se desliga sozinha.</p></div></div>
+  <figure class="mock" aria-label="Editor de conta, aba Hollow: bloco Time com Editar o time e Reset State, e bloco Rotina com Hollow, 1x 2x 3x, LW, Pegar as quests e Quest de Super Skill">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · Hollow</span></div>
+    <div class="scrollx"><div style="min-width:760px;padding:14px" aria-hidden="true"><div class="ed">
+      <div class="ed-head"><div><small>EDITAR CONTA</small><b>conta_hollow01</b></div><div class="ed-desc">O que é só do Hollow, do LW e da quest de Super Skill. O time, as teclas e os números de combate são da conta.</div><span class="ed-x">✕</span></div>
+      <div class="ed-tabs"><span class="ed-tab"><svg class="ic"><use href="#i-user"/></svg>Personagem</span><span class="ed-tab"><svg class="ic"><use href="#i-key"/></svg>Teclas</span><span class="ed-tab"><svg class="ic"><use href="#i-users"/></svg>Time</span><span class="ed-tab"><svg class="ic"><use href="#i-repeat"/></svg>APP</span><span class="ed-tab"><svg class="ic"><use href="#i-flame"/></svg>Bewitcher Cave</span><span class="ed-tab"><svg class="ic"><use href="#i-tent"/></svg>HH</span><span class="ed-tab on"><svg class="ic"><use href="#i-bolt"/></svg>Hollow <span class="emuso">EM USO</span></span><span class="ed-tab">PCP</span><span class="ed-tab">Hollow</span></div>
+      <div class="ed-body">
+        <div class="blk"><div class="blk-t">Time <span class="q">?</span></div>
+          <div class="ph" style="margin-bottom:8px">Líder, com 2 conta(s) na lista do time.</div>
+          <div class="row"><span class="hl"><span class="mk">2</span><span class="btn">Editar o time</span></span><span class="btn">Reset State</span></div></div>
+        <div class="blk"><div class="blk-t">Rotina</div>
+          <div class="row"><span class="hl"><span class="mk">1</span><span class="ck on">Hollow</span></span><span class="ck on">1x</span><span class="ck">2x</span><span class="ck">3x</span></div>
+          <div class="g2" style="margin-top:8px;gap:7px 9px">
+            <span class="ck">Kite (ataque à distância com segurança)</span><span class="ck">Ficar seguro (não ataca o chefe)</span>
+            <span class="ck">Conta fraca (anda atrás das fortes) <span class="q">?</span></span><span class="ck">LW</span>
+            <span class="ck">Trocar Courage por Soul Bell</span><span class="ck on">Pegar as quests (Hollow, LW, Super Skill) <span class="q">?</span></span>
+            <span class="ck">Quest de Super Skill depois das runs</span><span class="ck">Iniciar a BC ao terminar</span>
+          </div></div>
+      </div>
+      <div class="ed-foot"><span class="btn">Cancelar</span><span class="btn pri"><svg class="ic"><use href="#i-save"/></svg>Salvar Alterações</span></div>
+    </div></div></div>
+    <figcaption class="caption"><b>Hollow marcado e 1x</b> de exemplo: o Hollow nasce desmarcado. 1 = quantas runs; 2 = o time. O texto “Líder, com N conta(s)” muda para “Membro” nas contas da lista. Nomes fictícios.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Prepare o personagem no jogo.</strong><span>Return Charm na barra (o bot volta a Stone City com ele), montaria com skill de velocidade e poções.</span></div></li>
+    <li><div><strong>Clique no selo HOLLOW da coluna Função, em Contas.</strong><span>Acender um apaga os outros. A aba Hollow ganha a marca EM USO.</span></div></li>
+    <li><div><strong>Marque Hollow em Editar &gt; Hollow e escolha 1x, 2x ou 3x <span class="lstep">1</span>.</strong><span>É o total de runs. Sem <strong>Hollow</strong>, <strong>LW</strong> nem <strong>Quest de Super Skill</strong> marcados, a função termina na hora. O jogo dá a quest do Hollow só 3 vezes por dia: passando disso, a conta continua nas runs, sem quest.</span><span class="ok-line"><svg class="ic"><use href="#i-check"/></svg>Hollow marcado e uma das opções 1x, 2x ou 3x escolhida</span></div></li>
+    <li><div><strong>Monte o time <span class="lstep">2</span>.</strong><span><strong>Em grupo:</strong> clique em <strong>Editar o time</strong>, marque até 4 contas Ativas e sem função e salve. Esta conta vira a líder e, ao iniciar, liga o Hollow nas outras (veja o <a href="#time">tópico 10</a>). <strong>Sozinho:</strong> deixe a lista vazia e escolha a <strong>Conta de reset</strong> em Personagem (<a href="#reset">tópico 07</a>): sem time o jogo não deixa entrar na cave.</span></div></li>
+    <li><div><strong>Confira as teclas em Editar &gt; Teclas, em todas as contas do time.</strong><span>As de BC ou HH (<strong>Ataque</strong>, <strong>Montaria</strong>; <strong>Poção HP</strong> ou <strong>Healing Spell</strong>), mais <strong>Retorno</strong>. Sem o Retorno em alguma conta, o Iniciar recusa e diz quais.</span></div></li>
+    <li><div><strong>Ajuste o resto e clique em Salvar Alterações.</strong><span>Os padrões servem para começar. Cada opção está em <a href="#hollow-ajustes">Ajuste o Hollow</a>.</span></div></li>
+    <li><div><strong>Clique em Iniciar e acompanhe a primeira run.</strong><span>Se alguma conta está com <strong>Pegar as quests</strong> desmarcado, o Iniciar pergunta: <strong>Confirmar</strong> segue como ajudante, <strong>Ativar quests</strong> liga as quests dela.</span><span class="ok-line"><svg class="ic"><use href="#i-check"/></svg>As contas da lista mostram “segue” e o líder; no fim das runs o selo HOLLOW apaga sozinho</span></div></li>
+  </ol>
+  <h3>Time e conta de reset no Hollow</h3>
+  <table class="ref sym">
+    <thead><tr><th>Situação</th><th>Como o time se faz</th><th>Conta de reset</th></tr></thead>
+    <tbody>
+      <tr><td>Líder (tem a lista na aba Time)</td><td data-l="Como o time se faz">No começo de cada run, em Stone City, desfaz o time e convida a lista de novo. Time igual entre runs faz a cave vir sem o Hollow.</td><td data-l="Conta de reset">Não usa.</td></tr>
+      <tr><td>Membro (conta da lista)</td><td data-l="Como o time se faz">Aceita o convite da líder. Não precisa acender selo: a líder liga o Hollow nele ao iniciar. Se a líder cair, espera ela voltar.</td><td data-l="Conta de reset">Não usa.</td></tr>
+      <tr><td>Sozinho (sem lista e fora da lista de outra conta)</td><td data-l="Como o time se faz">Sai do time e chama a conta de reset para formar o time. Sem time o pedido de entrada não passa.</td><td data-l="Conta de reset">Obrigatória. Ela só ajuda: fica de apoio e não luta.</td></tr>
+      <tr><td>Ajudante (<strong>Pegar as quests</strong> desmarcado)</td><td data-l="Como o time se faz">Faz as runs e a cave do LW com o time, sem pegar nem entregar quest e sem ir ao Moon Dragon Village.</td><td data-l="Conta de reset">Como o papel dela (líder, membro ou sozinha).</td></tr>
+    </tbody>
+  </table>
+  <h3>O que o bot faz numa run</h3>
+  <ol class="flow">
+    <li>Descobre onde o personagem está e retoma do ponto certo. Quem já tem a quest vai direto a Clear Water Dam.</li>
+    <li>Em Stone City: prepara, monta o time e, se marcado, troca Courage por Soul Bell.</li>
+    <li>No Moon Dragon Village, o Mystic Believer recebe a quest anterior e dá a do Hollow Demon Ghost.</li>
+    <li>Vai pelo Transport Fay a Clear Water Dam, anda até a porta e entra pela fila, que pode demorar minutos.</li>
+    <li>Dentro da cave: todos se juntam, a líder confere a vida do time e cada um fica no seu ponto.</li>
+    <li>Derrota o Hollow Demon Ghost e volta a Stone City pelo Retorno.</li>
+    <li>Depois das runs: o LW (se marcado), a Super Skill (se marcada) e o fim. Uma volta a mais só entrega a última quest no Mystic Believer.</li>
+  </ol>
+  <table class="ref sym">
+    <thead><tr><th>Se acontecer</th><th>O que o bot faz</th><th>O que você faz</th></tr></thead>
+    <tbody>
+      <tr><td>O personagem morre fora da cave do Hollow (ou dentro da cave do LW)</td><td data-l="O que o bot faz">Desliga a função nessa conta. Ela continua logada, com o motivo na tela.</td><td data-l="O que você faz">Reviva e acenda o selo HOLLOW.</td></tr>
+      <tr><td>Morre dentro da cave do Hollow</td><td data-l="O que o bot faz">Com o Hollow vivo, fica no chão e só aceita o reviver da Fada; o Ok comum o tiraria da cave e ele perderia a quest. Com o Hollow morto, revive sozinho e a run segue.</td><td data-l="O que você faz">Nada. Se o time todo morrer com o Hollow vivo, a função para dentro da cave.</td></tr>
+      <tr><td>A líder caiu</td><td data-l="O que o bot faz">Os membros esperam ela voltar e repetem o trecho.</td><td data-l="O que você faz">Nada.</td></tr>
+      <tr><td>Três falhas seguidas</td><td data-l="O que o bot faz">Para o Hollow.</td><td data-l="O que você faz">Leia o motivo no log, corrija e acenda o selo de novo.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout good"><span class="symbol"><svg class="ic"><use href="#i-check"/></svg></span><p><strong>Cada Iniciar começa do zero.</strong> A etapa e a contagem de runs voltam ao começo ao clicar em Iniciar ou ao acender o selo. Se a conta travou numa etapa, use <strong>Reset State</strong> na aba Hollow: vale na hora, na conta e no grupo dela.</p></div>
+</section>
+
+<!-- 15 HOLLOW AJUSTES -->
+<section class="section" id="hollow-ajustes" data-search="hollow ajustes kite ficar seguro conta fraca lw trocar courage por soul bell pegar as quests quest de super skill iniciar a bc ao terminar fada dano só cura ataques do hollow usar o aoe poções poção de batalha tecla mp hp seguro reset state editar o time">
+  <div class="eco"><svg class="ic"><use href="#i-bolt"/></svg>Hollow</div>
+  <div class="section-head"><span class="num">15</span><div><h2>Ajuste o Hollow</h2><p>Aba <strong>Hollow</strong>: o que a rotina faz, ataques, poções e o HP para lutar. O caminho em si é fixo.</p></div></div>
+  <figure class="mock" aria-label="Editor de conta, aba Hollow: Fada, Ataques do Hollow, Poções, Poções de batalha e HP % seguro para lutar com o Hollow">
+    <div class="mock-top"><i></i><i></i><i></i><span>Editar conta · Hollow · parte de baixo</span></div>
+    <div class="scrollx"><div style="min-width:760px;padding:14px" aria-hidden="true"><div class="ed">
+      <div class="ed-body">
+        <div class="g2">
+          <div class="blk"><div class="blk-t">Fada <span class="q">?</span></div><div class="row"><span class="ck on">Dano</span><span class="ck">Só cura</span></div></div>
+          <div class="blk"><div class="blk-t">Poções</div><div class="g2"><div><span class="lbl">HP <span class="slv">1%</span></span><div class="sl"><i style="width:1%"></i></div></div><div><span class="lbl">MP <span class="slv blue">1%</span></span><div class="sl blue"><i style="width:1%"></i></div></div></div></div>
+        </div>
+        <div class="blk"><div class="blk-t">Ataques do Hollow <span class="q">?</span></div>
+          <div class="g7" style="grid-template-columns:repeat(4,minmax(0,1fr))"><div><span class="lbl">Ataque fraco</span><div class="keyf empty">–</div></div><div><span class="lbl">Ataque forte</span><div class="keyf empty">–</div></div><div><span class="lbl">Ataque 3</span><div class="keyf empty">–</div></div><div><span class="lbl">Ataque 4</span><div class="keyf empty">–</div></div></div>
+          <div style="margin-top:8px"><span class="ck on">Usar o AoE <span class="q">?</span></span></div></div>
+        <div class="g2">
+          <div class="blk"><div class="blk-t">Poções de batalha</div><div class="g2"><div><span class="lbl">HP <span class="slv">1%</span></span><div class="sl"><i style="width:1%"></i></div></div><div><span class="lbl">MP <span class="slv blue">1%</span></span><div class="sl blue"><i style="width:1%"></i></div></div></div>
+            <div class="g2" style="margin-top:8px"><div><span class="lbl">Tecla MP</span><div class="keyf empty">–</div></div><div><span class="lbl">Tecla MP (luta)</span><div class="keyf empty">–</div></div></div></div>
+          <div class="blk"><div class="blk-t">HP % seguro para lutar com o Hollow</div><div><span class="lbl">HP <span class="slv">100%</span></span><div class="sl"><i style="width:100%"></i></div></div></div>
+        </div>
+      </div>
+    </div></div></div>
+    <figcaption class="caption"><b>Valores padrão.</b> Os campos de tecla nascem vazios (tracejados): sem tecla, o bot não usa aquela ação. Esta é a parte de baixo da aba; em cima ficam o Time e a Rotina.</figcaption>
+  </figure>
+  <table class="ref">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td>Hollow · 1x 2x 3x</td><td data-l="Para que serve">Liga o Hollow e define o total de runs.</td><td data-l="Padrão">desmarcado, 1x</td></tr>
+      <tr><td>Kite (ataque à distância com segurança)</td><td data-l="Para que serve">Luta de um ponto próprio da cave, pensado para o ataque à distância.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Ficar seguro (não ataca o chefe)</td><td data-l="Para que serve">A conta fica sentada num ponto seguro, sem atacar o chefe, até a líder liberar. Só vale em quem é membro: a líder e a conta sozinha lutam.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Conta fraca (anda atrás das fortes)</td><td data-l="Para que serve">Só no Hollow. Na rota dentro da cave, esta conta nunca vai na frente: espera uma conta forte abrir caminho, e a forte para e espera se esta ficar para trás. Não é o mesmo que Ficar seguro.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>LW</td><td data-l="Para que serve">Depois das runs, faz a cave do LW: pega a quest no Mystic Believer, vai a Laurel, derrota o Ice Mirror Faerie e entrega. Roda uma vez. Sem <strong>Hollow</strong> marcado, a conta faz só o LW.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Trocar Courage por Soul Bell</td><td data-l="Para que serve">Em Stone City, no Courage Merchant, troca 90 Courage Badge por Soul Bell no começo da run. Com Soul Bell na bolsa, ou sem os 90 Courage Badge, o bot não faz a troca.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Pegar as quests (Hollow, LW, Super Skill)</td><td data-l="Para que serve">Desmarcado, a conta vai só como ajudante: não vai ao Moon Dragon Village e não pega nem entrega quest nenhuma, mas faz as runs e a cave do LW com o time. No Iniciar aparece um aviso para confirmar.</td><td data-l="Padrão">marcado</td></tr>
+      <tr><td>Quest de Super Skill depois das runs</td><td data-l="Para que serve">Compra o Energy Charm no Immortal Lee, em Stone City, e faz a quest no Arcane Warrior. Roda uma vez, só em conta que pega quests.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Iniciar a BC ao terminar</td><td data-l="Para que serve">No fim, a líder troca a função da conta para BC. Sem isto, a função só se desliga.</td><td data-l="Padrão">desmarcado</td></tr>
+      <tr><td>Fada: Dano · Só cura</td><td data-l="Para que serve">Só aparece para personagem da classe Fada.</td><td data-l="Padrão">Dano</td></tr>
+      <tr><td>Ataques do Hollow</td><td data-l="Para que serve">Com alguma tecla preenchida, esta lista substitui inteira os ataques da aba Teclas no Hollow. Toda vazia, valem os da aba Teclas. Assassin: o ataque forte sai na skill com buff da passiva (3ª, 6ª e 9ª); se ele não contar para a passiva, sai a próxima tecla.</td><td data-l="Padrão">vazios</td></tr>
+      <tr><td>Usar o AoE</td><td data-l="Para que serve">Marcado, o AoE entra em toda volta de ataque, inclusive no chefe e em qualquer classe. Só aparece com a tecla AoE preenchida em Teclas.</td><td data-l="Padrão">marcado</td></tr>
+      <tr><td>Poções · HP e MP</td><td data-l="Para que serve">Ao descansar entre as lutas, bebe a poção quando HP ou MP estiver abaixo do valor. A poção de mana só é usada com a tecla preenchida (<strong>Tecla MP</strong>, no bloco Poções de batalha): sem ela, o bot não bebe.</td><td data-l="Padrão">1% (na prática, não bebe)</td></tr>
+      <tr><td>Poções de batalha · HP e MP</td><td data-l="Para que serve">Durante a luta, bebe quando HP ou MP chegar a esse valor ou menos. A <strong>Tecla MP (luta)</strong> é a da poção de mana.</td><td data-l="Padrão">1% (na prática, não bebe)</td></tr>
+      <tr><td>HP % seguro para lutar com o Hollow</td><td data-l="Para que serve">Antes do chefe, cada conta descansa até esse HP, sentada e bebendo poção.</td><td data-l="Padrão">100%</td></tr>
+      <tr><td>Intervalo de ataque e AoE até mana</td><td data-l="Para que serve">Não têm campo na aba Hollow: valem os da aba <a href="#bc-ajustes">Bewitcher Cave</a>.</td><td data-l="Padrão">500 ms · 30%</td></tr>
+      <tr><td>Editar o time · Reset State</td><td data-l="Para que serve">O primeiro abre a aba Time. O segundo volta a etapa e a run ao começo, nesta conta e no grupo dela, sem precisar salvar.</td><td data-l="Padrão">–</td></tr>
+    </tbody>
+  </table>
+  <div class="callout warn"><span class="symbol"><svg class="ic"><use href="#i-alert"/></svg></span><p><strong>O LW pede nível 30 ou mais.</strong> Na Transport Fay de Stone City, o destino aparece como Ancient Laurel Ground e exige nível 30; abaixo disso a conta não teleporta para lá.</p></div>
+</section>
+
+<!-- 16 CWC -->
+<section class="section" id="cwc" data-search="cwc chill wind cave guardiões floating soul fada kite sentado sem atacar líder de fora time stone city moon dragon village black iron mine camp">
+  <div class="eco"><svg class="ic"><use href="#i-bolt"/></svg>CWC</div>
+  <div class="section-head"><span class="num">16</span><div><h2>Farme a CWC</h2><p>A Chill Wind Cave em grupo, saindo de Stone City. O saque do time fica em Dice e cada conta do bot rola o dado sozinha. Uma run: morto o último chefe, a conta fica parada dentro da cave e avisa.</p></div></div>
+  <ol class="steps">
+    <li><div><strong>Prepare o personagem no jogo.</strong><span>Return Charm ou Guild Token na barra, montaria e poções.</span></div></li>
+    <li><div><strong>Acenda o selo CWC em cada conta sua que vai, na tabela Contas.</strong><span>A aba CWC do editor ganha a marca EM USO.</span></div></li>
+    <li><div><strong>Monte o time.</strong><span>Na conta líder, abra Editar &gt; CWC, clique em <strong>Editar o time</strong>, marque as outras contas e salve. Pode levar gente de fora do bot no time. Se o líder for de fora, marque <strong>O líder do time é de fora do bot</strong>.</span></div></li>
+    <li><div><strong>Escolha o que cada conta faz.</strong><span>A Fada escolhe entre só curar de longe, dar dano ou as duas coisas (híbrido). Quem dá dano escolhe: encostado no chefe, kite ou sentado longe sem atacar (para corpo a corpo fraco). Marque também os guardiões que cada conta mata.</span></div></li>
+    <li><div><strong>Salve e clique em Iniciar.</strong><span>Acompanhe a primeira run.</span></div></li>
+  </ol>
+  <table class="ref sym">
+    <thead><tr><th>Ajuste</th><th>Para que serve</th><th>Padrão</th></tr></thead>
+    <tbody>
+      <tr><td>Fada: Só cura · Dano · Híbrido</td><td data-l="Para que serve">Só aparece para personagem da classe Fada. No híbrido, ela ataca e para para curar quem ficar abaixo da barra Começar a curar.</td><td data-l="Padrão">Só cura</td></tr>
+      <tr><td>Guardiões (Earth, Fire, Water, Wood, Metal)</td><td data-l="Para que serve">Os 5 antes do último chefe. A conta líder pega os que ninguém marcou.</td><td data-l="Padrão">nenhum</td></tr>
+      <tr><td>Ataques da CWC</td><td data-l="Para que serve">Vazios, valem os da aba Teclas.</td><td data-l="Padrão">vazios</td></tr>
+      <tr><td>Poções e teclas de MP</td><td data-l="Para que serve">Quando tomar poção, fora e dentro da luta.</td><td data-l="Padrão">HP 60% e MP 40% fora da luta; HP 40% e MP 30% na luta</td></tr>
+      <tr><td>Vida mínima para ir ao chefe</td><td data-l="Para que serve">A conta descansa até chegar nela.</td><td data-l="Padrão">90%</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>A CWC é nova.</strong> Acompanhe de perto as primeiras runs.</p></div>
+</section>
+
+<!-- 17 INICIAR -->
+<section class="section" id="iniciar" data-search="iniciar pausar retomar parar estado rodando parado pausado runs sucessos falhas relogins não foi possível iniciar estas contas vão abrir a bolsa iniciar assim desligar essas e iniciar">
+  <div class="eco"><svg class="ic"><use href="#i-play"/></svg>Acompanhar</div>
+  <div class="section-head"><span class="num">17</span><div><h2>Inicie, pause e pare</h2><p>Tudo num cartão só, no canto inferior esquerdo. Os botões mudam conforme o estado.</p></div></div>
+  <figure class="mock" aria-label="Cartão de controle nos estados Parado, Rodando e Pausado, com os números da sessão e os botões">
+    <div class="mock-top"><i></i><i></i><i></i><span>Cartão de controle · os três estados</span></div>
+    <div class="ui" aria-hidden="true"><div class="grid3" style="gap:12px">
+      <div class="ctl"><div class="ctl-h"><span class="dot off"></span>Parado<small>0 contas</small></div><div class="ctl-g"><div><span>RUNS</span><b>0</b></div><div><span>SUCESSOS</span><b>0</b></div><div><span>FALHAS</span><b>0</b></div><div><span>RELOGINS</span><b>0</b></div></div><div class="ctl-b"><span class="btn go sq"><svg class="ic"><use href="#i-play"/></svg>Iniciar</span></div></div>
+      <div class="ctl"><div class="ctl-h"><span class="dot ok"></span>Rodando<small>3 contas</small></div><div class="ctl-g"><div><span>RUNS</span><b>15</b></div><div><span>SUCESSOS</span><b class="vok">14</b></div><div><span>FALHAS</span><b class="verr">1</b></div><div><span>RELOGINS</span><b>1</b></div></div><div class="ctl-b"><span class="btn sq"><svg class="ic"><use href="#i-pause"/></svg>Pausar</span><span class="btn dan sq glow"><svg class="ic"><use href="#i-stop"/></svg>Parar</span></div></div>
+      <div class="ctl"><div class="ctl-h"><span class="dot warn"></span>Pausado<small>3 contas</small></div><div class="ctl-g"><div><span>RUNS</span><b>15</b></div><div><span>SUCESSOS</span><b class="vok">14</b></div><div><span>FALHAS</span><b class="verr">1</b></div><div><span>RELOGINS</span><b>1</b></div></div><div class="ctl-b"><span class="btn pri sq"><svg class="ic"><use href="#i-play"/></svg>Retomar</span><span class="btn dan sq glow"><svg class="ic"><use href="#i-stop"/></svg>Parar</span></div></div>
+    </div></div>
+    <figcaption class="caption"><b>Parado, Rodando e Pausado.</b> Iniciar é o botão verde; Parar, o vermelho. “N contas” é quantas estão rodando agora, não quantas estão cadastradas. Dados fictícios.</figcaption>
+  </figure>
+  <table class="ref sym">
+    <thead><tr><th>Botão</th><th>O que faz</th><th>Bom saber</th></tr></thead>
+    <tbody>
+      <tr><td>Iniciar</td><td data-l="O que faz">Abre o jogo para cada conta com Ativa ligada (ou usa a janela já aberta), entra e começa a função.</td><td data-l="Bom saber">Antes, confere os ajustes. Se faltar algo, mostra “Não foi possível iniciar:” e a lista.</td></tr>
+      <tr><td>Pausar / Retomar</td><td data-l="O que faz">Congela todas as contas sem sair do jogo. Retomar continua de onde parou.</td><td data-l="Bom saber">Bom para jogar na mão um instante. Os números da sessão continuam.</td></tr>
+      <tr><td>Parar</td><td data-l="O que faz">Encerra o bot em todas as contas. O jogo continua aberto e logado.</td><td data-l="Bom saber">RUNS, SUCESSOS, FALHAS e RELOGINS do cartão voltam a 0. O histórico do dia fica em Estatísticas.</td></tr>
+    </tbody>
+  </table>
+  <h3>Se o Iniciar perguntar algo</h3>
+  <ol class="steps">
+    <li><div><strong>“Não foi possível iniciar:”. Leia a lista.</strong><span>Exemplos: “o jogo não foi encontrado na pasta: …” (refaça o <a href="#primeiro">tópico 03</a>), “Conta '…': senha vazia.”, “Skills de ataque: defina ao menos uma.”, “Montaria: tecla obrigatória não definida.”. Corrija e clique em Iniciar de novo.</span></div></li>
+    <li><div><strong>“Estas contas vão abrir a bolsa e não apagar nada”. Escolha um botão.</strong><span>Vale para contas do APP com limpeza ligada e para contas da HH, quando nenhum item está marcado em <strong>Escolher os itens</strong>. <strong>Iniciar assim</strong> liga tudo como está. <strong>Desligar essas e iniciar</strong> tira a função delas (continuam logando) e liga o resto.</span></div></li>
+    <li><div><strong>“aguarde alguns segundos e tente de novo”.</strong><span>O bot ainda está encerrando contas. Espere e clique de novo.</span></div></li>
+  </ol>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Caiu? O bot religa sozinho.</strong> Ele confere as contas o tempo todo. Se o jogo fechar, travar ou perder a conexão, fecha aquele jogo, abre de novo, entra e a conta volta à função que estava fazendo.</p></div>
+</section>
+
+<!-- 18 ACOMPANHAR -->
+<section class="section" id="acompanhar" data-search="acompanhar painel da conta log ao vivo filtro todas as contas copiar gerar zip dos logs enviar ao suporte limpar ver tudo no log últimas linhas no ar agora alvo vida do alvo">
+  <div class="eco"><svg class="ic"><use href="#i-term"/></svg>Acompanhar</div>
+  <div class="section-head"><span class="num">18</span><div><h2>Acompanhe uma conta e o log</h2><p>Clique na linha da conta para ver o que ela está fazendo agora.</p></div></div>
+  <figure class="mock" aria-label="Painel da conta selecionada: estado, função, números da sessão, últimas linhas e botões">
+    <div class="mock-top"><i></i><i></i><i></i><span>Contas · painel da conta selecionada</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:720px" aria-hidden="true">
+      <div class="pc">
+        <div style="display:flex;flex-direction:column;gap:6px"><b style="font-size:14px">MeuGuerreiro</b><div class="row"><span style="color:var(--dim)">conta_hh02</span><span class="chip">FARM</span></div><div class="row"><span class="dot ok"></span><b>No ar agora</b></div><div class="sp"></div><div><span class="lbl" style="display:inline">Função</span> <b class="vacc">HH (Happiness Hall)</b></div></div>
+        <div><span class="lbl">Nesta sessão do bot</span>
+          <div class="stats"><div><span>Runs</span><b>12</b></div><div><span>Sucesso</span><b class="vok">11</b></div><div><span>Falhas</span><b class="verr">1</b></div><div><span>Relogins</span><b>2</b></div><div><span>No ar há</span><b>2h 05m</b></div><div><span>Última run</span><b>3m 11s</b></div><div><span>Tempo em runs</span><b>38m 12s</b></div><div><span>Run atual</span><b class="vacc">1m 23s</b></div><div><span>Até o boss</span><b class="vacc">41s</b></div></div>
+          <div class="lixo" style="margin-top:7px"><svg class="ic"><use href="#i-trash"/></svg>Escolher os itens… (6 itens para apagar)</div></div>
+        <div style="display:flex;flex-direction:column"><div class="fr"><span class="lbl">Últimas linhas desta conta</span><span class="ed-x">✕</span></div>
+          <div style="font:9.5px/1.7 var(--mono);color:var(--dim)">06:24:09 login concluído<br>06:25:40 entrando na cave<br>06:27:02 boss 1 derrotado</div><div class="sp"></div>
+          <div class="row" style="margin-top:8px"><span class="hl"><span class="mk">2</span><span class="btn"><svg class="ic"><use href="#i-term"/></svg>Ver tudo no log</span></span><span class="btn pri">Editar configuração</span></div></div>
+      </div>
+    </div></div>
+    <figcaption class="caption"><b>Aparece embaixo da tabela</b> quando você clica numa linha. Os números de cave mostram “—” em conta que não está em BC ou HH. Quando a conta tem um alvo, o painel mostra o nome dele e a barra de vida. Em conta que só acompanha um líder, a Função mostra “segue” e o nome do líder. Dados e mensagens ilustrativos.</figcaption>
+  </figure>
+  <figure class="mock" aria-label="Tela Log ao vivo: filtro de conta, botões Copiar, Gerar Zip dos Logs e Limpar, e linhas com hora, personagem e mensagem">
+    <div class="mock-top"><i></i><i></i><i></i><span>BlazesBot · Log ao vivo</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:600px" aria-hidden="true">
+      <div class="ui-head"><div><div class="ui-h">Log ao vivo</div><div class="ui-sub">4 linhas exibidas</div></div><div class="row"><span class="hl"><span class="mk">3</span><span class="sel" style="width:130px">Todas as contas</span></span><span class="hl"><span class="mk">4</span><span class="btn"><svg class="ic"><use href="#i-copy"/></svg>Copiar</span></span><span class="btn"><svg class="ic"><use href="#i-folder"/></svg>Gerar Zip dos Logs</span><span class="btn" style="background:transparent;border-color:transparent">Limpar</span></div></div>
+      <div style="border:1px solid var(--line);border-radius:9px;background:var(--panel)">
+        <div class="logl"><span class="h">06:24:33</span><span class="nk a">MeuGuerreiro</span><span>login concluído</span></div>
+        <div class="logl"><span class="h">06:24:35</span><span class="nk b">MinhaMaga</span><span>entrando na cave</span></div>
+        <div class="logl"><span class="h">06:24:37</span><span class="nk c">Arqueira01</span><span>boss 1 derrotado em 12,4 s</span></div>
+        <div class="logl" style="border-bottom:0"><span class="h">06:24:39</span><span class="nk b">MinhaMaga</span><span>voltando para Stone City</span></div>
+      </div>
+    </div></div>
+    <figcaption class="caption"><b>Cada linha:</b> hora, personagem (cada um com uma cor) e o que aconteceu. Mensagens ilustrativas: o texto real do log é diferente.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Clique numa área vazia da linha da conta, em Contas.</strong><span>Uma barra laranja marca a linha e o painel abre embaixo. Clique de novo para fechar.</span></div></li>
+    <li><div><strong>Clique em Ver tudo no log <span class="lstep">2</span>.</strong><span>Abre o <strong>Log ao vivo</strong> já filtrado nessa conta.</span></div></li>
+    <li><div><strong>Troque o filtro em Todas as contas <span class="lstep">3</span> quando quiser.</strong><span>O log acompanha o fim sozinho. Se você rolar para cima, uma seta mostra quantas linhas novas chegaram.</span></div></li>
+    <li><div><strong>Clique em Copiar <span class="lstep">4</span> e cole na conversa para pedir ajuda.</strong><span>Copia as linhas visíveis. Clique direito copia só uma linha.</span></div></li>
+  </ol>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Limpar só apaga a tela.</strong> O histórico do log continua guardado.</p></div>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Para enviar os logs ao suporte, clique em Gerar Zip dos Logs.</strong> Ele junta tudo num arquivo zip, sem precisar fechar o bot, e abre a pasta com o zip já selecionado. Pode levar alguns minutos; o botão mostra “Gerando zip…” e só faz um zip por vez. Se faltar espaço no disco, o bot avisa quanto precisa e não gera. O zip leva também os pontos de mobs que o seu bot aprendeu, sem nenhum dado de conta.</p></div>
+</section>
+
+<!-- 19 RESULTADOS -->
+<section class="section" id="resultados" data-search="estatísticas runs hoje taxa de sucesso tempo médio tempo rodando preparação cronômetro histórico de dias anteriores quedas histórico de quedas mortes histórico de mortes morreu motivo print copiar relatório abrir a pasta 3 dias voltou a ficar online">
+  <div class="eco"><svg class="ic"><use href="#i-chart"/></svg>Acompanhar</div>
+  <div class="section-head"><span class="num">19</span><div><h2>Veja estatísticas, quedas e mortes</h2><p>O rendimento do dia por personagem, e tudo o que derrubou o jogo ou matou um personagem nos últimos 3 dias.</p></div></div>
+  <figure class="mock" aria-label="Tela Estatísticas: seletor de personagem, quatro cronômetros, cartões do dia e a tabela Histórico de dias anteriores">
+    <div class="mock-top"><i></i><i></i><i></i><span>BlazesBot · Estatísticas</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:640px" aria-hidden="true">
+      <div class="ui-head"><div class="ui-h">Estatísticas</div><span class="sel" style="width:170px">MeuGuerreiro (37 runs)</span></div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-bottom:8px"><div class="blk"><span class="lbl">Tempo rodando (hoje)</span><b class="vacc" style="font-size:17px">3h 12m 8s</b></div><div class="blk"><span class="lbl">Preparação (run atual)</span><b class="vok" style="font-size:17px">38s</b></div><div class="blk"><span class="lbl">Tempo total (run atual)</span><b class="vacc" style="font-size:17px">1m 24s</b></div><div class="blk"><span class="lbl">Tempo até o boss (run atual)</span><b class="vacc" style="font-size:17px">42s</b></div></div>
+      <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-bottom:12px">
+        <div class="blk"><span class="lbl">Runs hoje</span><b>37</b></div>
+        <div class="blk"><span class="lbl">Sucesso hoje</span><b class="vok">35</b></div>
+        <div class="blk"><span class="lbl">Falhas hoje</span><b class="verr">2</b></div>
+        <div class="blk"><span class="lbl">Taxa de sucesso</span><b>95%</b><div style="height:3px;margin-top:5px;border-radius:2px;background:var(--line)"><div style="width:95%;height:3px;border-radius:2px;background:var(--ok)"></div></div></div>
+        <div class="blk"><span class="lbl">T. médio hoje</span><b>3m 11s</b></div>
+      </div>
+      <div class="blk-t">Histórico de dias anteriores</div>
+      <table class="t" style="border:1px solid var(--line);border-radius:9px;background:var(--panel)">
+        <thead><tr><th>DIA</th><th>RUNS</th><th>SUCESSO</th><th>FALHAS</th><th>TEMPO ATÉ BOSS</th><th>TEMPO MÉDIO</th><th>TEMPO RODANDO</th></tr></thead>
+        <tbody>
+          <tr><td>2026-09-28</td><td><b>41</b></td><td><b class="vok">39</b></td><td><b class="verr">2</b></td><td>1m 32s</td><td>3m 5s</td><td><b>5h 48m 12s</b></td></tr>
+          <tr><td>2026-09-27</td><td><b>36</b></td><td><b class="vok">36</b></td><td>0</td><td>1m 29s</td><td>2m 58s</td><td><b>6h 2m 40s</b></td></tr>
+        </tbody>
+      </table>
+    </div></div>
+    <figcaption class="caption">Escolha o personagem no seletor. Abaixo dos cartões mostrados aqui, a tela tem mais cartões: tempos da última run, total das runs e da preparação de hoje, placar da sessão e contadores de pacotes de Courage, itens do dado e falhas por motivo. Dados fictícios.</figcaption>
+  </figure>
+  <figure class="mock" aria-label="Tela Histórico de quedas: seletor de conta, botões Copiar relatório e Abrir a pasta, e uma queda na linha do tempo com a miniatura do print">
+    <div class="mock-top"><i></i><i></i><i></i><span>BlazesBot · Quedas</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:640px" aria-hidden="true">
+      <div class="ui-head"><div><div class="ui-h">Histórico de quedas</div><div class="ui-sub" style="max-width:300px">Toda vez que o jogo cai, o bot religa sozinho e anota aqui o que aconteceu. Guardamos os últimos 3 dias.</div></div>
+        <div class="row"><span class="sel" style="width:130px">Todas as contas</span><span class="hl"><span class="mk">1</span><span class="btn"><svg class="ic"><use href="#i-copy"/></svg>Copiar relatório</span></span><span class="btn"><svg class="ic"><use href="#i-folder"/></svg>Abrir a pasta</span></div></div>
+      <div style="padding-left:12px;border-left:2px solid var(--err)">
+        <div class="queda"><span class="ico"><svg class="ic"><use href="#i-bolt"/></svg></span>
+          <div><div style="font-size:10px"><b class="vacc">Hoje, 05:09:20</b> — conta <b>conta_hh02</b> (MeuGuerreiro)</div><b style="display:block;margin:3px 0;font-size:11.5px">O jogo perdeu a conexão com o servidor.</b><span style="color:var(--dim);font-size:10px">Estava indo até o chefe, em Happiness Hall Visitor Room (288, 138).</span><div style="margin-top:6px"><span class="chip" style="font-family:var(--mono)">run 27 · religou sozinho (relogin #1)</span></div><span style="display:block;margin-top:6px;color:var(--ok);font-size:10px">Voltou a ficar online às 05:09:58, rodando HH (38 s depois).</span></div>
+          <div class="thumb"></div></div>
+      </div>
+    </div></div>
+    <figcaption class="caption">A miniatura só existe quando o jogo perdeu a conexão. Dados fictícios.</figcaption>
+  </figure>
+  <ol class="steps">
+    <li><div><strong>Clique em Copiar relatório <span class="lstep">1</span> para mandar ao suporte.</strong><span>Copia tudo, com os detalhes técnicos. <strong>Abrir a pasta</strong> mostra os prints.</span></div></li>
+  </ol>
+  <table class="ref sym">
+    <thead><tr><th>Tela</th><th>O que mostra</th><th>Como usar</th></tr></thead>
+    <tbody>
+      <tr><td>Estatísticas</td><td data-l="O que mostra">Cronômetros (tempo rodando hoje, preparação, total e até o boss), runs e sucesso de hoje, taxa de sucesso, tempos e o <strong>Histórico de dias anteriores</strong>, com o tempo rodando de cada dia.</td><td data-l="Como usar">Só aparecem personagens com run ou com tempo rodando hoje. Relogins não ficam aqui: veja o cartão de controle ou o painel da conta.</td></tr>
+      <tr><td>Quedas</td><td data-l="O que mostra">Hora, conta, motivo em palavras simples, o que o personagem fazia e onde, se religou sozinho e a que horas voltou a ficar online.</td><td data-l="Como usar">Clique na miniatura para ver o print grande (<kbd>Esc</kbd> ou um clique fecha). A lista carrega ao abrir a tela.</td></tr>
+      <tr><td>Mortes</td><td data-l="O que mostra">Hora, conta, onde morreu (“Morreu na BC”, “Morreu na HH” ou “Morreu no modo APP”), o que o personagem fazia e, quase sempre, o print do momento.</td><td data-l="Como usar">Mesmos botões das Quedas: seletor de conta, <strong>Copiar relatório</strong> e <strong>Abrir a pasta</strong>. Guarda os últimos 3 dias.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout good"><span class="symbol"><svg class="ic"><use href="#i-check"/></svg></span><p><strong>Motivos que você pode ver:</strong> “O jogo fechou sozinho”, “A janela do jogo desapareceu”, “O jogo perdeu a conexão com o servidor”, “O jogo congelou e parou de responder”, “O jogo parou de receber os comandos do bot”, “O jogo fechou durante o login”, “Ficou sozinha no spot e o bot a tirou do jogo”. Em todos, o bot religa sozinho.</p></div>
+</section>
+
+<!-- 20 CLIENTE -->
+<section class="section" id="cliente" data-search="cliente e diagnóstico pasta do jogo testar venda amostrar cliques conferir modelos de exclusão proteção das senhas criptografia de senha resolução validada status gerar zip dos logs fps 60 30 horário pet bug fix atualizar atualização versão nova idioma tema claro escuro">
+  <div class="eco"><svg class="ic"><use href="#i-monitor"/></svg>Acompanhar</div>
+  <div class="section-head"><span class="num">20</span><div><h2>Use Cliente e diagnóstico</h2><p>Onde está o jogo, fps e pet bug, se a senha está protegida e ferramentas para testar sem rodar o farm. Para escolher a pasta do jogo, veja o <a href="#primeiro">tópico 03</a>.</p></div></div>
+  <figure class="mock" aria-label="Bloco Diagnóstico: cartões de proteção das senhas, resolução e status, e as ferramentas de teste">
+    <div class="mock-top"><i></i><i></i><i></i><span>BlazesBot · Cliente e diagnóstico · Diagnóstico</span></div>
+    <div class="scrollx"><div class="ui" style="min-width:640px" aria-hidden="true">
+      <div class="ui-head"><div><div class="ui-h" style="font-size:14px">Diagnóstico</div><div class="ui-sub">Conta: conta_bc01</div></div><span class="btn"><svg class="ic"><use href="#i-folder"/></svg>Gerar Zip dos Logs</span></div>
+      <div class="g3" style="margin-bottom:9px">
+        <div class="blk"><span class="lbl">Proteção das senhas</span><b style="font-size:10.5px">Ativa: senhas protegidas pelo Windows…</b></div>
+        <div class="blk"><span class="lbl">Resolução validada</span><b>1024x768</b></div>
+        <div class="blk"><span class="lbl">Status do bot</span><b class="row"><span class="dot off"></span>Parado</b></div>
+      </div>
+      <div class="g3">
+        <div class="blk"><b style="font-size:11px">Testar venda (conta selecionada)</b><p style="margin:5px 0 0;color:var(--dim);font-size:9.5px">Testa só a venda: o personagem vai até o vendedor e vende. O bot precisa estar parado e o personagem já em Stone City.</p></div>
+        <div class="blk"><b style="font-size:11px">Amostrar cliques (ponto atual)</b><p style="margin:5px 0 0;color:var(--dim);font-size:9.5px">Testa pontos de clique em volta do NPC ou da entrada onde o personagem está.</p></div>
+        <div class="blk hl"><b style="font-size:11px">Conferir modelos de exclusão</b><p style="margin:5px 0 0;color:var(--dim);font-size:9.5px">Tira uma foto da sua bolsa e marca o que seria apagado, sem apagar nada.</p></div>
+      </div>
+    </div></div>
+    <figcaption class="caption"><b>As ferramentas agem na conta selecionada</b> na tabela Contas. Destaque: a conferência segura antes de ligar a limpeza.</figcaption>
+  </figure>
+  <table class="ref sym">
+    <thead><tr><th>Item</th><th>O que faz</th><th>Quando usar</th></tr></thead>
+    <tbody>
+      <tr><td>Proteção das senhas</td><td data-l="O que faz">“Ativa” = suas senhas ficam protegidas pelo Windows e só valem no seu usuário deste computador.</td><td data-l="Quando usar">Se aparecer “Indisponível”, o bot não consegue guardar senha neste computador.</td></tr>
+      <tr><td>Resolução validada</td><td data-l="O que faz">Sempre mostra 1024x768: é a base do bot, não a do seu jogo agora.</td><td data-l="Quando usar">Só informativo.</td></tr>
+      <tr><td>Testar Venda</td><td data-l="O que faz">Vai ao vendedor e vende. Enquanto roda, o próprio cartão vira o botão de cancelar.</td><td data-l="Quando usar">Para conferir o Slot inicial sem rodar a cave. Personagem em Stone City.</td></tr>
+      <tr><td>Conferir modelos de exclusão</td><td data-l="O que faz">Abre uma imagem da bolsa com o que seria apagado, sem apagar nada.</td><td data-l="Quando usar">Com o bot parado, o jogo desta conta aberto e o personagem já no jogo, com o Inventário com tecla no jogo. Mostra só o que você marcou na lista do APP.</td></tr>
+      <tr><td>Gerar Zip dos Logs</td><td data-l="O que faz">Junta os logs num zip e abre a pasta com o zip selecionado.</td><td data-l="Quando usar">Quando o suporte pedir seus logs. Funciona com o bot rodando e pode levar alguns minutos. O mesmo botão existe em <a href="#acompanhar">Log ao vivo</a>.</td></tr>
+      <tr><td>Rodar o jogo a 60 fps · 60 fps também em segundo plano</td><td data-l="O que faz">Ao clicar em <strong>Salvar</strong> com a caixa ligada, aplica nos jogos abertos e depois em cada login. O segundo, com a janela atrás de outra, mantém ~50-60 fps em vez de 10, ao custo de ~4x mais processador por jogo.</td><td data-l="Quando usar">Para voltar a 30 fps, desligue, salve e reabra o jogo.</td></tr>
+      <tr><td>Horário de 30 FPS · Das … às …</td><td data-l="O que faz">Entre as duas horas, todas as janelas do jogo rodam a 30 FPS; fora delas, voltam ao de sempre. Vem com 22:00 às 08:00 e pode atravessar a meia-noite.</td><td data-l="Quando usar">Para poupar o computador à noite. A troca acontece sozinha, em até 1 minuto, e as horas só valem com a caixa ligada.</td></tr>
+      <tr><td>Pet bug: Fix 1 · Fix 2 · Fix 3</td><td data-l="O que faz">Correções contra a queda do jogo causada por pet de outro jogador com textura defeituosa. Ao salvar, os ligados são aplicados nos jogos abertos.</td><td data-l="Quando usar">Deixe o Fix 1 (recomendado) ligado. O Fix 2 também vem ligado, mas o bot passa a achar que o pet continua invocado e não o chama de volta sozinho. O Fix 3 é experimental e vem desligado.</td></tr>
+      <tr><td>PT-BR · EN · ES e sol/lua (barra do topo)</td><td data-l="O que faz">Idioma da tela e tema claro ou escuro.</td><td data-l="Quando usar">As linhas de log novas saem no idioma escolhido.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>As ferramentas só funcionam com o bot parado.</strong> Com ele rodando, o cartão mostra “Pare o bot primeiro”; sem conta escolhida, “Selecione uma conta na aba Contas”.</p></div>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-down"/></svg></span><p><strong>Versão nova do BlazesBot.</strong> Ao abrir, e a cada 5 minutos, o bot confere se há versão nova. Havendo, aparece uma faixa verde abaixo da barra do topo, com <strong>Atualizar agora</strong> e <strong>Atualizar depois</strong>, e um botão verde com seta na barra. O bot continua rodando. Ao atualizar, as contas param, o BlazesBot fecha e abre de novo sozinho; suas contas e configurações ficam. “Atualizar depois” esconde a faixa até você reabrir o BlazesBot; o botão verde continua lá.</p></div>
+</section>
+
+<!-- 21 PROBLEMAS -->
+<section class="section" id="problemas" data-search="desconectou deslogou kick travou bug nao abre nao entra vendeu equipamento client conectando servidor problema erro não funciona solução sintoma bot parado nada acontece não loga senha errada conta desativada caiu reconectando dc relog farm desligado selo apagou parado na porta tecla repetida limpeza não apaga seguidor não aparece slot não consigo remover desativar hollow lw retorno return charm ajudante quest soul bell sem time selo apagou">
+  <div class="eco"><svg class="ic"><use href="#i-help"/></svg>Ajuda</div>
+  <div class="section-head"><span class="num">21</span><div><h2>Resolva um problema</h2><p>Ache o sintoma, veja a causa provável e faça a correção indicada.</p></div></div>
+  <table class="ref sym">
+    <thead><tr><th>O que você vê</th><th>Causa provável</th><th>O que fazer</th></tr></thead>
+    <tbody>
+      <tr><td>O bot diz que está rodando e o personagem não faz nada</td><td data-l="Causa provável">BlazesBot aberto sem administrador, ou tecla diferente da do jogo.</td><td data-l="O que fazer">Reabra o <strong>BlazesBot.exe</strong> respondendo <strong>Sim</strong>. Confira a aba <a href="#teclas">Teclas</a>.</td></tr>
+      <tr><td>O jogo não abre quando clico em Iniciar</td><td data-l="Causa provável">A pasta do Talisman Online está vazia, errada ou não foi salva.</td><td data-l="O que fazer">Abra <strong>Cliente e diagnóstico</strong>, clique em <strong>Procurar</strong>, escolha a pasta do Talisman Online e clique em <strong>Salvar</strong>. Deve aparecer “Configuração do cliente salva.”</td></tr>
+      <tr><td>“Não foi possível iniciar:”</td><td data-l="Causa provável">A pasta do jogo está errada, a senha de uma conta ativa ou uma tecla obrigatória de BC/HH; o mesmo nick em duas contas; ou, no time com macro própria, um seguidor sem tecla.</td><td data-l="O que fazer">Leia a lista, corrija o que ela aponta e inicie de novo.</td></tr>
+      <tr><td>“Não foi possível iniciar:” com “Conta '…': senha vazia.”</td><td data-l="Causa provável">Conta ativa sem senha gravada (a coluna Senha mostra “nova”).</td><td data-l="O que fazer">Digite a senha na coluna <strong>Senha</strong> ou desligue <strong>Ativa</strong>.</td></tr>
+      <tr><td>Bolinha vermelha em “Conectando…” que não sai</td><td data-l="Causa provável">Servidor diferente do seu na tabela.</td><td data-l="O que fazer">Escolha o seu servidor na coluna <strong>Servidor</strong>.</td></tr>
+      <tr><td>“CONTA DESATIVADA: o servidor recusou a conta … 5 vezes”</td><td data-l="Causa provável">Usuário ou senha errados. O bot desistiu para não arriscar bloqueio.</td><td data-l="O que fazer">Digite a senha certa na coluna <strong>Senha</strong> e aperte <kbd>Enter</kbd>. Ligue <strong>Ativa</strong> de novo.</td></tr>
+      <tr><td>Bolinha vermelha: “Caiu. O bot está reconectando (tentativa 1)”</td><td data-l="Causa provável">O jogo caiu ou travou.</td><td data-l="O que fazer">Nada: o bot religa sozinho. O motivo fica em <a href="#resultados">Quedas</a>.</td></tr>
+      <tr><td>O selo BC ou HH apagou sozinho</td><td data-l="Causa provável">Conta de reset inválida, sem tecla simples para a lista de amigos no jogo, ou BC sem Retorno e sem Guild Token.</td><td data-l="O que fazer">Procure no log “Farm de … DESLIGADO nesta conta:” e o motivo. Corrija e acenda o selo de novo.</td></tr>
+      <tr><td>O selo HOLLOW apagou sozinho</td><td data-l="Causa provável">Terminou: o Hollow faz de 1 a 3 runs, segue para o LW e a Super Skill se marcados, e então a função se desliga. Ou o personagem morreu fora da cave do Hollow, ou houve 3 falhas seguidas.</td><td data-l="O que fazer">Se terminou, nada: a conta fica logada. Senão, leia o motivo no log, corrija e acenda o selo de novo.</td></tr>
+      <tr><td>“O Hollow não começa: … sem a tecla do Return Charm”</td><td data-l="Causa provável">Alguma conta do time está sem a tecla <strong>Retorno</strong>. O Guild Token não vale: a recarga é de 10 minutos.</td><td data-l="O que fazer">Preencha <strong>Retorno</strong> em Editar &gt; Teclas nas contas citadas e inicie de novo.</td></tr>
+      <tr><td>A conta do Hollow fica na porta da cave e não entra</td><td data-l="Causa provável">Sem time o jogo não deixa entrar. Sozinha, falta a <strong>Conta de reset</strong>, ou ela não está no ar.</td><td data-l="O que fazer">Escolha a Conta de reset em Personagem e deixe a conta de apoio logada (<a href="#reset">tópico 07</a>), ou monte o time na aba Time.</td></tr>
+      <tr><td>Da segunda run em diante o boss não está lá</td><td data-l="Causa provável"><strong>Conta de reset</strong> em “Nenhuma (sem reset de time)”.</td><td data-l="O que fazer">Siga o <a href="#reset">tópico 07</a>.</td></tr>
+      <tr><td>No log: “Não montei time com o reseter; NÃO vou entrar na cave”</td><td data-l="Causa provável">O convite à conta de reset falhou.</td><td data-l="O que fazer">Confira no jogo a tecla da lista de amigos e se a conta de apoio está no ar. O bot tenta de novo na volta seguinte.</td></tr>
+      <tr><td>O bot vendeu meu equipamento ou minhas poções</td><td data-l="Causa provável"><strong>Slot inicial</strong> (BC) ou <strong>Vender a partir do slot</strong> (HH) baixo demais.</td><td data-l="O que fazer">Guarde o que importa nos primeiros espaços e ponha o slot logo depois deles. Teste com <strong>Testar Venda</strong> em Cliente e diagnóstico.</td></tr>
+      <tr><td>A conta ficou parada na porta da cave</td><td data-l="Causa provável">A conta de reset não está no ar.</td><td data-l="O que fazer">Deixe a conta de apoio ativa e logada. O farm segue sozinho quando ela volta.</td></tr>
+      <tr><td>A conta de apoio não aparece, ou aparece cinza</td><td data-l="Causa provável">Está desligada, com BC, HH ou APP ligado, ou ainda não logou.</td><td data-l="O que fazer">Ligue <strong>Ativa</strong>, apague o selo BC, HH ou APP e faça ela logar uma vez (ou digite o nick).</td></tr>
+      <tr><td>“A tecla X já está em …”</td><td data-l="Causa provável">A mesma tecla em duas ações.</td><td data-l="O que fazer">Clique no campo que piscou, aperte <kbd>Esc</kbd> e volte ao primeiro.</td></tr>
+      <tr><td>A limpeza não apaga nada</td><td data-l="Causa provável">Nenhum item marcado, Inventário sem tecla no jogo, “Limpar a bolsa a cada” em 0.</td><td data-l="O que fazer">Confira os quatro pontos em <a href="#lixo">Limpe a bolsa</a>.</td></tr>
+      <tr><td>O líder do APP não ataca, só revida</td><td data-l="Causa provável">A opção <strong>Atacar só com (juntos)</strong> está acima do número de contas do time que estão no spot.</td><td data-l="O que fazer">Entre com as outras contas ou baixe o número (1 = sempre atacar).</td></tr>
+      <tr><td>O seguidor não aparece em Contas do time</td><td data-l="Causa provável">Está inativo, com função ligada ou no time de outro líder.</td><td data-l="O que fazer">Desligue os selos e <strong>Ativar o modo APP (macro independente)</strong> nele. Salve.</td></tr>
+      <tr><td>Não consigo desativar ou remover uma conta</td><td data-l="Causa provável">Ela é a conta de reset de outra conta ativa.</td><td data-l="O que fazer">Troque antes a <strong>Conta de reset</strong> da outra conta.</td></tr>
+      <tr><td>Ao clicar em Gerar Zip dos Logs: “Sem espaço no disco para o zip dos logs…”</td><td data-l="Causa provável">O disco não tem espaço livre para o zip mais uma folga de 500 MB.</td><td data-l="O que fazer">Libere espaço (ou apague logs antigos) e clique de novo. A mensagem diz quanto precisa e quanto há.</td></tr>
+      <tr><td>O editor não fecha com <kbd>Esc</kbd></td><td data-l="Causa provável">É de propósito, para não perder o que você digitou.</td><td data-l="O que fazer">Use <strong>Salvar alterações</strong>, <strong>Cancelar</strong> ou o <strong>✕</strong>.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><span class="symbol"><svg class="ic"><use href="#i-info"/></svg></span><p><strong>Não achou o seu caso?</strong> Abra o <strong>Log ao vivo</strong>, filtre a conta, clique em <strong>Copiar</strong> e envie ao suporte junto com o <strong>Copiar relatório</strong> de Quedas (ou de Mortes, se o personagem morreu). Se o suporte pedir os arquivos, use <strong>Gerar Zip dos Logs</strong>.</p></div>
+</section>
+
+<!-- 22 FAQ -->
+<section class="section" id="faq" data-search="dúvidas perguntas frequentes faq hollow lw quest ajudante super skill">
+  <div class="eco"><svg class="ic"><use href="#i-help"/></svg>Ajuda</div>
+  <div class="section-head"><span class="num">22</span><div><h2>Perguntas frequentes</h2><p>Respostas curtas para as dúvidas mais comuns.</p></div></div>
+  <div class="faq">
+    <details open><summary>Onde escolho se a conta faz BC, HH, Hollow, CWC ou APP?</summary><p>Na tabela <strong>Contas</strong>, coluna <strong>Função</strong>: clique no selo. Ele liga a função escolhida e desliga as outras. A caixa <strong>Ativar o modo APP (macro independente)</strong>, na aba APP, mostra o mesmo estado do selo APP, mas não desliga BC nem HH: prefira o selo. No editor, a aba da função ligada ganha a marca EM USO.</p></details>
+    <details><summary>Preciso ter login e senha antes de clicar em Adicionar conta?</summary><p>Não. O botão cria uma linha vazia. Depois digite o login e a senha direto na tabela, apertando <kbd>Enter</kbd> em cada um.</p></details>
+    <details><summary>O APP apaga itens assim que eu ligo?</summary><p>Não. Só apaga os itens que você marcou em <strong>Escolher os itens…</strong>, e só na volta indicada em <strong>Limpar a bolsa a cada</strong>. Com 0, nunca apaga.</p></details>
+    <details><summary>A conta de reset é uma por cave?</summary><p>Não. É uma por conta, escolhida em <strong>Personagem &gt; Conta de reset</strong>, e vale para BC, HH e para o Hollow sozinho.</p></details>
+    <details><summary>O Hollow roda sem parar, como a BC?</summary><p>Não. Ele faz as runs escolhidas (1x, 2x ou 3x), segue para o LW e para a quest de Super Skill se você marcou, e a função se desliga sozinha. A conta continua logada. Para fazer de novo, acenda o selo HOLLOW.</p></details>
+    <details><summary>Só uma conta do meu time precisa pegar a quest do Hollow?</summary><p>Não precisa ser só uma: cada conta pega a sua. O jogo dá a quest do Hollow 3 vezes por dia. Em uma conta que só ajuda, desmarque <strong>Pegar as quests (Hollow, LW, Super Skill)</strong> na aba Hollow: ela faz as runs e a cave do LW com o time, sem pegar nem entregar quest.</p></details>
+    <details><summary>Posso trocar a função com o bot rodando?</summary><p>Pode. A conta troca no próximo ponto seguro. Se estiver no meio de uma run de cave, aquela run é perdida.</p></details>
+    <details><summary>Parar fecha o jogo?</summary><p>Não. O jogo continua aberto e logado. No próximo <strong>Iniciar</strong>, o bot usa a mesma janela.</p></details>
+    <details><summary>Onde fica a minha senha?</summary><p>Guardada protegida pelo Windows, só funciona neste computador e neste usuário. Ela nunca é mostrada de volta: a tabela exibe apenas ••••.</p></details>
+    <details><summary>O que é o Grupo?</summary><p>Só um rótulo para organizar a tabela. Não é time nem party, e o bot não muda nada por causa dele.</p></details>
+    <details><summary>Por quanto tempo as quedas e as mortes ficam guardadas?</summary><p>Os últimos 3 dias, nas telas <strong>Quedas</strong> e <strong>Mortes</strong>.</p></details>
+    <details><summary>Como mando meus logs para o suporte?</summary><p>Em <strong>Log ao vivo</strong> ou em <strong>Cliente e diagnóstico</strong>, clique em <strong>Gerar Zip dos Logs</strong>. O bot cria o zip sem precisar fechar e abre a pasta com o arquivo selecionado. Mande esse arquivo.</p></details>
+    <details><summary>Como atualizo o BlazesBot?</summary><p>Quando houver versão nova, aparece uma faixa verde abaixo da barra do topo. Clique em <strong>Atualizar agora</strong>: as contas param, o BlazesBot se atualiza e abre de novo sozinho, mantendo suas contas e configurações. Se não quiser agora, clique em <strong>Atualizar depois</strong>; o botão verde da barra continua lá.</p></details>
+    <details><summary>Dá para usar o bot em outro idioma?</summary><p>Sim: PT-BR, EN ou ES no seletor da barra do topo. Alguns textos, como esta ajuda, continuam em português.</p></details>
+  </div>
+</section>
+
+<div class="no-results" id="none" role="status" aria-live="polite" hidden>Nenhum tópico encontrado. Tente:
+  <div><button class="ghost" type="button">reset</button><button class="ghost" type="button">macro</button><button class="ghost" type="button">lixo</button><button class="ghost" type="button">senha</button><button class="ghost" type="button">caiu</button></div>
+</div>
+
+<section class="endcard" id="fim">
+  <div><h2>Faça um teste acompanhado</h2><p>Na primeira run, olhe o painel da conta e o log até o fim. Depois deixe o bot seguir sozinho.</p></div>
+  <a href="#trilha"><svg class="ic"><use href="#i-arrow"/></svg>Voltar à trilha de 10 minutos</a>
+</section>
+</main>
+</div>
+<footer class="footer">BlazesBot · Central de ajuda · As ilustrações reproduzem a tela do bot, com dados fictícios · Use “Imprimir” para salvar em PDF.</footer>
+</div>
+
+<script>
+(function(){
+  var q=document.getElementById('q'),none=document.getElementById('none'),fim=document.getElementById('fim');
+  var secs=[].slice.call(document.querySelectorAll('main .section'));
+  var links=[].slice.call(document.querySelectorAll('.side nav a'));
+  var norm=function(s){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();};
+  var idx=secs.map(function(s){return norm(s.textContent+' '+(s.dataset.search||''));});
+  function filtrar(){
+    var termos=norm(q.value.trim()).split(/\s+/).filter(Boolean),n=0;
+    secs.forEach(function(s,i){var ok=termos.every(function(w){return idx[i].indexOf(w)>-1;});s.hidden=!ok;n+=ok;});
+    links.forEach(function(a){var s=document.getElementById(a.hash.slice(1));a.hidden=!!(s&&s.hidden);});
+    // Cabeçalho de grupo sem nenhum link visível também some.
+    [].forEach.call(document.querySelectorAll('.side nav .navgroup'),function(g){
+      var el=g.nextElementSibling,vis=false;
+      while(el&&!el.classList.contains('navgroup')){if(!el.hidden)vis=true;el=el.nextElementSibling;}
+      g.hidden=!vis;
+    });
+    none.hidden=n>0;fim.hidden=termos.length>0;
+    if(termos.length&&n){var prim=secs.filter(function(s){return !s.hidden;})[0];prim.scrollIntoView({block:'start'});}
+  }
+  q.addEventListener('input',filtrar);
+  none.querySelectorAll('button').forEach(function(b){b.addEventListener('click',function(){q.value=b.textContent;filtrar();q.focus();});});
+  document.addEventListener('keydown',function(e){if(e.key==='/'&&document.activeElement!==q&&!e.ctrlKey&&!e.metaKey){e.preventDefault();q.focus();}if(e.key==='Escape'&&document.activeElement===q&&q.value){q.value='';filtrar();}});
+  links.forEach(function(a){a.addEventListener('click',function(){if(q.value){q.value='';filtrar();}});});
+  if('IntersectionObserver' in window){
+    var obs=new IntersectionObserver(function(items){
+      var vis=items.filter(function(i){return i.isIntersecting;});
+      if(!vis.length)return;
+      var id=vis[0].target.id;
+      links.forEach(function(a){var on=a.hash==='#'+id;a.classList.toggle('active',on);if(on){a.setAttribute('aria-current','true');if(window.innerWidth<=760)a.scrollIntoView({block:'nearest',inline:'nearest'});}else a.removeAttribute('aria-current');});
+    },{rootMargin:'-12% 0px -78% 0px'});
+    secs.forEach(function(s){obs.observe(s);});
+  }
+  // Passar o mouse, focar ou tocar num passo acende o número correspondente na ilustração.
+  secs.forEach(function(s){
+    var mks=[].slice.call(s.querySelectorAll('.mk'));
+    if(!mks.length)return;
+    s.querySelectorAll('.steps>li').forEach(function(li,i){
+      var acender=function(){mks.forEach(function(m){var on=m.textContent===String(i+1);m.classList.remove('lit');if(on){void m.offsetWidth;m.classList.add('lit');}});};
+      li.tabIndex=0;
+      ['mouseenter','focusin','click'].forEach(function(ev){li.addEventListener(ev,acender);});
+    });
+  });
+  document.getElementById('imprimir').addEventListener('click',function(){window.print();});
+  // Na impressão, abre as perguntas fechadas e depois as fecha de novo.
+  window.addEventListener('beforeprint',function(){document.querySelectorAll('details').forEach(function(d){d.dataset.f=d.open?'':'1';d.open=true;});});
+  window.addEventListener('afterprint',function(){document.querySelectorAll('details[data-f="1"]').forEach(function(d){d.open=false;});});
+})();
+</script>
+</body>
+</html>

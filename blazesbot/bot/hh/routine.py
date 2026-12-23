@@ -59,21 +59,25 @@ from enum import Enum, auto
 
 from ...config import CAVE_HH, MODO_FADA_DA_HH
 from ...core import catador, esconder_jogadores, logmodo
-from ...core.vision import capture_window, find_template
-from .. import mural
-from ..context import (
-    BotContext,
-    StopRequested,
-)
+from ...core.caixas_do_reviver import ok_da_caixa_de_reviver
+from ...core.client_gate import reset_success_log_for_run
+from ...core.loot_do_boss import catar_os_cadaveres
+from ...core.pet import invocar_se_caiu
+from ...core.rota import RAIO_DA_AREA
+from ...core.vision import capture_window
+from .. import caminho_do_jogo, mana_da_cave, mural, pedido_de_entrada, zoom_do_minimapa
+from ..context import BotContext, FarmDesligado, StopRequested
 from ..esconder import EsconderOsJogadores
 from ..espera_do_reseter import esperar_o_reseter
 from ..navegacao import Navigator
-from ..rotina_de_cave import RotinaDeCave
+from ..rotina_de_cave import UMA_HORA_SEM_FECHAR_RUN, RotinaDeCave
 from ..team import TeamService
-from . import bosses, mapa_hh
+from . import bosses, dupla, mapa_hh
 from .combate import CombateHH
-from .entrada import EntradaDaHH
+from .cura_entre_bosses import CuraEntreBosses, PocaoNaPorta
+from .entrada import EntradaDaHH, etapa_conferida
 from .manutencao import ManutencaoDaHH
+from .mob_ocioso import alvo_parado_da_hh
 from .ponto_do_boss import VETOS_ANTES_DE_DESISTIR, do_trecho, verificar_morte_do_boss
 from .progresso import ProgressoDaCave
 from .vendedor import VendedorDaHH
@@ -81,10 +85,6 @@ from .vendedor import VendedorDaHH
 # ---------------------------------------------------------------------------
 # Tempos e tetos
 # ---------------------------------------------------------------------------
-
-# Teto da tentativa de chegar na porta da cave. A viagem passa por dois painéis
-# de arredores e um teleporte; acima disto algo está errado de verdade.
-MAX_SEGUNDOS_ATE_A_PORTA = 10 * 60.0
 
 # Teto da rajada de tentativas de entrar. UMA HORA, e é o número do BC.
 #
@@ -98,15 +98,14 @@ MAX_SEGUNDOS_NA_PORTA = 1 * 60 * 60.0
 
 # Entre uma tentativa de entrada e a seguinte. É o RESTO do orçamento da
 # disputa, não um gasto: a tentativa em si (dois cliques mais a confirmação
-# curta) é que leva o tempo. Mesmo valor do BC.
-ENTRE_TENTATIVAS_DE_ENTRAR = 0.025
+# curta) é que leva o tempo. 0,025 -> 0,02 em 12/11/2026 (usuário): os 20 ms
+# do CaveEnter do FaustoBot. Ganho NÃO medido; ver `docs/decisoes/hh.md`.
+ENTRE_TENTATIVAS_DE_ENTRAR = pedido_de_entrada.ENTRE_PEDIDOS
 
-# De quantas em quantas tentativas escrever uma linha no log.
-#
-# Sem isto a disputa enche o log com uma linha por tentativa -- são milhares por
-# hora. Com isto o log continua dizendo "estou tentando", que é a informação que
-# interessa, sem afogar todo o resto.
-TENTATIVAS_POR_LINHA_DE_LOG = 15
+# De quanto em quanto tempo a disputa escreve uma linha no log. Era a cada 15
+# tentativas; com o ClientGate isso dava uma linha a cada ~3 s (773 em 37 min,
+# 13/11/2026). Por tempo, o volume não cresce com a cadência; a linha traz N e T.
+SEGUNDOS_ENTRE_LINHAS_DA_DISPUTA = pedido_de_entrada.SEGUNDOS_ENTRE_LINHAS_DA_DISPUTA
 
 # Teto de um trecho de waypoints até um boss. O trecho mais longo tem 22
 # waypoints; com montaria isso é bem menos de um minuto.
@@ -115,12 +114,9 @@ MAX_SEGUNDOS_POR_TRECHO = 5 * 60.0
 # Quanto esperar entre estados DENTRO da cave.
 #
 # Curto de propósito: lá dentro os mobs vêm atrás, e folga de tempo é dano
-# tomado. Fora da cave não há pressa.
+# tomado. Fora: 0,15 s como a BC (era 0,4 sem medição; hh.md, 07/11/2026).
 PASSO_DENTRO_DA_CAVE = 0.05
-PASSO_FORA_DA_CAVE = 0.4
-
-# Quantas voltas do laço sem sair do estado antes de desconfiar.
-VOLTAS_ANTES_DE_RECUPERAR = 3
+PASSO_FORA_DA_CAVE = 0.15
 
 # Quanto esperar, num ponto de batalha, para a flag de combate LIGAR.
 #
@@ -160,13 +156,8 @@ ENTRE_TENTATIVAS_DE_SAIR = 1.0
 TOLERANCIA_DO_PONTO = 15
 
 
-# O botão "Pick up all" da janela de loot, achado por template.
-#
-# É ELE, E SÓ ELE, que autoriza o clique esquerdo do catador: esquerdo na cena
-# 3D faz o personagem ANDAR, e andar no ponto do boss é sair da rota. Mesmo
-# template e mesmo limiar da BC -- o botão é do jogo, não da cave.
-TEMPLATE_PICK_UP_ALL = "btn_pick_up_all.png"
-LIMIAR_DO_PICK_UP_ALL = 0.85
+# O botão "Pick up all" (template, limiar, busca) mora em `core/catador.py`
+# desde 30/09/2026 (T3-05): era a mesma cópia da BC, já divergida.
 
 
 class State(Enum):
@@ -184,8 +175,7 @@ class State(Enum):
 
 # Estados que acontecem DENTRO da instância, com os mobs vindo atrás.
 ESTADOS_DENTRO_DA_CAVE = frozenset({
-    State.PREPARAR_DENTRO, State.ATE_O_BOSS, State.BOSS, State.SAIR,
-})
+    State.PREPARAR_DENTRO, State.ATE_O_BOSS, State.BOSS, State.SAIR})
 
 
 class HHRoutine(RotinaDeCave):
@@ -198,19 +188,27 @@ class HHRoutine(RotinaDeCave):
 
     NOME = "HH"
     CAVE = CAVE_HH
+    TETO_SEM_FECHAR_RUN = UMA_HORA_SEM_FECHAR_RUN
     LARGADA = "largada da HH"
     PASSO_DENTRO = PASSO_DENTRO_DA_CAVE
     PASSO_FORA = PASSO_FORA_DA_CAVE
     ESTADO_INICIAL = State.SITUAR
     ESTADO_DE_RECUPERAR = State.RECUPERAR
     ESTADOS_DENTRO_DA_CAVE = ESTADOS_DENTRO_DA_CAVE
+    ESTADOS_DE_BOSS = frozenset({State.BOSS})   # e o último trecho: ver a base
 
     def __init__(self, ctx: BotContext) -> None:
         self.ctx = ctx
         self.nav = Navigator(ctx, mapa_hh)
         self.combat = CombateHH(ctx, self.nav)
+        self.pocao_na_porta = PocaoNaPorta(ctx)
+        self.cura = CuraEntreBosses(ctx, self.combat,
+                                    self._matar_ate_sair_de_batalha)
         # Rollbacks seguidos no trecho atual. Ver `_do_boss`.
-        self._vetos_de_rollback = 0
+        self._vetos_de_rollback, self.fui_buscar = 0, ""   # ver `bosses.resolver_o_silencio`
+        self._boss_caiu = False   # lido em `_lutar_no_ponto`, usado no veredito
+        self._onde_a_luta_acabou: tuple[int, int] | None = None   # idem
+        self._recuar_no_trecho = False   # ver `_rota_pelo_boss_anterior`
         # LIGA O PORTÃO DA MONTARIA NO COMBATE, e esta linha faltava.
         #
         # Em batalha o jogo RECUSA montar, e o portão insiste sem teto. Sem esta
@@ -265,7 +263,7 @@ class HHRoutine(RotinaDeCave):
         # `_run_em_andamento`), lidos e escritos em seis lugares sem nenhum que
         # declarasse "a run começou" ou "acabou" -- e foi dessa dispersão que
         # nasceu o `IndexError` em SITUAR de 05/09/2026.
-        self.progresso = ProgressoDaCave(len(mapa_hh.TRECHOS_DOS_BOSSES))
+        self.progresso = ProgressoDaCave(len(mapa_hh.TRECHOS_DOS_BOSSES), f"data/hh_progresso/{ctx.account_login}.json")
         self._voltas_no_estado = 0
         self._ultimo_estado: State | None = None
         # Se a morte desta vez já foi contada no placar.
@@ -294,6 +292,22 @@ class HHRoutine(RotinaDeCave):
 
     def _a_cada_volta(self) -> None:
         self._contar_a_volta()
+        pos = self.ctx.memory.position()   # fora da cave não se cura: `_do_recuperar`
+        self.nav.cuidar_da_vida_no_trajeto = mapa_hh.posicao_esta_na_caixa_da_hh(pos)
+
+    def _janela_de_venda(self):
+        return self.vendedor
+
+    def _fora_da_rota(self) -> bool | None:
+        """Etapa "longe" (nem dentro, nem na porta, nem depois do teleporte) e
+        fora de Stone City. Nome ilegível não decide."""
+        from ...core.stone_city import esta_em_stone_city
+
+        pos, nome = self.ctx.memory.position(), caminho_do_jogo.nome_do_lugar(self.ctx)
+        if not nome:
+            return None
+        return (mapa_hh.etapa_pelo_lugar(nome, pos) == mapa_hh.ETAPA_LONGE
+                and not esta_em_stone_city(pos, nome))
 
     def _guard(self) -> None:
         """A parada e a queda respondem ENTRE estados, sempre."""
@@ -305,9 +319,9 @@ class HHRoutine(RotinaDeCave):
         """Quantas voltas seguidas no mesmo estado.
 
         Um estado que não avança não é erro por si -- a porta da cave é
-        disputada e repetir ali é o normal. O contador existe para o log poder
-        dizer "estou há N voltas em ENTRAR", que é a diferença entre "está
-        tentando" e "está travado".
+        disputada e repetir ali é o normal. Hoje o contador só serve para o
+        aviso de HH sem conta de reset sair uma vez por estado
+        (`_garantir_o_time`). (S11-03: prometia um log que não existe.)
         """
         if self.state is self._ultimo_estado:
             self._voltas_no_estado += 1
@@ -315,14 +329,15 @@ class HHRoutine(RotinaDeCave):
             self._voltas_no_estado = 0
             self._ultimo_estado = self.state
 
-    def _ir_para(self, estado: State, motivo: str = "") -> None:
+    def _ir_para(self, estado: State, motivo: str = "", *args: object) -> None:
         if motivo:
-            self.ctx.log.info("HH: %s", motivo)
+            self.ctx.log.info("HH: " + motivo, *args)
         self.state = estado
 
-    def _falhar(self, mensagem: str,
+    def _falhar(self, mensagem: str, *args: object,
                 proximo: State = State.RECUPERAR) -> None:
-        self.ctx.log.warning("HH: %s", mensagem)
+        self.ctx.log.warning("HH: " + mensagem, *args)
+        self._falhou = True   # a bolinha amarela: `RotinaDeCave._apurar_o_problema`
         self.state = proximo
 
     # ==================================================================
@@ -346,20 +361,20 @@ class HHRoutine(RotinaDeCave):
         funciona de qualquer lugar. Bloquear por falta de nome seria trocar uma
         viagem a mais por uma conta parada.
         """
-        ctx = self.ctx
+        ctx, self.nav._exigir_montaria = self.ctx, True  # relogin/RECUPERAR: monta
         pos = ctx.memory.position()
         if pos is None:
             ctx.log.info("HH: sem leitura de posição; aguardando para me situar")
             ctx.tick(1.0)
             return
 
-        etapa = mapa_hh.etapa_pelo_lugar(ctx.memory.location(), pos)
+        etapa = etapa_conferida(ctx, pos, self.progresso.em_andamento)  # o LW é igual
 
         if etapa == mapa_hh.ETAPA_DENTRO:
             self._retomar_dentro_da_cave(pos)
             return
 
-        self._ir_para(State.PREPARAR, f"{etapa} ({pos}); preparando")
+        self._ir_para(State.PREPARAR, "%s (%s); preparando", etapa, pos)
 
     def _retomar_dentro_da_cave(self, pos: tuple[int, int]) -> None:
         """Já estou dentro: descobre por qual trecho continuar.
@@ -401,17 +416,15 @@ class HHRoutine(RotinaDeCave):
             if self.progresso.acabou():
                 self._ir_para(
                     State.SAIR,
-                    f"de volta DENTRO da cave em {pos}; os "
-                    f"{self.progresso.total} trechos já estão "
-                    f"feitos -- o que falta é sair")
+                    "de volta DENTRO da cave em %s; os %s trechos já estão feitos -- o que falta é sair",
+                    pos, self.progresso.total)
                 return
 
             rotulo = mapa_hh.TRECHOS_DOS_BOSSES[self.progresso.trecho][0]
             self._ir_para(
                 State.PREPARAR_DENTRO,
-                f"de volta DENTRO da cave em {pos}; a run continua no trecho do "
-                f"{rotulo} ({self.progresso.feitos} de "
-                f"{self.progresso.total} já feitos)")
+                "de volta DENTRO da cave em %s; a run continua no trecho do %s (%s de %s já feitos)",
+                pos, rotulo, self.progresso.feitos, self.progresso.total)
             return
 
         melhor, menor = 0, float("inf")
@@ -428,8 +441,8 @@ class HHRoutine(RotinaDeCave):
         # exatamente o que o preparo resolve. E ele começa curando.
         self._ir_para(
             State.PREPARAR_DENTRO,
-            f"já estou DENTRO da cave em {pos}; retomando no trecho do "
-            f"{rotulo} (waypoint a {menor:.0f} unidades)")
+            "já estou DENTRO da cave em %s; retomando no trecho do %s (waypoint a %.0f unidades)",
+            pos, rotulo, menor)
 
     # ==================================================================
     # PREPARAR -- pet, buffs, poção, cap, montaria
@@ -496,31 +509,27 @@ class HHRoutine(RotinaDeCave):
         (dois painéis e um teleporte) para chegar onde já se está.
         """
         ctx = self.ctx
-        etapa = mapa_hh.etapa_pelo_lugar(
-            ctx.memory.location(), ctx.memory.position())
+        pos = ctx.memory.position()
+        etapa = mapa_hh.etapa_pelo_lugar(caminho_do_jogo.nome_do_lugar(ctx), pos)
 
-        if etapa == mapa_hh.ETAPA_NA_PORTA:
-            if self.ui.garantir_coordenada_da_entrada():
-                self._vender_e_limpar_na_largada()
-                self._conferir_o_pet_na_porta()
-                self._ir_para(State.ENTRAR, "já estou na porta")
-                return
-
-        # O TELEPORTE DA FAY SÓ SE EU AINDA NÃO PASSEI POR ELE: estando onde
-        # ela deposita, ou mais perto, quem responde é o NOME do lugar e não o
-        # X e Y. Refazer o teleporte dali levaria o personagem de volta para
-        # Stone City, para LONGE da cave. Ver `docs/decisoes/hh.md` §17.
-        if etapa not in (mapa_hh.ETAPA_NA_VIZINHANCA, mapa_hh.ETAPA_NA_PORTA):
-            if not self.ui.viajar_para_a_hh():
-                self._falhar("não consegui viajar para a HH", State.RECUPERAR)
-                return
+        # NA PORTA OU PERTO DELA SÓ SE VOLTA À PORTA (usuário, 31/10/2026): a falha
+        # tenta de novo DAQUI, nunca pelos arredores do teleporte nem pela Fay.
+        if etapa in (mapa_hh.ETAPA_NA_PORTA, mapa_hh.ETAPA_PERTO_DA_CAVE):
+            chegou = self.ui.voltar_para_a_porta(pos)
         else:
-            ctx.log.info(
-                "HH: %s -- pulo o teleporte da Fay e vou direto pelos "
-                "arredores", etapa)
-
-        if not self.ui.ir_ate_o_npc_da_hh():
-            self._falhar("não cheguei na porta da cave", State.RECUPERAR)
+            # O TELEPORTE DA FAY SÓ SE EU AINDA NÃO PASSEI POR ELE: estando onde
+            # ela deposita, ou mais perto, quem responde é o NOME do lugar e não o
+            # X e Y. Refazer o teleporte dali levaria o personagem de volta para
+            # Stone City, para LONGE da cave. Ver `docs/decisoes/hh.md` §17.
+            if etapa != mapa_hh.ETAPA_NA_VIZINHANCA:
+                # A FAY SÓ EXISTE EM STONE CITY: fora dela, pedra de volta ou desliga.
+                self._voltar_a_rota_na_largada()
+                if not self.ui.viajar_para_a_hh():
+                    self._falhar("não consegui viajar para a HH")
+                    return
+            chegou = self.ui.ir_ate_o_npc_da_hh()
+        if not chegou:
+            self._falhar("%s: não cheguei na porta da cave", etapa)
             return
 
         self._vender_e_limpar_na_largada()
@@ -595,7 +604,7 @@ class HHRoutine(RotinaDeCave):
 
           * TETO DE UMA HORA em vez de cinco minutos. Desistir devolve o
             personagem ao começo do ciclo sem ter feito nada.
-          * CONFIRMAÇÃO CURTA (0,25 s, ver `entrada.TETO_DA_ENTRADA`) em vez de
+          * CONFIRMAÇÃO CURTA (0,12 s, ver `entrada.TETO_DA_ENTRADA`) em vez de
             dois segundos. Enquanto o bot esperava, ninguém estava tentando.
           * VOLTAR À COORDENADA quando o personagem deriva. Fora do ponto de
             conversa todo clique erra o NPC, e cada erro empurra mais.
@@ -611,10 +620,11 @@ class HHRoutine(RotinaDeCave):
         if not self._garantir_o_time():
             return
 
+        reset_success_log_for_run(ctx)
         self.ui.preparar_entrada()
         comeco = time.time()
         limite = comeco + MAX_SEGUNDOS_NA_PORTA
-        tentativa = 0
+        tentativa, proxima_linha = 0, comeco + SEGUNDOS_ENTRE_LINHAS_DA_DISPUTA
 
         # REAFIRMA A TECLA PRESA -- o mesmo que o BC faz antes de cada
         # tentativa de entrada. Tecla fisicamente presa repete sozinha, e
@@ -631,7 +641,7 @@ class HHRoutine(RotinaDeCave):
                 segurar=ctx.key_down, soltar=ctx.key_up, log=ctx.log):
             while time.time() < limite:
                 self._guard()
-                tentativa += 1
+                tentativa += self.ui.pedido.ultimos or 1   # pedidos, não voltas (Rajada)
 
                 # ANTES DE CLICAR: ainda estou onde a cave pode ser aberta?
                 pos = ctx.memory.position()
@@ -653,13 +663,15 @@ class HHRoutine(RotinaDeCave):
                         pos, mapa_hh.PONTO_DA_ENTRADA
                 ) > mapa_hh.PRECISAO_NO_PONTO_DA_ENTRADA:
                     self.ui.garantir_coordenada_da_entrada()
+                    self.ui.pedido.esquecer()   # andou: refaz o Interact
                     continue
 
+                self.pocao_na_porta.cuidar(comeco)   # bebe em paralelo, sem esperar
                 # `False` = a MECÂNICA falhou (o diálogo não abriu, o clique não
                 # pegou). `True` = os dois cliques saíram e o pedido foi feito.
                 cliques_sairam = self.ui.tentar_entrar_na_hh()
 
-                if self.ui.esperar_entrar():
+                if not self.ui.pedido.enviou and self.ui.esperar_entrar():
                     ctx.log.info(
                         "DENTRO da HH na tentativa %s (%.0fs de disputa)",
                         tentativa, time.time() - comeco)
@@ -673,17 +685,17 @@ class HHRoutine(RotinaDeCave):
                 if not cliques_sairam:
                     self.ui.registrar_falha_de_entrada()
 
-                if tentativa % TENTATIVAS_POR_LINHA_DE_LOG == 0:
+                if time.time() >= proxima_linha:
+                    proxima_linha = time.time() + SEGUNDOS_ENTRE_LINHAS_DA_DISPUTA
                     ctx.log.info(
                         "Ainda do lado de fora da HH depois de %s tentativas "
                         "(%.0fs). A instância deve estar cheia; continuo.",
                         tentativa, time.time() - comeco)
 
-                ctx.tick(ENTRE_TENTATIVAS_DE_ENTRAR)
+                self.ui.pedido.pausar()   # `ENTRE_TENTATIVAS_DE_ENTRAR`
 
         self._falhar(
-            f"não entrei na HH em {MAX_SEGUNDOS_NA_PORTA / 60:.0f} min "
-            f"({tentativa} tentativas)", State.ATE_A_PORTA)
+            "não entrei na HH em %.0f min (%s tentativas)", MAX_SEGUNDOS_NA_PORTA / 60, tentativa, proximo=State.ATE_A_PORTA)
 
     def _entrou(self) -> None:
         """Dentro. No modo solo, o time é desfeito AQUI.
@@ -694,11 +706,21 @@ class HHRoutine(RotinaDeCave):
         torna o tempo por run comparável entre uma volta e outra.
         """
         ctx = self.ctx
+        # O CRONÔMETRO DO PREPARO começa aqui e congela no `begin_run`.
+        ctx.stats.begin_preparo()
         # ENTRADA NOVA, INSTÂNCIA NOVA: os quatro bosses estão vivos de novo.
         self.progresso.entrei_na_cave()
+        self.nav._exigir_montaria = True  # dentro, a montaria volta (ver `_saiu`)
         # E UM ID DE RUN NO JSON DE DEV, como no BC: é o que agrupa os registros
         # desta ida à cave. Faltava -- todo registro da HH saía com `id_run` nulo.
         logmodo.nova_run(ctx.account_login)
+        # ZOOM DO MINIMAPA NO PADRÃO, como a BC faz na entrada. A navegação
+        # converte coordenada em pixel por uma escala medida NAQUELE zoom; com
+        # outro zoom o clique cai além do alvo, dentro da parede, e o personagem
+        # não sai do lugar sem erro nenhum. Faltava aqui: medido em 25/10/2026
+        # num testador (1920x1080) preso 15 min entre (274,190) e (280,172), e o
+        # log nunca mostrou "Zoom do minimapa padronizado".
+        zoom_do_minimapa.padronizar(self.ctx)
 
         if ctx.settings.hh.modo_do_reset != MODO_FADA_DA_HH:
             # SOLO: a conta de reset já cumpriu o papel dela. Desfazer agora é o
@@ -726,14 +748,14 @@ class HHRoutine(RotinaDeCave):
         A ORDEM, E POR QUE ELA É ESTA
         =================================================================
 
-            1. CURAR    -- primeiro, porque buff em personagem que vai morrer é
-                           buff desperdiçado
-            2. BUFFS    -- com a vida já cheia
-            3. PET      -- e é AQUI que ele é invocado. A porta só OLHA (ver
+            1. PET      -- e é AQUI que ele é invocado. A porta só OLHA (ver
                            `_conferir_o_pet_na_porta`): invocar é desmontar, e
                            fora da cave não se desmonta
-            4. COMIDA   -- por último, porque o cronômetro dela começa a valer
-                           daqui (ver `PetFeeder`)
+            2. COMIDA   -- o cronômetro dela começa a valer daqui (`PetFeeder`)
+            3. CURAR    -- antes dos buffs, porque buff em personagem que vai
+                           morrer é buff desperdiçado
+            4. BUFFS    -- com a vida já cheia
+            4b. MANA    -- conta marcada senta até 100%, por último (gasta-se acima)
             5. MONTAR   -- e é AQUI que os cronômetros da run começam
 
         É a ordem da BC, ponto por ponto. O usuário pediu a checagem de pet em
@@ -772,33 +794,33 @@ class HHRoutine(RotinaDeCave):
         # andar, e a pé o personagem não chega no boss. Regra medida.
         if not mapa_hh.acabei_de_entrar(ctx.memory.position()):
             ctx.log.info(
-                "HH: retomando no meio da cave -- só garanto a montaria. Buff, "
+                "HH: retomando no meio da cave -- só garanto pet e montaria. Buff, "
                 "poção e comida ficam para a próxima entrada.")
-            self.nav.garantir_montaria_para_andar("atravessar a cave")
+            self._montar_para_andar("atravessar a cave")
             ctx.stats.begin_run()
             self.progresso.a_run_comecou()
             rotulo = mapa_hh.TRECHOS_DOS_BOSSES[self.progresso.trecho][0]
-            self._ir_para(State.ATE_O_BOSS, f"seguindo para o {rotulo}")
+            self._ir_para(State.ATE_O_BOSS, "seguindo para o %s", rotulo)
             return
 
         self.nav.destravar_ao_entrar("entrada na HH")   # 0. DESTRAVAR
 
-        # 1 e 2. VIDA E BUFFS.
-        self.combat.curar_ao_entrar()
-        self.combat.apply_buffs()
-
-        # 3. PET.
+        # 1. PET.
         if ctx.settings.pet.summon_on_login:
             self.combat.ensure_pet()
 
-        # 4. COMIDA DO PET. Exige estar a pé, e a pé fora da cave é o que a
-        #    regra proíbe. Se a hora passou lá fora, ela é dada agora -- a
-        #    cadência não escorrega porque o `PetFeeder` ancora no vencimento.
+        # 2. COMIDA DO PET (a pé; o `PetFeeder` ancora no vencimento).
         self.combat.feed_pet()
+
+        # 3 e 4. VIDA E BUFFS; 4b. MANA (conta marcada) por último: o preparo
+        #    acima gasta mana.
+        self.combat.curar_ao_entrar()
+        self.combat.apply_buffs()
+        mana_da_cave.na_largada(ctx, self.NOME)
 
         # 5. MONTARIA. O portão INSISTE até confirmar: dentro da cave não se
         #    anda a pé, porque a pé não se chega no boss.
-        self.nav.garantir_montaria_para_andar("atravessar a cave")
+        self._montar_para_andar("atravessar a cave")
 
         # A RUN PASSA A CONTAR AQUI, e começa mesmo que algo acima tenha
         # falhado: amarrar a contagem ao sucesso do preparo faria a run com
@@ -806,9 +828,10 @@ class HHRoutine(RotinaDeCave):
         ctx.stats.begin_run()
         self.progresso.a_run_comecou()
 
+        self.pocao_na_porta.relatar()
         rotulo = mapa_hh.TRECHOS_DOS_BOSSES[self.progresso.trecho][0]
         self._ir_para(State.ATE_O_BOSS,
-                      f"preparo feito; indo para o {rotulo}")
+                      "preparo feito (HP %.0f%%); indo para o %s", ctx.snapshot().hp_pct, rotulo)
 
     def _garantir_o_time(self) -> bool:
         """Monta o time de reset, se houver conta configurada.
@@ -834,7 +857,9 @@ class HHRoutine(RotinaDeCave):
         #
         # E ESTA LINHA JÁ DERRUBOU O BOT, com `in_team()` numa `@property`.
         # Ver `docs/decisoes/hh.md` §19.
-        if self.team.estado_do_time is True:
+        # ... a menos que a última saída tenha FALHADO: aí o time é o da run
+        # anterior, e `montar_time` sai dele antes (S11-04).
+        if self.team.estado_do_time is True and not self.team._saida_falhou:
             return True
 
         # O PORTÃO DO RESETER -- único ponto de trava da HH, e AQUI porque este
@@ -848,7 +873,7 @@ class HHRoutine(RotinaDeCave):
         if self.team.montar_time():
             return True
 
-        self._falhar(f"não consegui montar time com {nick}", State.RECUPERAR)
+        self._falhar("não consegui montar time com %s", nick)
         return False
 
     # ==================================================================
@@ -856,11 +881,11 @@ class HHRoutine(RotinaDeCave):
     # ==================================================================
 
     def _do_ate_o_boss(self) -> None:
-        """Percorre o trecho atual. Sem montaria, limpa os mobs pelo caminho.
+        """Percorre o trecho atual, montado, sem parar para limpar mobs.
 
-        A LIMPEZA A PÉ VEM DO BOT EM LUA e a razão é dele: montado o personagem
-        não para, então limpar só faz sentido a pé. `limpar_mobs_a_cada = 0`
-        desliga.
+        A LIMPEZA A PÉ SAIU (25/10/2026, decisão do usuário): a HH anda sempre
+        montada até o boss, e montado o personagem não para. O que sobra é a
+        passagem bloqueada (`_ao_chegar_no_waypoint`), que só age em combate.
         """
         ctx = self.ctx
         rotulo, caminho, ponto = mapa_hh.TRECHOS_DOS_BOSSES[self.progresso.trecho]
@@ -876,7 +901,7 @@ class HHRoutine(RotinaDeCave):
         # apontar para o lugar errado exatamente quando ela é necessária.
         ctx.apply_camera()
 
-        self.nav.garantir_montaria_para_andar(f"trecho do {rotulo}")
+        self._montar_para_andar(f"trecho do {rotulo}")
 
         # POR QUAL WAYPOINT COMEÇAR -- e quase nunca é o primeiro. O trecho é
         # REFEITO sempre que a run volta para cá (boss longe do ponto, rollback,
@@ -885,7 +910,10 @@ class HHRoutine(RotinaDeCave):
         # cima das paredes da mansão -- medido em 08/09/2026. `comecar_em` em vez
         # de FATIAR: a rota inteira preserva o waypoint anterior, candidato do
         # destravamento. Ver `docs/decisoes/hh.md` §16.
-        onde = mapa_hh.onde_retomar(ctx.memory.position(), caminho)
+        if self._recuar_no_trecho:
+            caminho, onde = self._rota_pelo_boss_anterior(caminho)
+        else:
+            caminho, onde = self._rota_ate_o_trecho(caminho)
         if onde.indice > 0:
             ctx.log.info("HH: retomando o trecho do %s pelo waypoint %s/%s -- %s",
                          rotulo, onde.indice + 1, len(caminho), onde.motivo)
@@ -893,11 +921,11 @@ class HHRoutine(RotinaDeCave):
         if not self.nav.seguir_rota(caminho,
                                     max_seconds=MAX_SEGUNDOS_POR_TRECHO,
                                     comecar_em=onde.indice,
-                                    ao_chegar=self._ao_chegar_no_waypoint):
-            self._falhar(f"não cheguei no {rotulo}", State.RECUPERAR)
+                                    ao_chegar=dupla.com_parada(ctx, self._ao_chegar_no_waypoint)):
+            self._recuar_no_trecho = True
+            self._falhar("não cheguei no %s", rotulo)
             return
-
-        self._limpar_os_mobs_do_caminho(rotulo)
+        self._recuar_no_trecho = False
 
         # DESMONTA ANTES DE LUTAR: montado o jogo recusa as skills.
         #
@@ -907,6 +935,57 @@ class HHRoutine(RotinaDeCave):
         self.nav.ensure_dismounted(permitir_em_batalha=True)
         ctx.log.info("HH: no ponto do %s (%s)", rotulo, ponto)
         self._ir_para(State.BOSS)
+
+    def _rota_pelo_boss_anterior(self, caminho: tuple) -> tuple[tuple, mapa_hh.Retomada]:
+        """Trecho que FALHOU recomeça do ponto do boss anterior.
+
+        Regra do usuário (25/10/2026, a escada do trecho 3): o waypoint 1 do
+        Green Robmaster fica no pé da escada; um lag largou a `conta01` no canto
+        ao lado dela, a 5 unidades do waypoint 2, de onde nenhum clique chega
+        à escada -- 42 min presa repetindo o mesmo ciclo. Quem destrava é
+        voltar ao último waypoint do trecho anterior e refazer o trecho desde
+        o waypoint 1. Vale para todo trecho com boss antes.
+        """
+        trecho = self.progresso.trecho
+        if trecho == 0:
+            return self._rota_ate_o_trecho(caminho)
+        anterior = mapa_hh.TRECHOS_DOS_BOSSES[trecho - 1][1][-1]
+        self.ctx.log.info("HH: o trecho falhou na volta anterior -- recomeço do "
+                          "ponto do boss anterior %s", anterior.pos)
+        return (anterior,) + caminho, mapa_hh.Retomada(
+            0, 0.0, "recuo pelo ponto do boss anterior", None)
+
+    def _rota_ate_o_trecho(self, caminho: tuple) -> tuple[tuple, mapa_hh.Retomada]:
+        """O trecho atual -- ou, LONGE DELE, a cave inteira até ele.
+
+        Quem morre no meio da run revive na ENTRADA, e o trecho em andamento
+        continua sendo o mesmo (`_retomar_dentro_da_cave`). Só que o waypoint
+        mais perto do trecho 4 fica a ~410 unidades da entrada, do outro lado
+        das paredes: o minimapa ia em linha reta, travava em (148, 58) e o
+        ciclo ATE_O_BOSS -> RECUPERAR -> SITUAR girou 17+ minutos (log do Zé,
+        25/10/2026). Os trechos são ENCADEADOS (o fim de um é o começo do
+        seguinte), então a rota de verdade é refazer os anteriores andando --
+        os bosses deles já estão mortos, o reset só vem na saída.
+
+        A régua é `rota.RAIO_DA_AREA`: acima dela "o bot está fora da rota".
+        Abaixo (o normal, chegando do boss anterior a ~35) nada muda. E é
+        GEOMETRIA a cada volta, não bandeira: preso no caminho, a volta
+        seguinte acha de novo o trecho anterior mais perto.
+        """
+        pos = self.ctx.memory.position()
+        onde = mapa_hh.onde_retomar(pos, caminho)
+        feitos = self.progresso.trecho
+        if feitos == 0 or onde.distancia <= RAIO_DA_AREA:
+            return caminho, onde
+        inteiro = tuple(wp for _r, trecho, _p in
+                        mapa_hh.TRECHOS_DOS_BOSSES[:feitos + 1] for wp in trecho)
+        pela_cave = mapa_hh.onde_retomar(pos, inteiro)
+        if pela_cave.distancia >= onde.distancia:
+            return caminho, onde
+        self.ctx.log.info(
+            "HH: longe do trecho atual (%s); refaço a rota da cave desde os "
+            "trechos já feitos -- %s", onde.motivo, pela_cave.motivo)
+        return inteiro, pela_cave
 
     def _ao_chegar_no_waypoint(self, waypoint: tuple[int, int]) -> None:
         """Nos pontos que costumam ter mob barrando, limpa ANTES de seguir.
@@ -950,65 +1029,17 @@ class HHRoutine(RotinaDeCave):
             ctx.log.warning(
                 "HH: limpeza da passagem falhou (segue a run): %s", exc)
 
-    def _limpar_os_mobs_do_caminho(self, rotulo: str) -> None:
-        """A PÉ, limpa os mobs que vieram atrás. Montado, não faz nada.
-
-        =================================================================
-        VEM DO BOT EM LUA, E A RAZÃO É DELE
-        =================================================================
-
-        `travelPath` limpa a cada 3 passos quando `MOUNT ~= "ON"` e não limpa
-        nada montado -- *"com montaria ON o char nao para: so mata nos bosses"*.
-        A decisão está certa: montado o personagem atravessa, e atravessar é o
-        que torna a run curta.
-
-        A PÉ é outra história: sem montaria o trem de mobs alcança, e chegar no
-        boss com quatro mobs somando dano por trás é o que perde a run.
-
-        `limpar_mobs_a_cada = 0` desliga -- é o modo "confio na montaria".
-
-        NUNCA DERRUBA A RUN. Limpar é prevenção; levantar aqui custaria a
-        instância já gasta.
-        """
-        ctx = self.ctx
-        a_cada = ctx.settings.hh.limpar_mobs_a_cada
-        if a_cada <= 0:
-            return
-        if ctx.memory.is_mounted():
-            # Montado o personagem não para -- e parar aqui seria desfazer
-            # justamente o que a montaria compra.
-            return
-
-        try:
-            ctx.log.info("HH: a pé no trecho do %s; limpando os mobs do caminho",
-                         rotulo)
-            self._matar_ate_sair_de_batalha(f"caminho do {rotulo}")
-        except StopRequested:
-            raise
-        except Exception as exc:
-            ctx.log.warning("HH: limpeza do caminho falhou (segue a run): %s",
-                            exc)
-
     # ==================================================================
     # BOSS
     # ==================================================================
 
     def _do_boss(self) -> None:
-        """Luta com o ritual do BC, cata o loot, e HONRA o desfecho.
+        """Luta pelo laço de mobs, cata o loot, e HONRA o desfecho.
 
-        =================================================================
-        O RITUAL É O DO BC, E ISSO É O PONTO
-        =================================================================
+        A luta em si é `_lutar_no_ponto` (desde 25/10/2026 o laço de mobs nos
+        quatro pontos, e não mais `lutar_contra_um_boss` -- ver lá).
 
-        `CombatEngine.lutar_contra_um_boss` traz tudo que a Bewitcher Cave
-        aprendeu numa luta de boss: desmontar antes (montado o jogo recusa as
-        skills), esperar a flag com prazo CURTO e sem beber poção na frente do
-        boss, conferir MORTE antes de bater, TAB de aquisição quando o boss não
-        vem sozinho, `exige_ter_entrado` para a confirmação não declarar vitória
-        em 1,5 s, golpe durante a confirmação de saída, e o placar no disco no
-        fim da luta.
-
-        A versão anterior desta função fazia uma fração disso -- e passava
+        Uma versão antiga desta função passava
         `alvo_esperado` com os rótulos de comentário do bot em Lua, nomes que
         nunca foram medidos. O portão de nome devolvia `acabaram` na primeira
         leitura e a luta terminava SEM UM GOLPE, reportando vitória.
@@ -1050,8 +1081,11 @@ class HHRoutine(RotinaDeCave):
                     "HH: fora do ponto do %s (%s, o ponto é %s), EM BATALHA e "
                     "A PÉ. Não dá para andar nem montar assim -- matando até "
                     "sair de combate.", rotulo, pos, ponto)
+                # Perto de BOSS a mira pode ser ele: só a metade "mira em mim"
+                # do alvo parado (`bot/alvo_parado.py`).
                 self._matar_ate_sair_de_batalha(
-                    f"voltar ao ponto do {rotulo}")
+                    f"voltar ao ponto do {rotulo}",
+                    so_a_mira_em_mim=not mapa_hh.e_pacote_de_mobs(rotulo))
                 return
 
             ctx.log.info(
@@ -1060,14 +1094,11 @@ class HHRoutine(RotinaDeCave):
             self._ir_para(State.ATE_O_BOSS)
             return
 
-        # A CURA VEM ANTES DE ENCOSTAR, e não depois da luta.
-        #
-        # Na frente do boss não se bebe poção -- ele encosta e o efeito para na
-        # hora. É o mesmo motivo de o BC curar no fim da fase dos guardas, antes
-        # de andar até o boss.
-        self.combat.curar_antes_do_boss()
+        # O TOP-UP DE 50% AO CHEGAR SAIU (25/10/2026, usuário): a cura da HH é
+        # depois da luta anterior, antes de montar (`hh/cura_entre_bosses.py`),
+        # onde não há mob para puxar. A BC continua com `curar_antes_do_boss`.
         if ctx.snapshot().dead:
-            self._falhar(f"morri antes de encostar no {rotulo}")
+            self._falhar("morri antes de encostar no %s", rotulo)
             return
 
         # CINCO SEGUNDOS PARA A FLAG LIGAR, e é isto que torna barato refazer um
@@ -1075,7 +1106,7 @@ class HHRoutine(RotinaDeCave):
         if not self.combat.esperar_entrar_em_combate(
                 rotulo, limite=SEGUNDOS_PARA_ENGAJAR, pocao_na_espera=False):
             if ctx.snapshot().dead:
-                self._falhar(f"morri esperando o {rotulo} engajar")
+                self._falhar("morri esperando o %s engajar", rotulo)
                 return
             # SILÊNCIO SÓ VALE COMO "LIMPO" SE EU ESTIVER NO PONTO.
             #
@@ -1083,10 +1114,10 @@ class HHRoutine(RotinaDeCave):
             # personagem está longe. Creditar ali foi o defeito #2 da auditoria.
             if not alvo.estou_nele(ctx.memory.position()):
                 self._falhar(
-                    f"o {rotulo} não engajou, mas eu estou a "
-                    f"{alvo.distancia_de(ctx.memory.position()) or -1:.0f} "
-                    f"unidades do ponto -- refazendo o trecho",
-                    State.ATE_O_BOSS)
+                    "o %s não engajou, mas eu estou a %.0f unidades do ponto -- refazendo o trecho", rotulo, alvo.distancia_de(ctx.memory.position()) or -1, proximo=State.ATE_O_BOSS)
+                return
+            if bosses.resolver_o_silencio(self, rotulo):
+                self._ir_para(State.ATE_O_BOSS, "voltando ao ponto com o %s atrás", rotulo)
                 return
             ctx.log.info(
                 "HH: o %s não engajou em %.0fs, e eu ESTOU no ponto -- está "
@@ -1104,14 +1135,13 @@ class HHRoutine(RotinaDeCave):
         # dava certo, o que sob rollback lia vitória sem ninguém ter morrido.
         # Regra e medição em `ponto_do_boss.verificar_morte_do_boss`.
         veredito = verificar_morte_do_boss(
-            alvo, ctx.memory.position(), self._vi_o_boss_cair(rotulo))
+            alvo, self._onde_a_luta_acabou, self._boss_caiu)
         ctx.log.info("HH: %s", veredito.motivo)
 
         if veredito.creditar:
             self._vetos_de_rollback = 0
-            self._catar_o_loot()
-            # A 2ª CHANCE DA COMIDA: mapa velho, pet de volta (`core/pet`).
-            self.combat.feed_pet()
+            # COMIDA já montado: só se URGENTE (a normal é na cura, `cura_entre_bosses`).
+            self.combat.feed_pet(em_transito=True)
             self._avancar_o_trecho(rotulo)
             return
 
@@ -1122,12 +1152,11 @@ class HHRoutine(RotinaDeCave):
         self._vetos_de_rollback += 1
         if self._vetos_de_rollback >= VETOS_ANTES_DE_DESISTIR:
             self._vetos_de_rollback = 0
-            self._falhar(f"{VETOS_ANTES_DE_DESISTIR} rollbacks seguidos no "
-                         f"{rotulo}; paro de insistir e me situo de novo")
+            self._falhar("%s rollbacks seguidos no %s; paro de insistir e me situo de novo", VETOS_ANTES_DE_DESISTIR, rotulo)
             return
         self._ir_para(State.ATE_O_BOSS,
-                      f"rollback no {rotulo} ({self._vetos_de_rollback} de "
-                      f"{VETOS_ANTES_DE_DESISTIR}); refazendo o trecho")
+                      "rollback no %s (%s de %s); refazendo o trecho",
+                      rotulo, self._vetos_de_rollback, VETOS_ANTES_DE_DESISTIR)
 
     def _vi_o_boss_cair(self, rotulo: str) -> bool:
         """A memória confirmou a morte do boss DESTE ponto, pelo nome?
@@ -1146,7 +1175,8 @@ class HHRoutine(RotinaDeCave):
         return True
 
     def _matar_ate_sair_de_batalha(self, motivo: str, *,
-                                   usar_aoe: bool = False) -> bool:
+                                   usar_aoe: bool = False,
+                                   so_a_mira_em_mim: bool = False) -> bool:
         """O CORE LOOP de combate da HH: bate e troca de alvo até sair.
 
         SEM PAUSA ENTRE A MORTE E O TAB SEGUINTE, que é a regra global de
@@ -1154,10 +1184,8 @@ class HHRoutine(RotinaDeCave):
         o HP a cada `CADENCIA_DA_LEITURA_DO_ALVO` e, na leitura em que o alvo
         cai, troca NA HORA -- dentro do mesmo laço que gira a rotação. É a
         mecânica da luta do segundo boss, que o usuário apontou como ideal.
-
         Isto substituiu `combate.limpar_o_combate` na HH; ela continua sendo do
         BC e não foi tocada.
-
         ALVO SUMIDO COM A FLAG ALTA NÃO ENCERRA A LUTA: apanhar de algo que o
         TAB não pegou continua sendo luta. Quem protege disso virar eternidade é
         o teto (`cave.max_fight_seconds`), não a contagem de alvos.
@@ -1165,6 +1193,8 @@ class HHRoutine(RotinaDeCave):
         Ver `docs/decisoes/hh.md` §14 e §20.
         """
         ctx = self.ctx
+        if self.combat.nao_luto_fora_da_cave(motivo):
+            return True
         self._mirar_o_primeiro_mob(motivo)
         # DESMONTAR AQUI EXIGE `permitir_em_batalha`: `ensure_dismounted()`
         # recusa descer com a flag de combate alta, e chegar no ponto já em
@@ -1179,23 +1209,44 @@ class HHRoutine(RotinaDeCave):
             usar_aoe=usar_aoe,
             limite=float(ctx.cave.max_fight_seconds),
             tabs_ao_morrer=mapa_hh.TABS_NO_PACOTE,
-            # O GOLPE NÃO PARA ENQUANTO A SAÍDA É CONFIRMADA: é o que a regra
-            # pede -- ininterrupto até `in_battle == False`.
-            atacar_na_confirmacao=True,
+            # A FLAG BAIXOU, O GOLPE PARA (25/10/2026). Bater nos 2,5 s da
+            # confirmação puxava o mob seguinte: em 50 de 492 lutas dos logs a
+            # flag voltou e a luta se estendeu, mediana 25 s (até 119 s). A
+            # insistência é da virada de fase do boss da BC; na HH sempre há
+            # mob em volta para convidar. Mob que ainda bate religa a flag.
+            atacar_na_confirmacao=False,
             # TAB QUE NAO SAI DO CADAVER: F1 + TAB. Medido em 4,4% das mortes.
             ao_falhar_o_tab=self.combat.reancorar_o_alvo,
+            # ALVO PARADO (3 s o mob, 5 s a mira em mim) e o Purple: `hh/mob_ocioso.py`.
+            alvo_parado=alvo_parado_da_hh(self.combat, so_a_mira_em_mim, motivo),
         )
         ctx.log.info("HH: %s -- %s", motivo, fim.resumo())
         return fim.saiu_de_combate
 
     def _destravar_o_combate(self, motivo: str) -> bool:
-        """O remédio do portão da montaria, com a mira da HH na frente.
+        """O remédio do portão da montaria: o laço de luta DA HH.
 
-        `limpar_o_combate` é do motor e serve as duas caves; o F1 é regra só
-        desta. Ver `docs/decisoes/hh.md` §20.
+        Era `limpar_o_combate` (o do BC: um por vez, pausa depois de cada
+        morte). Ao vivo em 25/10/2026 ele levou 46 s para 7 mortes, ~5,6 s
+        entre uma e outra -- a leitura dele só via o alvo já morto. O laço da
+        HH lê a cada passo e troca na hora; F1+TAB só quando o TAB NÃO
+        funcionou e a mira ficou no cadáver. Ver `docs/decisoes/hh.md` §20.
         """
-        self._mirar_o_primeiro_mob(f"destravar em {motivo}")
-        return self.combat.limpar_o_combate(motivo)
+        return self._matar_ate_sair_de_batalha(f"destravar em {motivo}")
+
+    def _montar_para_andar(self, motivo: str) -> None:
+        """Em batalha e a pé, MATA antes de montar -- o jogo recusa a montaria.
+
+        Sem isto o portão gastava 13 s (dois tetos de 6 s) apertando a tecla
+        contra a recusa antes de chamar o destravamento (log de 25/10/2026).
+        """
+        mem = self.ctx.memory
+        invocar_se_caiu(self.ctx, self.combat.ensure_pet)
+        if mem.in_battle() is True and not mem.is_mounted():
+            self.ctx.log.info("HH: em batalha e a pé antes de montar (%s) -- "
+                              "matando primeiro", motivo)
+            self._matar_ate_sair_de_batalha(f"antes de montar ({motivo})")
+        self.nav.garantir_montaria_para_andar(motivo)
 
     def _mirar_o_primeiro_mob(self, motivo: str) -> None:
         """AUTO-SELEÇÃO + TAB para abrir a luta. Sem condição nenhuma.
@@ -1223,23 +1274,19 @@ class HHRoutine(RotinaDeCave):
         não fazer nada quando já está montado, então em batalha nenhuma isto
         custa uma tecla a mais.
         """
+        invocar_se_caiu(self.ctx, self.combat.ensure_pet)
         self.nav.garantir_montaria_para_andar(motivo)
 
     def _lutar_no_ponto(self, rotulo: str) -> bool:
-        """A luta deste ponto, com o ritual que a NATUREZA dele pede.
+        """A luta deste ponto: UM ritual para os quatro (25/10/2026).
 
-        =================================================================
-        DOIS RITUAIS, E O MAPA É QUEM ESCOLHE
-        =================================================================
+        Até 25/10/2026 boss usava `lutar_contra_um_boss` e pacote o laço de
+        mobs; o boss saiu de lá porque nunca vem sozinho (ver o corpo).
 
-        BOSS (um ou dois): `lutar_contra_um_boss` -- o ritual inteiro do BC,
-        que já é o "matou, TAB, continua batendo" do segundo boss, mais o TAB de
-        aquisição quando o boss não vem sozinho.
-
-        PACOTE DE MOBS RANGED: `_matar_ate_sair_de_batalha` -- o MESMO laço de
-        ataque, com orçamento de TAB e sem AoE. Até 06/09/2026 era
-        `limpar_o_combate`, que para três segundos depois de cada morte antes de
-        trocar; a parada é medição do BC e não vale aqui.
+        `_matar_ate_sair_de_batalha` -- o laço de ataque com TAB a cada morte.
+        Até 06/09/2026 o pacote era `limpar_o_combate`, que para três segundos
+        depois de cada morte antes de trocar; a parada é medição do BC e não
+        vale aqui.
 
         E SEM AoE nos pontos ranged (`mapa_hh.PONTOS_SEM_AOE`): a skill de área
         é de curta distância, o mob ranged fica parado longe atirando, e a área
@@ -1247,32 +1294,47 @@ class HHRoutine(RotinaDeCave):
 
         OS DOIS CAMINHOS TERMINAM IGUAL: só saem quando a flag de combate cai.
         """
-        ctx = self.ctx
-        self.combat._morte.esquecer()   # por episódio; ver `hh/bosses.py`
+        self.combat.comecar_luta_de_ponto()   # por episódio; ver `hh/bosses.py`
+        invocar_se_caiu(self.ctx, self.combat.ensure_pet, desmontar=True)
 
-        if mapa_hh.e_pacote_de_mobs(rotulo):
-            if self._matar_ate_sair_de_batalha(
-                    f"o pacote do {rotulo}", usar_aoe=mapa_hh.usa_aoe(rotulo)):
+        # TODO BOSS DA HH VEM COM MOBS EM VOLTA (usuário, 25/10/2026), então os
+        # quatro pontos lutam pelo MESMO laço: TAB a cada morte até a flag cair.
+        # O Purple usava `lutar_contra_um_boss` com zero TAB: o F1+TAB inicial
+        # pegava um mob comum, ele morria, e a mira ficava no cadáver -- 240 s
+        # apanhando do boss e dos mobs sem trocar de alvo (log do Zé).
+        #
+        # E O ALVO PARADO VALE INTEIRO AQUI TAMBÉM (5 s sem perder vida ->
+        # F1+TAB). Medido ao vivo em 25/10/2026 21:28: na Dupla o Elite Callet
+        # ficou 55 s a 100% na mira, sem tomar dano, até um TAB manual do
+        # usuário. Largar o boss custa pouco -- ele segue vivo e a flag alta, e
+        # o TAB da morte seguinte o traz de volta. Ver `docs/decisoes/hh.md`.
+        pacote = mapa_hh.e_pacote_de_mobs(rotulo)
+        venceu = self._matar_ate_sair_de_batalha(
+            f"o pacote do {rotulo}" if pacote else rotulo,
+            usar_aoe=mapa_hh.usa_aoe(rotulo))
+        self.cura.avisar_vida_critica(rotulo)
+        # A morte do boss pelo nome é lida AGORA: um combate dentro da cura
+        # passa por `atacar_ate_sair_de_combate`, que zera o registro de mortes.
+        self._boss_caiu = venceu and self._vi_o_boss_cair(rotulo)
+        # Lida ANTES da ida ao cadáver: o veredito pergunta onde a luta ACABOU.
+        self._onde_a_luta_acabou = self.ctx.memory.position()
+        if venceu:
+            # O LOOT VEM ANTES DA CURA (prazo de 30 s+). Depois do ÚLTIMO, não há luta.
+            self.combat.ultimo_boss_feito = self.progresso.feitos >= self.progresso.total - 1
+            self._catar_o_loot(rotulo)
+            # Cura e montaria só ENTRE os bosses: o SAIR é a pé (~3 s/run).
+            if self.progresso.trecho < len(mapa_hh.TRECHOS_DOS_BOSSES) - 1:
+                self.cura.curar(rotulo)
+                if self.ctx.snapshot().dead:
+                    self._falhar("morri na cura depois do %s", rotulo)
+                    return False
+                self.manutencao.limpar_entre_bosses(rotulo)
                 self._montar_ao_sair_do_combate(f"sair do {rotulo}")
-                return True
-            self._falhar(f"não saí de batalha no pacote do {rotulo}")
-            return False
-
-        # A MIRA ABRE A LUTA DE BOSS TAMBÉM: a aquisição de
-        # `lutar_contra_um_boss` parte de ONDE A MIRA ESTAVA. §20.
-        self._mirar_o_primeiro_mob(rotulo)
-        fim = self.combat.lutar_contra_um_boss(
-            rotulo,
-            usar_aoe=mapa_hh.usa_aoe(rotulo),
-            tabs_ao_morrer=mapa_hh.tabs_ao_morrer(rotulo))
-        ctx.log.info("HH: %s -- %s", rotulo, fim.resumo())
-
-        # `saiu_de_combate` É A VITÓRIA, e é como a BC lê o mesmo objeto.
-        # Morte, prazo estourado e flag ilegível devolvem False.
-        if fim.saiu_de_combate:
-            self._montar_ao_sair_do_combate(f"sair do {rotulo}")
             return True
-        self._falhar(f"não venci o {rotulo}: {fim.motivo}")
+        if self.ctx.snapshot().dead:
+            self._falhar("não venci o %s: personagem morreu", rotulo)
+        else:
+            self._falhar("não saí de batalha no %s", rotulo)
         return False
 
     def _avancar_o_trecho(self, rotulo: str) -> None:
@@ -1281,15 +1343,15 @@ class HHRoutine(RotinaDeCave):
         A CONTAGEM É DO `ProgressoDaCave`; aqui fica só o que a rotina faz com
         a resposta dele.
         """
-        self._vetos_de_rollback = 0
+        self._vetos_de_rollback, self.fui_buscar = 0, ""
         seguinte = self.progresso.marcar_feito_e_avancar()
         if seguinte is None:
             self._ir_para(State.SAIR,
-                          f"{rotulo} foi o último; os quatro feitos, saindo")
+                          "%s foi o último; os quatro feitos, saindo", rotulo)
             return
         self._ir_para(
             State.ATE_O_BOSS,
-            f"indo para o {mapa_hh.TRECHOS_DOS_BOSSES[seguinte][0]}")
+            "indo para o %s", mapa_hh.TRECHOS_DOS_BOSSES[seguinte][0])
 
     # A CURA ENTRE OS BOSSES SAIU, e a ausência é a decisão.
     #
@@ -1307,30 +1369,24 @@ class HHRoutine(RotinaDeCave):
     # fraca que a cave de BC"*. O que sobrou são dois momentos: a entrada, e o
     # top-up antes de encostar em cada boss.
 
-    def _catar_o_loot(self) -> None:
-        """Recolhe o loot do chão, para quem não tem pet com auto-pick.
+    def _catar_o_loot(self, rotulo: str) -> None:
+        """Recolhe o loot do boss deste ponto, para quem não tem pet com auto-pick.
 
         `usar_catador` é POR CONTA: o usuário tem contas com o pet certo e contas
         sem ele, e um interruptor global obrigaria a escolha errada para metade
         delas.
         """
         ctx = self.ctx
-        if not ctx.settings.usar_catador:
-            return
+        if not ctx.settings.usar_catador or self.combat.loot_catado_em_batalha:
+            return   # o da Dupla pode já ter saído em batalha (`hh/dupla.py`)
 
         # NUNCA DERRUBA A RUN. Falhar em catar custa itens; levantar aqui
         # custaria a run inteira, com o boss já morto e a instância gasta.
         try:
-            resultado = catador.catar(
-                ponto_do_loot=ctx.coords.loot,
-                localizar_botao=self._onde_esta_o_pick_up_all,
-                clicar_direito=ctx.right_click,
-                clicar_esquerdo=ctx.click,
-                esperar=ctx.tick,
-                log=ctx.log,
-            )
-            ctx.log.info("HH catador: %s", resultado)
-        except StopRequested:
+            catar_os_cadaveres(ctx, self.nav, bosses.nomes_do_boss(rotulo),
+                               self._boss_caiu, self._onde_esta_o_pick_up_all,
+                               self._matar_ate_sair_de_batalha, "HH")
+        except (StopRequested, FarmDesligado):    # parada imediata, 08/11/2026
             raise
         except Exception as exc:
             ctx.log.warning("HH: catador falhou (segue a run): %s", exc)
@@ -1342,13 +1398,7 @@ class HHRoutine(RotinaDeCave):
         3D faz o personagem ANDAR, e andar no ponto do boss é sair da rota.
         """
         ctx = self.ctx
-        tpl = ctx.templates.load(TEMPLATE_PICK_UP_ALL)
-        if tpl is None:
-            return None
-        quadro = capture_window(ctx.hwnd)
-        if quadro is None:
-            return None
-        return find_template(quadro, tpl, threshold=LIMIAR_DO_PICK_UP_ALL)
+        return catador.achar_pick_up_all(ctx.templates, capture_window(ctx.hwnd))
 
     # ==================================================================
     # SAIR
@@ -1382,14 +1432,23 @@ class HHRoutine(RotinaDeCave):
         A PÉ PARA FALAR: `falar_com_npc` já garante isso, e é o mesmo motivo de
         sempre -- montado o jogo ignora a interação sem devolver erro.
         """
-        self.nav.garantir_montaria_para_andar("saída da cave")
-        if not self.nav.seguir_rota(mapa_hh.CAMINHO_ATE_A_SAIDA,
-                                    max_seconds=MAX_SEGUNDOS_POR_TRECHO):
-            self._falhar("não cheguei no ponto de saída", State.RECUPERAR)
-            return
-
-        if not self._falar_com_o_npc_da_saida():
-            return
+        self.nav._exigir_montaria = not mapa_hh.SAIDA_A_PE
+        # DEPOIS DO ÚLTIMO BOSS NÃO SE CURA (usuário, 30/10/2026): a cave já
+        # acabou, e a cura é feita na entrada da próxima (`curar_ao_entrar`).
+        # Medido no log da conta06 às 22:23:41: HP 16% abortou este trajeto
+        # e o RECUPERAR desmontou e bebeu 4 poções em 62 s antes de sair.
+        self.nav.cuidar_da_vida_no_trajeto = self.nav.usar_velocidade = False
+        try:
+            chegou = self.ui.sair_pela_memoria() or self.nav.seguir_rota(
+                mapa_hh.CAMINHO_ATE_A_SAIDA, max_seconds=MAX_SEGUNDOS_POR_TRECHO)
+            if not chegou:
+                self._falhar("não cheguei no ponto de saída")
+                return
+            if not self._falar_com_o_npc_da_saida():
+                return
+        finally:
+            self.nav.cuidar_da_vida_no_trajeto = self.nav.usar_velocidade = True
+            self.nav._exigir_montaria = True
 
         self._saiu()
 
@@ -1424,8 +1483,7 @@ class HHRoutine(RotinaDeCave):
             ctx.tick(ENTRE_TENTATIVAS_DE_SAIR)
 
         self._falhar(
-            f"não saí da cave em {MAX_SEGUNDOS_PARA_SAIR / 60:.0f} min "
-            f"({tentativa} tentativas)", State.RECUPERAR)
+            "não saí da cave em %.0f min (%s tentativas)", MAX_SEGUNDOS_PARA_SAIR / 60, tentativa)
         return False
 
     def _saiu(self) -> None:
@@ -1434,8 +1492,16 @@ class HHRoutine(RotinaDeCave):
         O PORQUÊ de esquecer está em `progresso.sai_da_cave`.
         """
         ctx = self.ctx
-        ctx.stats.end_run(ok=True)
+        # `fechar_run` também grava no histórico diário: é o que faz a HH
+        # aparecer nas Estatísticas (antes só a BC gravava).
+        ctx.fechar_run(ok=True)
+        # O CONTADOR DE RUNS, como na BC e no PCP. É ele que zera o vigia da
+        # cave presa (`rotina_de_cave._vigiar_o_progresso`): sem esta linha a HH
+        # nunca "fechava run" para o vigia, e a conta parava sozinha a cada 2 h
+        # rodando normal (conta01, 25/10/2026 16:42, logo depois de uma run boa).
+        ctx.runs_completed += 1
         self.progresso.sai_da_cave()
+        self.nav._exigir_montaria = False  # na porta: 0,5 s a pé; ver hh.md 07/11
         self._publicar_onde_estou(dentro=False)
         self._ir_para(State.MANUTENCAO, "run concluída")
 
@@ -1526,12 +1592,19 @@ class HHRoutine(RotinaDeCave):
             # A RUN CONTA COMO PERDIDA UMA VEZ SÓ.
             #
             # `_do_recuperar` volta a cada 2 s enquanto o personagem está morto,
-            # e chamar `end_run` em todas inflava o contador de falhas -- uma
+            # e fechar a run em todas inflava o contador de falhas -- uma
             # morte apareceria como dezenas de runs perdidas no placar.
             if not self._contou_a_morte:
                 self._contou_a_morte = True
                 ctx.log.warning("HH: personagem morto; aguardando o revive")
-                ctx.stats.end_run(ok=False)
+                ctx.fechar_run(ok=False)
+            # RENASCER NA HORA (usuário, 13/12/2026): Saddle > Jackstraw > "Ok"
+            # comum. Sem ponto de reserva: esta volta repete, e a
+            # repetição nunca clica às cegas.
+            ok = ok_da_caixa_de_reviver(ctx.hwnd, None, ctx.log, ctx=ctx,
+                                        aceitar_saddle=True)
+            if ok is not None:
+                ctx.click(ok)
             ctx.tick(2.0)
             return
 
@@ -1540,7 +1613,9 @@ class HHRoutine(RotinaDeCave):
         # VIVO, MAS ALGO SAIU DO ROTEIRO. O caso mais comum aqui é o trajeto ter
         # sido abortado por HP crítico (`Navigator._manutencao_em_movimento`
         # devolve um motivo quando a vida cai abaixo de `emergency_pct`).
-        self._curar_em_emergencia()
+        # Bosses feitos (`_do_sair`) ou FORA DA CAVE (usuário, 31/10): NÃO cura.
+        if not self.progresso.acabou() and self.nav.cuidar_da_vida_no_trajeto:
+            self._curar_em_emergencia()
 
         # O TRECHO EM ANDAMENTO NÃO É JOGADO FORA: quem caísse no trecho 3
         # voltaria a fazer o 1 e encontraria a sala vazia -- os bosses só
@@ -1571,7 +1646,8 @@ class HHRoutine(RotinaDeCave):
             ctx.log.warning(
                 "HH: vida em %.0f%% e ainda EM BATALHA. Não dá para curar assim "
                 "-- matando até sair de combate.", pct)
-            if not self._matar_ate_sair_de_batalha("curar em emergência"):
+            if not self._matar_ate_sair_de_batalha("curar em emergência",
+                                                   so_a_mira_em_mim=True):
                 ctx.log.warning(
                     "HH: não saí de batalha no teto; deixo a cura para a volta "
                     "seguinte em vez de travar aqui.")

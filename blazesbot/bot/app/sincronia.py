@@ -120,6 +120,11 @@ TETO_DA_LINHA_SEGUNDOS = 2.0
 # microssegundos. Isto é só o intervalo em que a espera é interrompível.
 PASSO_DA_ESPERA_DA_LINHA = 0.05
 
+# De quanto em quanto tempo a conta PARADA (`so_revidar`) olha de novo se foi
+# atacada ou se chegou gente. É leitura de memória e dicionário; meio segundo é
+# o reflexo de quem leva o primeiro golpe. Não medido (26/11/2026).
+PASSO_DA_ESPERA_QUIETA = 0.5
+
 
 class SincroniaDoTime:
     """A parte do time que roda DENTRO do executor de macro.
@@ -140,8 +145,15 @@ class SincroniaDoTime:
         membros: Callable[[], list[str]],
         max_hp: Callable[[], int | None],
         log: Any,
+        so_revidar: Callable[[], bool] | None = None,
+        sozinho: Any = None,
     ) -> None:
         self._ex = executor
+        # O TIME SOZINHO (26/11/2026): `True` = pouca gente junta, só revida.
+        # Ver `bot/sozinho.py`. `None` = a regra não existe (sem memória).
+        # `sozinho` (a `VigiaDoSozinho`) traz também o filtro do alvo no reativo.
+        self._sozinho = sozinho
+        self._so_revidar = sozinho.so_revidar if sozinho is not None else so_revidar
         # LOGIN EM CAIXA BAIXA, sempre. O mural guarda tudo por
         # `strip().lower()`, e comparar aqui em caixa original fazia a conta
         # `Foo` não se reconhecer como o líder `foo`: ela esperaria para sempre
@@ -256,6 +268,8 @@ class SincroniaDoTime:
         self.volta += 1
         self._ultima_marca = -1
         self._sem_lider_nesta_volta = False
+        if not self._esperar_quieto():
+            return False
         if self.modo == "copiar":
             return True
         # SEM TIME NÃO HÁ LARGADA. A pergunta é feita a cada volta, e não uma
@@ -278,6 +292,65 @@ class SincroniaDoTime:
             ok = self._entrar_na_largada()
         self._publicar()
         return ok
+
+    def alvo_serve_no_reativo(self, alvo: dict) -> bool:
+        """No "só revida", o alvo do TAB serve? `False` = soltei (ESC).
+
+        Usuário, 29/11/2026: quem AJUDA não pode puxar mob novo -- o TAB pega o
+        mais perto, e com o spot cheio cada ajuda chamava outro mob, até o time
+        inteiro morrer sem a Fada. Quem ajuda só bate no mob que um companheiro
+        publicou (`alvo_id` da batida) ou em mob que já perdeu vida. Quem está
+        LEVANDO DANO (`VigiaDaVida.sob_ataque`) revida no que vier: a flag de
+        batalha, que demora ~2 s a baixar depois da morte, não serve para isso.
+        """
+        sozinho = self._sozinho
+        if sozinho is None or not sozinho.reativo() or self._ex._vigia.sob_ataque:
+            return True
+        hp, maximo = alvo.get("hp"), alvo.get("max_hp")
+        if alvo.get("id") in sozinho.alvos_do_time() or (
+                hp is not None and maximo and hp < maximo):
+            return True
+        self.log.info("Reativo: %r com a vida cheia e fora dos alvos do time -- "
+                      "solto (ESC), não puxo mob novo.", alvo.get("nome") or "?")
+        self._ex.input.key("esc")
+        return False
+
+    def _esperar_quieto(self) -> bool:
+        """POUCA GENTE JUNTA: fica parado até ser atacado. `False` = parar.
+
+        Vem ANTES da largada e de qualquer modo (até o `copiar`): parado não
+        anuncia nem espera largada, senão o líder pagaria o teto a cada passo.
+        Sai quando a conta entra em batalha, quando um companheiro entra (o
+        `so_revidar` passa a dizer não) ou quando chega gente. "Não sei" da
+        batalha sai também -- sem memória a regra não existe.
+
+        Parada, ela continua conferindo a saúde (a queda é percebida), se
+        curando e rodando o `antes_da_volta` -- é ele que publica "estou de pé"
+        e MONTA O TIME: a primeira conta a logar fica parada aqui e é ela quem
+        cria o time (revisão de 26/11/2026). A cadência é a da volta sem alvo
+        de sempre (~0,4 s). A batida e a guarda do "sozinho" saem do `_dormir`.
+        """
+        while self._so_revidar is not None and self._so_revidar():
+            # MORTA SAI DAQUI (revisão de 26/11/2026): quem resolve a morte é a
+            # volta (`morte.resolver`), e parada aqui ela ficaria morta. A MESMA
+            # pergunta da volta -- a vida 0.0 é falsa e enganava um `or`.
+            if (self._ex._ler_em_batalha() is not False
+                    or (self._ex.morte is not None and self._ex.morte.estou_morto())):
+                return True
+            if not self._ex._esperar_saida_da_pausa():
+                return False
+            if not self._ex._dormir(PASSO_DA_ESPERA_QUIETA):
+                return False
+            if self._ex._conferir_saude is not None:
+                self._ex._conferir_saude()
+            if self._ex.cura is not None:
+                self._ex.cura.cuidar()
+            if self._ex._antes_da_volta is not None:
+                try:
+                    self._ex._antes_da_volta()
+                except Exception as exc:
+                    self.log.warning("Antes da volta (parada): %s", exc)
+        return True
 
     # -- o líder -----------------------------------------------------------
 
@@ -392,6 +465,19 @@ class SincroniaDoTime:
         NÃO EXISTE TECLA DE ASSIST neste jogo, então esta é a única via: dar
         TAB e comparar o `TARGET_ID`.
         """
+        # Primeiro a mira direta pelo jogo (`tab_pelo_jogo.mirar`): uma chamada no
+        # lugar de até ~15 TABs. Não pegou: o laço de TAB abaixo é a reserva.
+        mirar = getattr(self._ex.input, "mirar_por_id", None)   # posto por `tab_pelo_jogo.ligar`
+        try:
+            antes = self._ex._ler_id_do_alvo() or 0
+        except Exception:
+            antes = None
+        if (mirar is not None and antes is not None and antes != alvo and mirar(alvo)
+                and self._ex._esperar_o_alvo_trocar(antes) == alvo):
+            self.log.info("Time: mirei o alvo do líder %s pelo jogo, sem TAB.", alvo)
+            self._ex._dormir(self._ex._respiro_depois_do_tab())
+            return True
+
         # Pega a tecla de alvo direto do executor
         tecla = ((self._ex._tecla_de_alvo() or "").strip()
                  if self._ex._tecla_de_alvo else "")

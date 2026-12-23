@@ -4,8 +4,8 @@ Descoberta automática do ponteiro base do jogador.
 POR QUE ISTO EXISTE
 
 O mapa de memória do BlazesBot herda os offsets dos bots do T-R0XX, feitos para
-o cliente ver.6139. Os offsets DENTRO da struct do personagem (HP em 0x3B8,
-coordenadas em 0x810/0x814) são estáveis desde a ver.5135 -- comparei três
+o cliente antigo. Os offsets DENTRO da struct do personagem (HP em 0x3B8,
+coordenadas em 0x810/0x814) são estáveis desde versões bem antigas -- comparei três
 versões e não mudaram. O que muda entre versões é o ENDEREÇO ESTÁTICO onde o
 cliente guarda o ponteiro para essa struct.
 
@@ -330,5 +330,5 @@ def run(pid: int, char_name: str) -> int:
     print()
     print("  A melhor confirmação: rode isto com DOIS clientes logados em")
     print("  personagens diferentes. Se os dois apontarem para o mesmo RVA,")
-    print("  o valor é o certo -- foi assim que o da ver.6400 foi confirmado.")
+    print("  o valor é o certo -- foi assim que o do cliente atual foi confirmado.")
     return 0

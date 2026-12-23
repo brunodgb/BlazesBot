@@ -60,24 +60,10 @@ from __future__ import annotations
 
 from ...core import lugares
 from ..context import BotContext
+from ..fada_que_segue import FadaQueSegue
 from ..navegacao import Navigator
 from . import mapa_hh
 from .entrada import EntradaDaHH
-
-# Quanto esperar entre duas leituras enquanto acompanha o líder.
-#
-# A Fada não decide nada por conta própria dentro da cave: ela olha se ainda está
-# no time, se está seguindo, e se alguém pediu cura. Tudo isso é leitura de
-# memória, que custa microssegundos -- o que se paga aqui é o `tick`, e é ele que
-# faz o botão Parar responder na hora.
-PASSO_DO_ACOMPANHAMENTO = 0.3
-
-# De quanto em quanto tempo reafirmar a tecla de seguir.
-#
-# O jogo LARGA o follow em várias situações: o líder sai do alcance, a Fada toma
-# dano, uma janela abre. Reafirmar é barato (uma tecla) e é o que evita a Fada
-# ficar parada num corredor enquanto o líder mata o boss 4.
-INTERVALO_DE_REAFIRMAR_O_FOLLOW = 4.0
 
 # Teto da espera pelo líder entrar na cave.
 #
@@ -87,8 +73,15 @@ TETO_ESPERANDO_O_LIDER = 3 * 60.0
 PASSO_ESPERANDO_O_LIDER = 0.5
 
 
-class FadaDaHH:
-    """Acompanha o líder pela HH, curando-o. Não luta e não decide a rota."""
+class FadaDaHH(FadaQueSegue):
+    """Acompanha o líder pela HH, curando-o. Não luta e não decide a rota.
+
+    A tecla de seguir, o clique no retrato e o laço de acompanhar são do núcleo
+    comum (`bot/fada_que_segue.py`, dependência cruzada com o PCP). Aqui ficam a
+    porta, a espera pelo líder e a entrada -- UI da HH.
+    """
+
+    ROTULO = "HH+Fada"
 
     def __init__(
         self,
@@ -97,90 +90,9 @@ class FadaDaHH:
         lider_login: str = "",
         selecionar_o_lider=None,
     ) -> None:
-        self.ctx = ctx
-        self.lider_nick = (lider_nick or "").strip()
-        # O mural fala LOGIN e o painel do time fala NICK. Quem traduz é o
-        # supervisor, que tem a lista de contas -- por isso os dois entram.
-        self.lider_login = (lider_login or "").strip()
+        super().__init__(ctx, lider_nick, lider_login, selecionar_o_lider)
         self.nav = Navigator(ctx, mapa_hh)
         self.ui = EntradaDaHH(ctx, self.nav)
-        # SELECIONAR O LÍDER VEM INJETADO, e não calculado aqui.
-        #
-        # Quem sabe transformar "o nick X" em "clique no retrato do slot N" é o
-        # supervisor -- ele já monta esse `clicar_no_retrato` para a Fada do
-        # APP, com os pontos da resolução da janela. Calcular de novo aqui seria
-        # um segundo jeito de achar o mesmo retrato, ou seja, um segundo jeito
-        # de errar.
-        #
-        # `None` = ninguém injetou; a Fada avisa e não tenta seguir.
-        self._selecionar_o_lider = selecionar_o_lider
-        self._seguindo_desde = 0.0
-        self._avisou_sem_tecla = False
-        self._avisou_sem_slot = False
-        self._avisou_sem_cura = False
-
-    # ==================================================================
-    # A tecla
-    # ==================================================================
-
-    def tem_tecla_de_seguir(self) -> bool:
-        """A tecla está configurada? Sem ela a Fada não acompanha.
-
-        AVISA UMA VEZ E SEGUE VIVA. Ela continua curando de onde estiver -- o que
-        se perde é o deslocamento, não a função. Derrubar a conta por falta de
-        uma tecla seria trocar "cura pior" por "conta parada".
-        """
-        if self.ctx.settings.keys.follow.strip():
-            return True
-        if not getattr(self, "_avisou_sem_tecla", False):
-            self._avisou_sem_tecla = True
-            self.ctx.log.warning(
-                "HH+Fada: a tecla de SEGUIR não está configurada (Editar conta "
-                "> Teclas > Seguir). Sem ela eu não acompanho o líder pela "
-                "cave -- vou curar de onde estiver. Configure o follow no jogo "
-                "e repita a tecla aqui.")
-        return False
-
-    def seguir_o_lider(self) -> bool:
-        """Clica no retrato do líder e aperta a tecla de seguir.
-
-        Devolve se a tecla saiu. NÃO confirma que está seguindo: o jogo não expõe
-        isso, e a confirmação prática é o líder e a Fada continuarem perto -- o
-        que a leitura de posição de quem chama já observa.
-        """
-        import time
-
-        ctx = self.ctx
-        if not self.tem_tecla_de_seguir():
-            return False
-
-        if not self._selecionar_o_lider_com_aviso():
-            return False
-
-        ctx.tick(0.15)
-        ok = ctx.press(ctx.settings.keys.follow)
-        if ok:
-            self._seguindo_desde = time.time()
-        return ok
-
-    def _selecionar_o_lider_com_aviso(self) -> bool:
-        """Seleciona o líder no painel do time. Avisa UMA vez se não puder.
-
-        Nunca levanta: falhar em selecionar custa um follow; levantar aqui
-        custaria a conta.
-        """
-        if self._selecionar_o_lider is None:
-            if not self._avisou_sem_slot:
-                self._avisou_sem_slot = True
-                self.ctx.log.warning(
-                    "HH+Fada: não recebi como selecionar o líder no painel do "
-                    "time, então não consigo seguir. É injeção do supervisor.")
-            return False
-        try:
-            return bool(self._selecionar_o_lider())
-        except Exception as exc:
-            self.ctx.log.debug("HH+Fada: falha ao selecionar o líder (%s)", exc)
-            return False
 
     # ==================================================================
     # Chegar e entrar
@@ -233,10 +145,6 @@ class FadaDaHH:
             "de qualquer forma -- ficar na porta é pior.", TETO_ESPERANDO_O_LIDER)
         return False
 
-    def _login_do_lider(self) -> str:
-        """O login do líder, que é a chave do mural."""
-        return self.lider_login or self.lider_nick
-
     def entrar(self) -> bool:
         """Entra na cave. Mesma porta, mesma máquina, mesmo NPC do líder."""
         ctx = self.ctx
@@ -256,59 +164,9 @@ class FadaDaHH:
     # ==================================================================
 
     def acompanhar(self, continuar, curar_uma_volta=None) -> None:
-        """Segue o líder e CURA, no mesmo laço, enquanto ele estiver na cave.
-
-        AS DUAS COISAS NA MESMA VOLTA, e isso é o ponto. Andar e curar são
-        responsabilidades diferentes -- o deslocamento é desta classe, a cura é
-        da `FadaDoTime` -- mas elas acontecem ao mesmo tempo, e dois laços
-        concorrentes na mesma conta seriam duas mãos no mesmo teclado.
-
-        `curar_uma_volta` é UM GIRO do laço da Fada (`FadaDoTime._uma_volta`),
-        injetado pelo supervisor. Devolver `False` significa "é para parar", e
-        aqui isso encerra o acompanhamento também: se ela não pode mais curar,
-        seguir o líder não serve para nada.
-
-        `None` = ninguém injetou a cura. Ela AINDA acompanha -- estar perto é
-        útil por si, e o líder pode estar usando poção --, mas isso é bug de
-        ligação e vai para o log.
-
-        `continuar` é consultado a cada volta: é assim que a parada do usuário e
-        a queda do time encerram o acompanhamento num ponto seguro.
-        """
-        import time
-
-        ctx = self.ctx
-        if curar_uma_volta is None and not self._avisou_sem_cura:
-            self._avisou_sem_cura = True
-            ctx.log.warning(
-                "HH+Fada: não recebi o laço de cura, então vou acompanhar o "
-                "líder sem curar. É injeção do supervisor.")
-
-        self.seguir_o_lider()
-
-        while continuar():
-            ctx.raise_if_stopped()
-            ctx.wait_if_paused()
-            ctx.check_watchdog()
-
-            if not mapa_hh.esta_dentro_da_hh(ctx.memory.position()):
-                ctx.log.info("HH+Fada: saí da cave; encerrando o acompanhamento")
-                return
-
-            # A CURA VEM ANTES DO FOLLOW na volta, e a ordem é escolha: quem
-            # está esperando cura está tomando dano AGORA, e um quadro de atraso
-            # na cura custa mais que um quadro de atraso no seguir.
-            if curar_uma_volta is not None and curar_uma_volta() is False:
-                ctx.log.info("HH+Fada: o laço de cura pediu para parar")
-                return
-
-            agora = time.time()
-            if agora - self._seguindo_desde >= INTERVALO_DE_REAFIRMAR_O_FOLLOW:
-                # O jogo LARGA o follow: o líder sai do alcance, a Fada toma
-                # dano, uma janela abre. Reafirmar custa uma tecla.
-                self.seguir_o_lider()
-
-            ctx.tick(PASSO_DO_ACOMPANHAMENTO)
+        """Segue o líder e CURA enquanto ele estiver na HH. Ver o núcleo."""
+        self.acompanhar_enquanto(continuar, mapa_hh.esta_dentro_da_hh,
+                                 curar_uma_volta)
 
     # ==================================================================
     # O ciclo inteiro
@@ -332,6 +190,7 @@ class FadaDaHH:
             self.acompanhar(continuar, curar_uma_volta)
             return
 
+        self.pet_na_largada()               # fora da cave: o pet antes de tudo
         if not self.ir_para_a_porta():
             return
         self.esperar_o_lider_entrar()

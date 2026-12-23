@@ -3,4 +3,4 @@
 # COMMITADO (o índice exportado), não sobre a árvore de trabalho -- ver
 # blazesbot/tools/portao_de_commit.py. Instalado com:
 #     git config core.hooksPath .githooks
-exec ./.venv/Scripts/python.exe -m blazesbot.tools.portao_de_commit
+exec ./.venv-py315/Scripts/python.exe -m blazesbot.tools.portao_de_commit

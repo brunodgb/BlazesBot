@@ -42,14 +42,20 @@ duas pontas -- o que o JS chama contra o que a `Api` expõe.
 from __future__ import annotations
 
 import ast
+import inspect
 import re
 from pathlib import Path
 
 import pytest
 
+from blazesbot.web_app import Api
+from tests.fonte_da_vue import componente, template, tudo
+
 RAIZ = Path(__file__).resolve().parent.parent
 FONTE_PY = (RAIZ / "blazesbot" / "web_app.py").read_text(encoding="utf-8")
-FONTE_JS = (RAIZ / "web" / "main.js").read_text(encoding="utf-8")
+# O FRONTEND É A VUE desde 29/09/2026 (`web/src`), sem os comentários -- um
+# `chamar("x")` citado num comentário não é chamada.
+FONTE_JS = tudo()
 
 
 def _metodos_publicos(classe: str) -> set[str]:
@@ -63,18 +69,22 @@ def _metodos_publicos(classe: str) -> set[str]:
             and not m.name.startswith("_")}
 
 
-EXPOSTOS = _metodos_publicos("Api")
+# Da classe de verdade, e não do texto do arquivo: o pywebview expõe também o
+# que a `Api` HERDA (`PonteDaEntrada`), onde quer que o método more.
+EXPOSTOS = {n for n, _ in inspect.getmembers(Api, callable)
+            if not n.startswith("_")}
 
-# Todo `chamar("nome", ...)` do frontend.
+# Todo `chamar("nome", ...)` do frontend -- e `comAvisoDeAjudante("nome", ...)`, que
+# chama a mesma ponte (o `definir_funcao` e o `iniciar` passam por ele desde 29/11/2026).
 CHAMADOS = sorted(set(re.findall(
-    r"""chamar\(\s*["']([A-Za-z_][A-Za-z0-9_]*)["']""", FONTE_JS)))
+    r"""(?:chamar|comAvisoDeAjudante)\(\s*["']([A-Za-z_][A-Za-z0-9_]*)["']""", FONTE_JS)))
 
 
 def test_o_frontend_chama_alguma_coisa():
     """Se o regex parar de casar, os testes abaixo passariam vazios -- e um
     teste que não verifica nada é pior que nenhum."""
     assert len(CHAMADOS) > 20, (
-        f"só achei {len(CHAMADOS)} chamadas de `chamar(...)` no main.js; o "
+        f"só achei {len(CHAMADOS)} chamadas de `chamar(...)` na Vue; o "
         f"padrão de chamada mudou e este arquivo precisa acompanhar")
 
 
@@ -107,7 +117,10 @@ NAO_DELEGAM = {
     "abrir_pasta_logs",
     # O seletor nativo de arquivo: o WebView2 não consegue ler o caminho de um
     # `<input type=file>`, então a janela do Tk é aberta AQUI.
-    "procurar_client_bat",
+    "procurar_pasta_do_jogo",
+    # A versão do PACOTE contra a do GitHub: não é estado do `_App`, é do
+    # `.exe` -- e a regra mora em `core/atualizador`, não aqui.
+    "verificar_atualizacao",
 }
 
 
@@ -122,14 +135,10 @@ def test_a_Api_delega_para_a_logica_e_nao_reimplementa(nome: str):
     """
     if nome in NAO_DELEGAM:
         pytest.skip(f"`{nome}` não é do `_App` por desenho -- ver NAO_DELEGAM")
-    arvore = ast.parse(FONTE_PY)
-    api = next(n for n in arvore.body
-               if isinstance(n, ast.ClassDef) and n.name == "Api")
-    metodo = next(m for m in api.body
-                  if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
-                  and m.name == nome)
-    corpo = ast.unparse(metodo)
-    assert "self._app" in corpo, (
+    # `parar_entrada` para a entrada do processo, sem estado do `_App`: delega ao
+    # `web_entrar_em_cave`, como as irmãs dela.
+    corpo = inspect.getsource(getattr(Api, nome))
+    assert "self._app" in corpo or "web_entrar_em_cave." in corpo, (
         f"`Api.{nome}` não chama `self._app` -- ou ela reimplementou a regra, "
         f"ou a delegação quebrou")
 
@@ -178,36 +187,43 @@ def test_o_espelho_ao_vivo_recebe_a_chave_que_le(chave: str):
         f"`!!undefined` é False: a caixa vai desmarcar sozinha a cada polling.")
 
 
+def _selos_da_linha() -> str:
+    """O trecho do template da tabela que desenha os selos de UMA linha."""
+    tela = template(componente("TabContas.vue"))
+    inicio = tela.index('v-for="eco in ecossistemas"')
+    return tela[inicio:tela.index("</label>", inicio)]
+
+
 def test_o_espelho_usa_a_MESMA_variavel_da_linha():
     """O primeiro espelho da HH usava `linha.querySelector` num laço cuja
     variável se chama `tr` -- um `ReferenceError` a cada volta do polling, que
     matava o resto de `atualizarEstado` em silêncio (o `catch` de `chamar`
     engole).
 
-    A implementação mudou (06/09/2026): em vez de corrigir duas caixas
-    independentes, o espelho marca UM rádio a partir de `c.funcao`. A garantia é
-    a mesma -- os elementos saem da linha do laço, e o nome dela é `tr`.
+    Na Vue (29/09/2026) não há mais laço que procura os selos: cada linha os
+    DESENHA a partir dela mesma. A garantia continua a mesma -- o que o selo
+    mostra e o que o clique altera saem da MESMA conta da linha (`item.c`).
     """
-    inicio = FONTE_JS.index("const ativa = c.funcao")
-    trecho = FONTE_JS[inicio:]
-    trecho = trecho[:trecho.index("});")]
-    assert "linha.querySelector" not in trecho, (
-        "o espelho usa `linha`, e a variável do laço é `tr`")
-    assert "tr.querySelectorAll(" in trecho, (
-        "os selos têm de sair da MESMA linha da tabela")
+    selos = _selos_da_linha()
+    assert 'alternarFuncao(item.c, eco.acao)' in selos, (
+        "o clique tem de alterar a conta DA LINHA")
+    assert "querySelector" not in selos
 
 
 def test_o_espelho_ao_vivo_e_EXCLUSIVO():
     """Ele marcava BC e HH de forma independente, e com rádio isso reintroduzia
     a função antiga a cada poll de 1,5 s -- medido na tela: trocar para BC e
-    desligar deixava a tela mostrando HH de volta."""
-    inicio = FONTE_JS.index("const ativa = c.funcao")
-    trecho = FONTE_JS[inicio:]
-    trecho = trecho[:trecho.index("});")]
-    # Um laço que decide CADA selo pela função ativa -- não dois `if` soltos.
-    assert "cx.dataset.acao === ativa" in trecho
-    assert "chkBC" not in trecho and "chkHH" not in trecho, (
-        "voltou a corrigir caixa por caixa; com rádio isso marca duas")
+    desligar deixava a tela mostrando HH de volta.
+
+    Na Vue cada selo é decidido pela UMA função ativa (`funcaoDe`), que segue o
+    resumo do supervisor quando a conta roda -- não por booleanos soltos."""
+    tela = template(componente("TabContas.vue"))
+    for solto in ("bc_farm", "hh_farm", "app_enabled", "chkBC", "chkHH"):
+        assert solto not in tela, (
+            f"`{solto}` voltou a decidir selo; com rádio isso marca dois")
+    script = componente("TabContas.vue")
+    assert 'typeof n.funcao === "string" ? n.funcao : c.funcao' in script, (
+        "o espelho ao vivo tem de seguir o `funcao` do resumo")
 
 
 # ===========================================================================

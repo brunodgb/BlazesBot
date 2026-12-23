@@ -22,12 +22,12 @@ from __future__ import annotations
 
 import inspect
 
-from blazesbot.bot import supervisor as mod_supervisor
+from blazesbot.bot import gerente as mod_gerente
 from blazesbot.core.mouse_shield import MouseShield
 
 
 def test_o_stop_solta_o_mouse_do_usuario():
-    fonte = inspect.getsource(mod_supervisor.BotManager.stop)
+    fonte = inspect.getsource(mod_gerente.BotManager.stop)
     assert "_soltar_o_mouse_do_usuario" in fonte, (
         "o bot para e o hook global continua instalado — o mouse do usuário "
         "paga a travessia do hook sem nada em troca")
@@ -35,7 +35,7 @@ def test_o_stop_solta_o_mouse_do_usuario():
 
 def test_a_desinstalacao_ESPERA_as_contas_terminarem():
     """Arrancar o hook em `stop()` deixaria o clique em voo sem proteção."""
-    fonte = inspect.getsource(mod_supervisor.BotManager._soltar_o_mouse_do_usuario)
+    fonte = inspect.getsource(mod_gerente.BotManager._soltar_o_mouse_do_usuario)
     assert "join" in fonte, (
         "o hook é desinstalado sem esperar as threads — um clique em voo perde "
         "a proteção justamente na parada")

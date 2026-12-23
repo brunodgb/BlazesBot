@@ -1,14 +1,14 @@
 """
 Leitura de memória do client.exe do Talisman Online.
 
-Mapa de offsets herdado dos bots do T-R0XX (ver.6139) e validado como
-funcional na ver.6400 -- as atualizações do jogo não deslocaram o segmento
+Mapa de offsets herdado dos bots do T-R0XX (versão antiga) e validado como
+funcional no cliente atual -- as atualizações do jogo não deslocaram o segmento
 de dados.
 
 REGRA DE PORTABILIDADE: se um dia o HP parar de ser lido corretamente, o
 jogo relocou o segmento. Nesse caso APENAS `PLAYER_BASE_RVA` precisa ser
 redescoberto -- todos os offsets internos da struct (0x3B8 etc.) são
-estáveis desde a ver.5135. Ver README, seção "Quando o jogo atualizar".
+estáveis desde versões bem antigas. Ver README, seção "Quando o jogo atualizar".
 """
 from __future__ import annotations
 
@@ -16,12 +16,16 @@ import logging
 import math
 import re
 import struct
+import threading
 import time
 
 import pymem
+import pymem.exception
 import pymem.memory
+import pymem.process
 
 from .cronometro import cronometrar
+from .lista_de_entidades import _nome
 from .rebase import SeletorDeEndereco
 
 # Este módulo nunca teve log, e por bom motivo: leitura de memória falha o tempo
@@ -38,14 +42,10 @@ IMAGE_BASE = 0x00400000
 
 # RVA do ponteiro base do objeto do jogador.
 #
-#   ver.5135 -> 0x00D1EB80
-#   ver.6139 -> 0x00D450EC
-#   ver.6400 -> 0x00D4514C   <- em uso
-#
-# O valor da 6400 foi descoberto com a ferramenta 7-DESCOBRIR-MEMORIA e
+# O valor atual foi descoberto com a ferramenta 7-DESCOBRIR-MEMORIA e
 # confirmado em DOIS clientes simultâneos, com personagens diferentes (nível 1 e
 # nível 65) e resoluções diferentes: os dois apontaram para o mesmo RVA. A
-# diferença em relação à 6139 é de apenas 0x60 bytes, o que explica por que as
+# diferença em relação à versão antiga é de apenas 0x60 bytes, o que explica por que as
 # leituras falhavam sem nenhum erro visível -- o endereço ainda era legível, só
 # não era o objeto do jogador.
 PLAYER_BASE_RVA = 0x00D4514C
@@ -61,6 +61,8 @@ OFF_MP = 0x3BC
 OFF_MAX_MP = 0x6EC
 OFF_MP_BUFF = 0x6F0
 OFF_LEVEL = 0x3C4
+OFF_CLASSE = 0xF4  # int, numeração em `core/identidade.py` (CLASSE_*)
+OFF_ACAO = 0xED0  # uint16, 1 = andando (`IsMoving` do FaustoBot)
 OFF_GOLD = 0x410
 OFF_X = 0x810
 OFF_Y = 0x814
@@ -168,7 +170,7 @@ ADDR_QUEUE = 0x011BDF1C  # string da fila de login
 # (= 0x0115CB80).
 #
 # Até 10/09/2026 havia AQUI uma segunda atribuição, `ADDR_TARGET_ID =
-# 0x0115CB20` -- o endereço da versão 6139, que está MORTO na 6400. Ela era
+# 0x0115CB20` -- o endereço de uma versão antiga, que está MORTO no cliente atual. Ela era
 # inofensiva por acidente: a definição de baixo vem depois e vence no import.
 # Mas era uma armadilha de duas pontas. Quem lesse esta seção acreditaria no
 # valor morto, e bastava alguém reordenar o arquivo para a produção passar a ler
@@ -216,7 +218,7 @@ ADDR_F12_PRESO_SEGUNDA = 0x011636BC
 ADDR_SYSTEM_MENU = 0x012DC1F5
 # Raiz das cadeias de UI (bolsa, diálogo, arredores).
 #
-# ERA 0x012CE2E0, QUE É DA VERSÃO 6139 E ESTÁ MORTO NA 6400.
+# ERA 0x012CE2E0, QUE É DE UMA VERSÃO ANTIGA E ESTÁ MORTO NO CLIENTE ATUAL.
 #
 # Medido com o `10-DESCOBRIR-ALVO.bat` em NOVE execuções (cinco clientes, duas
 # rodadas), e o resultado foi unânime:
@@ -250,8 +252,8 @@ ADDR_CAMERA = 0x0116FFF4
 #         zoom    300.0 -> 305.0  ESCREVE E MOVE A CÂMERA  (termômetro +21.9)
 #
 # O `+0x60` é o mesmo deslocamento medido no `TARGET_ID` (GhostBot `0x0115CB20`
-# -> 6400 `0x0115CB80`): é o banco de estáticos inteiro que andou na virada
-# 6139 -> 6400, e a câmera é dele.
+# -> atual `0x0115CB80`): é o banco de estáticos inteiro que andou na
+# atualização do cliente, e a câmera é dele.
 #
 # A rotação não mexer o termômetro CASA com o sintoma do usuário: o View Reset
 # já resolve esquerda/direita, e o que falta é cima/baixo -- que é o `angulo`.
@@ -270,7 +272,7 @@ ADDR_CAMERA_VIVA = ADDR_CAMERA + 0x60
 #     ADDR_CAMERA+0x60   rotacao=0.000000  angulo=40.000000  zoom=300.000000
 #
 # O ÂNGULO 40 SEMPRE ESTEVE CERTO. O que estava errado era o **zoom**: a config
-# trazia 380, e a 6400 usa 300. Como a escrita caía no `ADDR_CAMERA` morto,
+# trazia 380, e o cliente atual usa 300. Como a escrita caía no `ADDR_CAMERA` morto,
 # nunca deu para saber -- o número errado nunca chegou a ser aplicado.
 #
 # ===========================================================================
@@ -396,7 +398,7 @@ ADDR_TEAM_SIZE = 0x0106D328
 # confirmação dependia dele.
 #
 # O motivo era o de sempre, e o `CLAUDE.md` manda testá-lo antes de descartar
-# endereço herdado: **o rebase +0x60 da virada 6139 -> 6400**. Ele foi aplicado
+# endereço herdado: **o rebase +0x60 da atualização do cliente**. Ele foi aplicado
 # ao `TARGET_ID` e esquecido aqui.
 #
 #     0x0106D388 - 0x0106D328 = 0x60
@@ -510,7 +512,7 @@ PAGE_GUARD = 0x100
 # acerto contra a barra POR ENTIDADE e 1,0% por ponteiro (`jogador+0x808`). O
 # que faltava era saber DE QUEM era cada HP.
 #
-# A chave veio do `search_id()` do GhostBot, que roda na 6139:
+# A chave veio do `search_id()` do GhostBot, que roda numa versão antiga:
 #
 #     targetid = read_int(0x115CB20)          # = ADDR_TARGET_ID - 0x60
 #     base     = 0x0107C6B0                   # = ADDR_ENTITY_SCAN_BASE
@@ -524,7 +526,7 @@ PAGE_GUARD = 0x100
 # Três coincidências que não são coincidência: a MESMA base do array, os MESMOS
 # `OFF_X`/`OFF_Y` com a MESMA divisão por 20, e `0x115CB20 + 0x60`.
 #
-# CONFIRMADO NA 6400 em 25/08/2026, pelo `18-CASAR-ALVO`, numa luta inteira:
+# CONFIRMADO NESTE CLIENTE em 25/08/2026, pelo `18-CASAR-ALVO`, numa luta inteira:
 #
 #     id=0x01340a01 obj=0x2f35a450 'Rose Snake' nv61 hp=100/100  barra=100.0%
 #     id=0x01340a01 obj=0x2f35a450 'Rose Snake' nv61 hp=47/100   barra=47.0%
@@ -535,7 +537,7 @@ PAGE_GUARD = 0x100
 # a memória estava certa. É o argumento que inverteu as fontes: quem decide
 # passou a ser a memória, e a tela virou reserva.
 #
-# ESTA É A ÚNICA DEFINIÇÃO. O `0x0115CB20` da 6139 aparece acima só como
+# ESTA É A ÚNICA DEFINIÇÃO. O `0x0115CB20` da versão antiga aparece acima só como
 # registro do que foi removido em 10/09/2026, e no exemplo do GhostBot.
 ADDR_TARGET_ID = IMAGE_BASE + 0x00D5CB80
 
@@ -638,7 +640,7 @@ OFF_SUR_TEXT = 0x64
 # A RAIZ ESTAVA MORTA SO POR CAUSA DO REBASE +0x60 (medido em 02/09/2026).
 #
 # `dialog_open()` devolvia "nao sei" em 600 de 600 leituras, e a conclusao facil
-# era que a cadeia herdada de sete niveis tinha morrido na virada 6139 -> 6400.
+# era que a cadeia herdada de sete niveis tinha morrido na atualização do cliente.
 # Estava tudo certo MENOS o primeiro DWORD: a raiz herdada le ZERO nos seis
 # clientes, e a raiz + 0x60 resolve a cadeia INTEIRA nos seis.
 #
@@ -737,6 +739,55 @@ class MemoryError_(RuntimeError):
     """Falha ao acessar a memória do cliente."""
 
 
+# O SeDebugPrivilege vale para o TOKEN do processo do bot inteiro: basta pegar
+# uma vez. O `pymem.process.open(debug=True)` o pedia a cada `Memory` novo e a
+# cada vez abria um handle de Token que nunca fecha (achado A14, 27/09/2026:
+# +46 Token em 7,2 min, um por BotContext da limpeza da bolsa). Trava porque as
+# contas sobem em threads paralelas no start.
+_TRAVA_DO_PRIVILEGIO = threading.Lock()
+_privilegio_de_debug_pego = False
+
+
+def _abrir_o_processo(pm: pymem.Pymem, pid: int) -> None:
+    """`pm.open_process_from_id(pid)`, pedindo o privilégio só na 1ª vez."""
+    global _privilegio_de_debug_pego
+    with _TRAVA_DO_PRIVILEGIO:
+        if not _privilegio_de_debug_pego:
+            pymem.process.set_debug_privilege("SeDebugPrivilege", True)
+            _privilegio_de_debug_pego = True
+    pm.process_id = pid
+    pm.process_handle = pymem.process.open(pid, debug=False)
+    if not pm.process_handle:
+        raise pymem.exception.CouldNotOpenProcess(pid)
+
+
+def regioes_privadas(handle) -> list[tuple[int, int]]:
+    """As regiões de heap PRIVADO comprometidas e legíveis, (início, fim).
+
+    DEPENDÊNCIA CRUZADA: `Memory._regioes_do_heap` (cache por instância) e
+    `core/mapa_grande.achar_o_cursor` (fresca a cada varredura). Nunca levanta:
+    enumeração é otimização, sem ela quem usa só não acha nada.
+    """
+    regioes: list[tuple[int, int]] = []
+    addr = 0
+    try:
+        while addr < 0xFFFF0000:   # o cliente usa até 4 GB (LAA)
+            mbi = pymem.memory.virtual_query(handle, addr)
+            if mbi is None:
+                break
+            base = int(mbi.BaseAddress)
+            tamanho = int(mbi.RegionSize)
+            if tamanho <= 0:
+                break
+            if (mbi.State == MEM_COMMIT and not (mbi.Protect & PAGE_NOACCESS)
+                    and not (mbi.Protect & PAGE_GUARD) and mbi.Type == MEM_PRIVATE):
+                regioes.append((base, base + tamanho))
+            addr = base + tamanho
+    except Exception:
+        pass
+    return regioes
+
+
 class Memory:
     """Wrapper de leitura/escrita da memória de uma instância do client.exe.
 
@@ -759,15 +810,15 @@ class Memory:
         self._semeou = False
         self.pm = pymem.Pymem()
         try:
-            self.pm.open_process_from_id(pid)
+            _abrir_o_processo(self.pm, pid)
         except Exception as exc:
             raise MemoryError_(
                 f"Não foi possível abrir o processo {pid}. "
                 "O BlazesBot precisa rodar COMO ADMINISTRADOR."
             ) from exc
 
-        # Escolha entre o endereço da versão 6139 (herdado do GhostBot) e o
-        # candidato +0x60 da 6400. Decide na primeira leitura de cada rótulo e
+        # Escolha entre o endereço de uma versão antiga (herdado do GhostBot) e o
+        # candidato +0x60 do cliente atual. Decide na primeira leitura de cada rótulo e
         # guarda. Vive e morre com esta instância -- uma por processo do
         # cliente --, então não sobra entrada apontando para um PID reciclado.
         # Ver `core/rebase.py` para o porquê inteiro.
@@ -852,7 +903,7 @@ class Memory:
             fazia a leitura do personagem devolver None com o jogo logado.
         """
         try:
-            base = self.pm.read_int(pointer)
+            base = self.pm.read_int(pointer) & 0xFFFFFFFF   # endereço não tem sinal
         except Exception:
             return None
         for size in (length, 32, 20, 12):
@@ -1034,6 +1085,13 @@ class Memory:
             return None
         return base + buff
 
+    def classe(self) -> int | None:
+        return self.read_int(self._player_field(OFF_CLASSE) or 0)
+
+    def em_movimento(self) -> bool | None:
+        valor = self.read_int(self._player_field(OFF_ACAO) or 0)
+        return None if valor is None else valor & 0xFFFF == 1
+
     def level(self) -> int | None:
         addr = self._player_field(OFF_LEVEL)
         return self.read_byte(addr) if addr else None
@@ -1047,7 +1105,7 @@ class Memory:
         if addr is None:
             return None
         raw = self.read_float(addr)
-        if raw is None:
+        if raw is None or math.isnan(raw):
             return None
         value = raw / 20.0
         return math.floor(value) if value > 0 else math.ceil(value)
@@ -1158,13 +1216,13 @@ class Memory:
         OS CONSUMIDORES DO BC NÃO MUDAM DE COMPORTAMENTO: os quatro usam a
         leitura em contexto booleano (`not estado.sitting`, `estado.sitting
         and k.sit`), e `None` é falso exatamente como `False` era. O ganho é
-        só para quem sabe perguntar a diferença.
+        só para quem sabe perguntar a diferença. BASE RELATIVA desde 25/11/2026:
+        ver `leituras_de_classe.LeitorDeSentado` (o 200 fixo errava por conta).
         """
-        addr = self._player_field(OFF_SIT)
-        if addr is None:
-            return None
-        valor = self.read_byte(addr)
-        return None if valor is None else valor == SIT_VALUE
+        if (leitor := self.__dict__.get("_leitor_de_sentado")) is None:
+            from .leituras_de_classe import LeitorDeSentado  # ele importa daqui
+            leitor = self._leitor_de_sentado = LeitorDeSentado(self)
+        return leitor.sentado()
 
     def is_mounted(self) -> bool:
         addr = self._player_field(OFF_MOUNT)
@@ -1264,7 +1322,7 @@ class Memory:
                                                      length=64))
         )
         # 3. Há mais uma derreferência: [ptr] + 0x44C guarda um char*.
-        base = self.read_int(ptr)
+        base = self.read_uint(ptr)
         if base is not None:
             candidatos.append(
                 ("ponteiro duplo", self.read_string(base + OFF_LOCATION_TEXT,
@@ -1283,13 +1341,13 @@ class Memory:
         Devolve pares `(rótulo, valor)` na ordem em que são percorridos.
         """
         rastro: list[tuple[str, int | None]] = []
-        base = self.read_int(PLAYER_BASE)
+        base = self.read_uint(PLAYER_BASE)
         rastro.append(("[PLAYER_BASE]", base))
         if base is None:
             return rastro
         addr = base
         for offset in CHAIN_LOCATION:
-            valor = self.read_int(addr + offset)
+            valor = self.read_uint(addr + offset)
             rastro.append((f"[0x{addr + offset:08X}] (+0x{offset:X})", valor))
             if valor is None:
                 return rastro
@@ -1373,21 +1431,18 @@ class Memory:
     # entidade traz HP, HP máximo, nível, posição e nome nos MESMOS offsets do
     # personagem.
 
-    def mana_maxima(self) -> int | None:
-        """Mana máxima (`OFF_MAX_MP`). O par do `mp()`, que já existia sozinho."""
-        addr = self._player_field(OFF_MAX_MP)
-        if not addr:
-            return None
-        valor = self.read_int(addr)
-        return valor if valor and valor > 0 else None
-
     def mana_pct(self) -> float | None:
-        """Mana em porcentagem, ou `None` se não deu para ler.
+        """Mana em porcentagem da MÁXIMA REAL (base + buff), ou `None` se não deu para ler.
 
         A Fada decide sentar e voltar a curar por este número; sem ele, ela não
-        adivinha -- fica de pé e cura enquanto conseguir.
+        adivinha -- fica de pé e cura enquanto conseguir. O AoE do Hollow para
+        abaixo do limite da aba por ele.
+
+        Era só a base (`OFF_MAX_MP`): a conta01, base 18971 + buff 17586, com
+        7737 de mana (21% real) lia 41%, e o AoE com limite de 60% seguia até
+        ~31% real (04/12/2026). Mesmo máximo do `max_mp()` da BC.
         """
-        atual, maximo = self.mp(), self.mana_maxima()
+        atual, maximo = self.mp(), self.max_mp()
         if atual is None or maximo is None or maximo <= 0:
             return None
         return max(0.0, min(100.0, atual * 100.0 / maximo))
@@ -1501,32 +1556,9 @@ class Memory:
         importar aqui. Quem precisa de frescor é a CONFERÊNCIA do id, e essa
         roda a cada leitura.
         """
-        if self._regioes_cache is not None:
-            return self._regioes_cache
-        regioes: list[tuple[int, int]] = []
-        addr = 0
-        try:
-            while addr < 0x7FFF0000:
-                mbi = pymem.memory.virtual_query(self.pm.process_handle, addr)
-                if mbi is None:
-                    break
-                base = int(mbi.BaseAddress)
-                tamanho = int(mbi.RegionSize)
-                if tamanho <= 0:
-                    break
-                comprometida = (mbi.State == MEM_COMMIT
-                                and not (mbi.Protect & PAGE_NOACCESS)
-                                and not (mbi.Protect & PAGE_GUARD)
-                                and mbi.Type == MEM_PRIVATE)
-                if comprometida:
-                    regioes.append((base, base + tamanho))
-                addr = base + tamanho
-        except Exception:
-            # Enumeração é otimização, nunca requisito: sem ela a rota 2 apenas
-            # não responde, e o bot segue com o array.
-            pass
-        self._regioes_cache = regioes
-        return regioes
+        if self._regioes_cache is None:
+            self._regioes_cache = regioes_privadas(self.pm.process_handle)
+        return self._regioes_cache
 
     def _marcar_regiao_quente(self, obj: int) -> None:
         """Aprende que entidade mora na região deste endereço."""
@@ -1598,12 +1630,19 @@ class Memory:
                         continue
                     obj = pos + i - OFF_ENTITY_ID
                     # A conferência é o que impede devolver lixo: o id tem de
-                    # bater de novo na leitura direta, e o nível tem de ser de
-                    # nível.
+                    # bater de novo na leitura direta, o nível tem de ser de
+                    # nível, e a vida máxima a de mob -- a MESMA régua do
+                    # `alvo_atual`, o único que chama. Sem ela, um struct que só
+                    # ESPELHA o id (0x2E6A5128, máximo 1094687775, 38 recusas
+                    # em 26/09) era devolvido e cacheado, e o mob real nunca
+                    # mais era procurado enquanto vivesse (achado A15).
                     if self.read_int(obj + OFF_ENTITY_ID) != alvo_id:
                         continue
                     nivel = self.read_byte(obj + OFF_LEVEL)
                     if nivel is None or not (1 <= nivel <= 250):
+                        continue
+                    if (EXIGIR_VIDA_MAXIMA_DE_MOB and self.read_int(
+                            obj + OFF_MAX_HP) != VIDA_MAXIMA_DE_MOB):
                         continue
                     return obj
                 # sobreposição: o id não pode ser cortado na fronteira do pedaço
@@ -1671,7 +1710,7 @@ class Memory:
             maximo, VIDA_MAXIMA_DE_MOB, alvo_id, nome, hp, nivel, obj)
 
     @cronometrar("memoria.alvo_atual")
-    def alvo_atual(self) -> dict | None:
+    def alvo_atual(self, varrer: bool = True) -> dict | None:
         """O ALVO, inteiro, da memória. `None` = sem alvo ou não achei.
 
         Devolve `obj`, `id`, `nome`, `nivel`, `hp`, `max_hp`, `pct` e `pos`.
@@ -1722,7 +1761,7 @@ class Memory:
 
         obj = self._obj_do_alvo
         if obj is None or self.read_int(obj + OFF_ENTITY_ID) != alvo_id:
-            obj = self._procurar_entidade(alvo_id)
+            obj = self._procurar_entidade(alvo_id) if varrer else None
             self._obj_do_alvo = obj
         if obj is None:
             return None
@@ -1745,10 +1784,12 @@ class Memory:
             math.floor(bx / 20.0) if bx > 0 else math.ceil(bx / 20.0),
             math.floor(by / 20.0) if by > 0 else math.ceil(by / 20.0))
 
+        from .tab_pelo_jogo import nome_do_alvo  # tardio: ciclo com o gate
         return {
             "obj": obj,
             "id": alvo_id,
-            "nome": self._nome_da_entidade(obj),
+            "nome": nome_do_alvo(self.pid, alvo_id,      # o jogo primeiro
+                                 self._nome_da_entidade(obj)),
             "nivel": self.read_byte(obj + OFF_LEVEL),
             "hp": hp,
             "max_hp": maximo,
@@ -1875,59 +1916,16 @@ class Memory:
         return sum(c in Memory._LETRAS_DE_NOME for c in texto) >= 2
 
     def _nome_da_entidade(self, obj: int) -> str | None:
-        """Nome de UMA entidade, tentando as duas formas de `+0xBC`.
+        """Nome de UMA entidade, pela capacidade do `std::string` em `+0xBC`.
 
-        Inline em umas, PONTEIRO em outras -- o boss é do segundo tipo, e foi por
-        isso que a busca por string não o encontrava.
-
-        =================================================================
-        O PONTEIRO VEM PRIMEIRO, E ISSO É MEDIÇÃO
-        =================================================================
-
-        A ordem já foi a inversa, e o nome saía ERRADO em 79% das leituras.
-        Medido em 01/09/2026, 38 amostras do mesmo mob:
-
-            'Burning Deadwood'   8 vezes   (certo)
-            'o1Shaman'  '1Shaman'  30 vezes   (lixo)
-
-        Os bytes explicam. `+0xBC` guarda um PONTEIRO, e logo depois dele há
-        um buffer com resto de OUTRA entidade:
-
-            +0x0B8  FF FF FF FF | D8 6F 82 31 | 53 68 61 6D 61 6E 00
-                                  ^ ponteiro    ^ buffer velho: "Shaman"
-
-        Ler inline devolve os bytes do próprio ponteiro seguidos do buffer:
-        `D8 6F 82 31` + `Shaman` = `.o.1` + `Shaman` = **'o1Shaman'**. É a
-        origem de toda a família (`'X1Shaman'`, `'71Shaman'`, `'L4Shaman'`,
-        `'6P4Shaman'`...): o prefixo varia porque o PONTEIRO varia.
-
-        E `_parece_nome` APROVA esse lixo -- `_CARACTERES_DE_NOME` aceita
-        dígito, e tem de aceitar: `Tsuki69` e `WizzOfBlazes4` são nomes de
-        jogador legítimos. Então não há régua que separe os dois casos, e a
-        única correção certa é a ORDEM.
-
-        AS DUAS VIAS CONTINUAM NECESSÁRIAS. Na medição, ~80% dos nomes saíram
-        pelo ponteiro e ~20% legitimamente inline. Tirar o ramo inline
-        quebraria essas.
-
-        PRECISÃO MEDIDA: 21% -> 100% (2.481 leituras, 5 baterias).
-        Detalhe em `Teste-Ponteiros/RESULTADOS.md`, seções 11.3 e 13.6.
-
-        POR QUE ISSO NÃO ERA COSMÉTICO: `combat.py` tem
-        `USAR_PORTAO_DE_NOME = True`, e o nome alimenta `_veredito_do_alvo`
-        (o portão que existe para evitar "atacando mob que não é o esperado")
-        e `_e_o_alvo_proibido`. Nome errado em 79% das leituras estava
-        decidindo combate.
+        `cap >= 16` = ponteiro (mesmo acima de 2 GB); senão, inline. Adivinhar
+        a forma errou nos dois sentidos (13/12/2026, `docs/decisoes/combate.md`).
         """
-        ponteiro = self.read_uint(obj + OFF_NAME)
-        if ponteiro is not None and 0x10000 <= ponteiro < 0x8000_0000:
-            pelo_ponteiro = self.read_string_direct(ponteiro, length=32)
-            if pelo_ponteiro and self._parece_nome(pelo_ponteiro):
-                return pelo_ponteiro
-        direto = self.read_string_direct(obj + OFF_NAME, length=32)
-        if direto and self._parece_nome(direto):
-            return direto
-        return None
+        try:
+            nome = _nome(self.pm.read_bytes, self.pm.read_bytes(obj, 0xD4)).strip()
+        except Exception:
+            return None
+        return nome if self._parece_nome(nome) else None
 
     def dialog_open(self) -> bool | None:
         """A caixa de diálogo de NPC está aberta? None = não deu para ler.
@@ -2031,7 +2029,7 @@ class Memory:
     #
     # Os três blocos abaixo (`team_size`, `modal_open`, `surroundings_first`)
     # são os que o projeto documenta como QUEBRADOS neste cliente, e os três
-    # nascem de endereço herdado do GhostBot, que é da versão 6139. Cada um
+    # nascem de endereço herdado do GhostBot, que é de uma versão antiga. Cada um
     # passa pelo `SeletorDeEndereco`: mede o atual e o candidato +0x60 uma vez,
     # e só troca quando o candidato responde E o atual não. Ver `core/rebase.py`.
 
@@ -2061,7 +2059,7 @@ class Memory:
         A antiga (`team_size`) fica onde está porque o BC depende do
         comportamento dela; esta não mexe em nada do que já roda.
         """
-        base = self.read_int(ADDR_TEAM)
+        base = self.read_uint(ADDR_TEAM)
         if not base:
             return None
         valor = self.read_int(base + OFF_TAMANHO_DO_TIME)
@@ -2083,7 +2081,7 @@ class Memory:
         Devolve `None` quando não deu para ler -- que é diferente de `[]`, e a
         diferença importa: `None` é "não sei", e quem não sabe não age.
         """
-        base = self.read_int(ADDR_TEAM)
+        base = self.read_uint(ADDR_TEAM)
         if not base:
             return None
         tamanho = self.read_int(base + OFF_TAMANHO_DO_TIME)
@@ -2117,7 +2115,7 @@ class Memory:
 
         `None` = não deu para ler. `[]` = fora de time.
         """
-        base = self.read_int(ADDR_TEAM)
+        base = self.read_uint(ADDR_TEAM)
         if not base:
             return None
         tamanho = self.read_int(base + OFF_TAMANHO_DO_TIME)
@@ -2160,7 +2158,8 @@ class Memory:
         registrou ONZE aceites falsos seguidos para um único convite. O
         `_time_pela_imagem()` foi escrito como segunda via por causa disso --
         e essa segunda via também está morta, porque o template
-        `state_team_member.png` que ela carrega não existe em disco.
+        `state_team_member.png` que ela carrega não existe em disco. (Desde
+        12/12/2026 a segunda via é `_time_pelo_jogo`, `uiTeamHaveTeam` pelo Lua.)
 
         RESOLVIDO EM 31/08/2026, e era o +0x60 mesmo: use
         `tamanho_do_time()` e `time_do_jogo()`, que leem pelo `ADDR_TEAM`
@@ -2201,8 +2200,8 @@ class Memory:
         testar é mais barato do que apostar.
 
         ENDEREÇO TAMBÉM É HIPÓTESE, e é a mais provável das duas. A raiz
-        `0x012CE2DC` é da versão 6139 do cliente, herdada do GhostBot, e o
-        `ADDR_UI_ROOT` do mesmo banco já precisou andar +0x60 para a 6400.
+        `0x012CE2DC` é de uma versão antiga do cliente, herdada do GhostBot, e o
+        `ADDR_UI_ROOT` do mesmo banco já precisou andar +0x60 para o cliente atual.
         `0x012CE2DC + 0x60 = 0x012CE33C`, que é `ADDR_UI_ROOT - 4` -- nas duas
         versões este campo fica um DWORD abaixo da raiz de UI. O seletor mede as
         duas raízes e fica com a que produzir texto no formato certo.
@@ -2248,7 +2247,7 @@ class Memory:
         ESTE MÉTODO É O PRIMITIVO DA CALIBRAÇÃO, e vive do lado de fora do
         `SeletorDeEndereco`. Enquanto `modal_open()` e `loot_window_open()` esperam o
         seletor decidir um único endereço e depois leem `== 1`, este método é chamado
-        com CADA candidato (o endereço herdado do GhostBot e o +0x60 da 6400) para que
+        com CADA candidato (o endereço herdado do GhostBot e o +0x60 do cliente atual) para que
         `calibracao.julgar_booleano` os pontue um por um contra a prova de tela.
 
         O que distingue este método de `modal_open()`:
@@ -2358,12 +2357,13 @@ class Memory:
         vira loteria. O T-R0XX usa (380, 0, 40) na BC.
 
         ESCREVE EM `ADDR_CAMERA_VIVA`, não em `ADDR_CAMERA` -- este último
-        resolve NULO na 6400 (medido em 25/08/2026), e era para lá que TODA
+        resolve NULO no cliente atual (medido em 25/08/2026), e era para lá que TODA
         escrita de câmera ia desde o transplante do GhostBot. Ele sobrevive
         como referência do diagnóstico, e só.
         """
         base = ADDR_CAMERA_VIVA
-        for offset, value in ((0x64, zoom), (0x5C, rotation), (0x60, angle)):
+        # zoom nos dois: +0x64 é a distância atual, +0x68 a desejada.
+        for offset, value in ((0x64, zoom), (0x68, zoom), (0x5C, rotation), (0x60, angle)):
             addr = self.resolve(base, [offset])
             if addr is not None:
                 self.write_float(addr, value)
@@ -2508,10 +2508,10 @@ class Memory:
         roda depois de todo View Reset. Só que:
 
           * `ADDR_CAMERA = 0x0116FFF4` é herança do T-R0XX/GhostBot, da versão
-            **6139**;
-          * os estáticos daquele banco precisaram de **+0x60** para a 6400 -- e
+            **antiga**;
+          * os estáticos daquele banco precisaram de **+0x60** para o cliente atual -- e
             isso agora é MEDIDO, não suposto: o `TARGET_ID` do GhostBot é
-            `0x0115CB20` e o que responde na 6400 é `0x0115CB80`, exatamente
+            `0x0115CB20` e o que responde no cliente atual é `0x0115CB80`, exatamente
             `+0x60`;
           * a câmera **não está** na lista do `core/rebase.py`;
           * e a câmera **nunca apareceu no diagnóstico**.
@@ -2541,7 +2541,7 @@ class Memory:
         }
 
         # OS DOIS CANDIDATOS: o endereço herdado e o mesmo com o +0x60 que a
-        # virada 6139 -> 6400 exigiu dos outros estáticos deste banco.
+        # atualização do cliente exigiu dos outros estáticos deste banco.
         for rotulo, base in (("ADDR_CAMERA", ADDR_CAMERA),
                              ("ADDR_CAMERA+0x60", ADDR_CAMERA + 0x60)):
             candidato: dict[str, object] = {"rotulo": rotulo, "base": base,
@@ -2615,7 +2615,7 @@ class Memory:
                 return None, False
             return valor == esperado, True
 
-        base = self.read_int(PLAYER_BASE)
+        base = self.read_uint(PLAYER_BASE)
         obj_ok = base is not None and base > 0x10000
 
         campos: dict[str, tuple[object, bool]] = {

@@ -1,6 +1,8 @@
 """JULGA A MEDIÇÃO DA ROLHA: com que limiar o detector acertaria -- e se erraria caro.
 
-Lê as linhas `ROLHA/MEDIÇÃO` que a venda grava com `leitura_do_slot.MEDIR_A_ROLHA`
+Lê as linhas `ROLHA/MEDIÇÃO2` que a venda grava com `leitura_do_slot.MEDIR_A_ROLHA`
+(as `ROLHA/MEDIÇÃO` antigas, de antes de 27/09/2026, contavam só o 1º item
+vendido de cada passada -- achado A18 -- e ficam de fora de propósito)
 ligado: por passada, a mudança do miolo do slot N a cada clique (`difs`) e quanto
 a bolsa baixou no Sell (`vendidos` -- a VERDADE, lida da memória).
 
@@ -34,7 +36,7 @@ KS = (1, 2, 3, 4)
 LIMIARES = (0.5, 1.0, 2.0, 3.0, 5.0, 8.0, 12.0)
 
 LINHA = re.compile(
-    r"ROLHA/MEDIÇÃO passada=(\d+) cliques=(\d+) vendidos=(-?\d+|None) difs=(\[.*\])")
+    r"ROLHA/MEDIÇÃO2 passada=(\d+) cliques=(\d+) vendidos=(-?\d+|None) difs=(\[.*\])")
 
 
 def primeira_rolha(difs: list[float | None], k: int, limiar: float) -> int | None:

@@ -112,7 +112,7 @@ def test_o_indice_esta_atualizado():
     atual = ARQUIVO_DO_INDICE.read_text(encoding="utf-8")
     assert atual == esperado, (
         f"{ARQUIVO_DO_INDICE} está desatualizado. Regenere com "
-        "`./.venv/Scripts/python.exe -m blazesbot.core.indice_de_constantes`"
+        "`./.venv-py315/Scripts/python.exe -m blazesbot.core.indice_de_constantes`"
     )
 
 

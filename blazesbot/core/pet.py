@@ -41,7 +41,7 @@ A GRADE TEM QUE SOBREVIVER A REINÍCIO -- E ISSO É DEPENDÊNCIA CRUZADA
 ---------------------------------------------------------------------------
 
 MEDIDO EM 27/08/2026, no `logs/dev/blazes-dev.jsonl`. A conta de APP
-`blazestpas` (intervalo de 51 min) reiniciou o executor **12 vezes em 88
+`conta08` (intervalo de 51 min) reiniciou o executor **12 vezes em 88
 minutos** -- relogin, religar o modo, queda de janela. Como o APP nascia com
 `PetFeeder()` sem grade, cada reinício caía no braço "grade não iniciada" e
 RE-ANCORAVA o vencimento em `agora + 51 min`. Nenhuma sessão viveu tanto:
@@ -107,7 +107,7 @@ from collections.abc import Callable
 #
 # NÃO É ESPERA DE CORTESIA -- É A JANELA EM QUE A AÇÃO SEGUINTE CANCELA O ITEM.
 #
-# MEDIDO NO LOG EM 27/08/2026 (`logs/dev/blazes-dev.jsonl`, conta `creubo`). O
+# MEDIDO NO LOG EM 27/08/2026 (`logs/dev/blazes-dev.jsonl`, conta `conta01`). O
 # preparo de entrada (`BossRushRoutine._do_preparar_dentro`) dá a comida e MONTA em seguida, e as
 # três alimentações do log têm exatamente a mesma forma:
 #
@@ -125,7 +125,7 @@ from collections.abc import Callable
 # 1,5 -> 4,0 EM 16/09/2026: O DEFEITO NUNCA FOI CONSERTADO, SÓ ENCURTADO
 # ===========================================================================
 #
-# Teste do usuário: conta `creubo` rodando HH por 20 horas, alimentação a cada
+# Teste do usuário: conta `conta01` rodando HH por 20 horas, alimentação a cada
 # 50 min. A grade cumpriu -- **26 refeições, intervalos de 47 a 53 min** --, e
 # mesmo assim a felicidade do pet caiu de **94 para 45**. O bot apertava a tecla
 # e a comida não entrava.
@@ -279,6 +279,32 @@ def segundos_no_mapa(hwnd: int) -> float | None:
     return None if entrou is None else time.monotonic() - entrou
 
 
+# Invoca o pet caído nos pontos em que o personagem já está a pé (03/11/2026). A
+# queda de 00:39 voltou no meio da cave, e o último boss foi sem pet até o usuário
+# apertar a tecla, em plena luta. False = só o preparo de entrada invoca, como antes.
+INVOCAR_O_PET_A_PE = True
+
+
+def invocar_se_caiu(ctx, invocar, desmontar: bool = False) -> None:
+    """Chama `invocar` se o pet está caído e isso não custa uma parada a mais.
+
+    Montado, só com `desmontar=True`: é para quem vai descer de qualquer jeito,
+    como o começo de uma luta. Logo depois de trocar de mapa não chama: na entrada
+    da cave o preparo acabou de tentar, e repetir gastaria outro teto de 10 s; a luta
+    seguinte tenta de novo. `pet_active() is None` também não chama: "não sei" não
+    aperta.
+    """
+    memoria = ctx.memory
+    if (not INVOCAR_O_PET_A_PE or not ctx.settings.pet.summon_on_login
+            or memoria.pet_active() is not False
+            or (memoria.is_mounted() and not desmontar)):
+        return
+    no_mapa = segundos_no_mapa(ctx.hwnd)
+    if no_mapa is not None and no_mapa < SEGUNDOS_NO_MAPA_ANTES_DE_ALIMENTAR:
+        return
+    invocar()
+
+
 def comeu_agora(hwnd: int) -> None:
     """Marca que a tecla da comida acabou de sair nesta janela."""
     _COMIDA_EM[int(hwnd or 0)] = time.monotonic()
@@ -323,7 +349,7 @@ def esperar_a_comida(ctx, o_que: str) -> float:
 # e cada desmonte custa descer + agir + subir.
 #
 # O QUE ESSA REGRA NÃO PREVIU é a janela de alimentação sumir por muito tempo.
-# MEDIDO EM 13/09/2026 (`logs/dev/`, conta `creubo`, HH, intervalo de 50 min),
+# MEDIDO EM 13/09/2026 (`logs/dev/`, conta `conta01`, HH, intervalo de 50 min),
 # 128 janelas de alimentação (`preparar_dentro`):
 #
 #     mediana   6,5 min     p90  10,8 min

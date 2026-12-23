@@ -390,10 +390,10 @@ folga para começar, terminar e ainda avisar que começou.
 Na única morte da noite de 05→06/09:
 
 ```
-00:09:43  blazestpas     MORRI. A macro para aqui — avisando o time.
-00:09:45  mfaustoapp069  FADA: BlazesAPP1 não selecionou em 3 tentativas —
+00:09:43  conta08     MORRI. A macro para aqui — avisando o time.
+00:09:45  conta12  FADA: BlazesAPP1 não selecionou em 3 tentativas —
                          deixo o prazo dele correr, ele se revive sozinho.
-00:10:43  blazestpas     A Fada não me reviveu no prazo — revivo sozinho.
+00:10:43  conta08     A Fada não me reviveu no prazo — revivo sozinho.
 ```
 
 **Dois segundos de tentativa; 58 segundos de prazo desperdiçados.**
@@ -510,7 +510,7 @@ sem chegar em lugar nenhum.
 Por isso `voltar_ao_ponto_se_preciso` devolve **`True` enquanto está indo**, e o
 ramo ocioso sai na hora quando ele diz isso — sem sentar, sem pet e sem bolsa. E
 a marca **dura a cadência inteira** (3 s, ~30 giros), senão a proteção valeria
-para um giro só. Está travado em `tests/test_volta_ao_ponto.py`.
+para um giro só. Está travado em `test_volta_ao_ponto` (removido em 06/10/2026).
 
 ### O custo: medido, porque a pergunta foi feita
 
@@ -681,3 +681,146 @@ O clique no retrato e a confirmação do alvo (`TETO_PARA_O_ALVO_VIRAR`, 0,4 s) 
 o giro entre uma volta e outra (`PASSO_DA_FADA`, 0,1 s). São décimos de segundo
 contra os 8 e 10 s que foram fechados — pôr pergunta ali seria gasto sem
 resposta perceptível.
+
+## O id publicado vem da MEMÓRIA, não do F1 — 15/11/2026
+
+**Defeito medido (log de 15/11, 12:19-12:26).** Ao assumir sem relogin duas
+contas que já farmavam com um mob na mira, o `_publicar_o_proprio_id` apertou
+o F1, esperou 0,3 s e leu o `TARGET_ID`: veio o alvo ANTERIOR. A conta10
+(WizzOfBlazes4) publicou `80885747` e a conta11 (WizzOfBlazes)
+`170984092`, ids de mob (os certos são `1139803899` e `1117783903`). Como o id
+publicado que não bate reprova a cura, a Fada recusou todo clique nas duas:
+32 "caí em OUTRO alvo" e 17 "tirando da fila" em 6 minutos. Às 12:26 a
+reabertura publicou o id certo e a cura saiu na hora.
+
+**Correção.** Publica `Memory.meu_id()` (`PLAYER_BASE + 0x8`, sem tecla). O
+F1 + `TARGET_ID` continua como RESERVA, só quando a memória não responde.
+Medido antes de trocar, com a sonda elevada (`entidades`, só leitura), às
+12:31 de 15/11: `meu_id()` deu o id certo nas 4 contas do time (conta10,
+conta11, conta08, conta12), iguais aos do log. De quebra, com a
+memória a conta não aperta F1 + TAB no arranque, e o alvo dela não é mexido.
+
+O aviso "caí em OUTRO alvo" passa a trazer `id esperado=… lido=…`. Sem isso,
+o próximo caso igual pediria a mesma arqueologia no log.
+
+## A limpeza da bolsa para quando alguém entra na fila — 15/11/2026
+
+O `cuidados()` (`fada_ociosa.py`) promete parar na hora se alguém entrar na
+fila, mas só conferia ANTES de abrir a bolsa. Durante a limpeza, o freio
+passado ao deletador era só a batalha, e quem pedia cura no meio esperava até
+o teto de 10 s. O freio agora é o `posso_cuidar(fada)`, que já existia e
+verifica a fila vazia e a ausência de batalha. O deletador para entre um
+modelo e o seguinte e fecha a bolsa no `finally`, com conferência.
+
+## O morto urgente só fura a fila se der para reviver — 15/11/2026
+
+Depois de `SEGUNDOS_DE_MORTO_PARA_FURAR_A_FILA`, o morto passava na frente
+dos feridos mesmo quando o `reviver` não podia conjurar: sem tecla, sem nick,
+fora do painel ou sem mana. Nesses quatro casos ele só descansava ou dormia, e
+a fila de cura ficava parada em toda volta enquanto o morto estivesse no
+mural. O `fada_reviver.da_para_reviver` repete as quatro portas, sem log e sem
+tecla. Com a fila de feridos vazia, nada muda: o caminho de antes continua,
+com os avisos dele.
+
+## Retrato sem ponto de clique não encerra a Fada — 15/11/2026
+
+`clicar_no_retrato` devolve `False` quando não há `team_member_N` para o slot
+(time maior que os retratos de `coords.py`). O `_atender` traduzia isso em
+"parar", e o `rodar()` encerrava a Fada. Agora a vítima sai da fila (vai de
+poção) e as outras continuam. No reviver, a volta segue sem clicar.
+
+## Vítima fora do painel não atrasa as de trás — 15/11/2026
+
+`_atender` dormia `ESPERA_DEPOIS_DE_ERRAR` (0,33 s) ao achar a vítima fora do
+painel, ANTES de o laço passar à seguinte. Como o pedido continua no mural,
+isso se repetia em toda volta: cada vítima de trás pagava +0,33 s. O motivo da
+espera era evitar spam, mas o aviso já sai uma vez só (`_avisei_fora_do_painel`).
+Agora o laço passa direto à próxima vítima. A espera ficou uma só, no fim da
+fila, quando ninguém foi atendido, e assim a cadência do laço continua igual.
+
+## Fora de batalha, o crítico vem antes da auto-cura — 15/11/2026
+
+Decisão do usuário: *"se a fada está fora de batalha, atende o crítico
+primeiro; se ela está em batalha, ela tem que se manter viva acima de tudo"*.
+
+Antes, a auto-cura (`vida <= pedir`) vinha antes da fila sem olhar quem estava
+nela. A Fada em 79% curava a si mesma até o alvo, por até
+`TETO_DA_CURA_SEGUNDOS` (20 s), e um aliado em 40% esperava. Agora:
+- a auto-cura só começa se não houver um crítico na fila (`_ha_critico`);
+- dentro do laço dela, um crítico que chegue a encerra, e a volta seguinte o
+  atende pela frente da fila (`_critico_primeiro`).
+
+O limiar é o mesmo `hp_critico` da ambulância, e não um número novo. Em
+batalha nada mudou, porque `_me_defender` vem antes disso tudo. Fora de
+batalha não há quem bata nela, então adiar a própria cura não a põe em risco.
+
+## Quem está longe demais não é clicado — 16/11/2026
+
+**Medido (log de 16/11, 00:23 a 00:25, relatado pela Sessão B).** A
+WizzOfBlazes5 andava para longe da base: 34 u às 00:23:46, 47 u às 00:23:56 e
+104 u às 00:25:37. A Fada clicou no slot 3 dela e "caiu em OUTRO alvo": o id
+lido era o da BlazesAPP1 (1155531009), o alvo anterior, que ela tinha curado
+às 00:15. O clique no retrato de um aliado longe não seleciona, e a mira fica
+no alvo anterior. O id publicado estava certo (`c2f5fe9`), e a conferência
+impediu a cura errada. Mesmo assim, o laço "3 tentativas, tira da fila, pede
+de novo" se repetiu 6 vezes em 22 s, e os 2 cliques do reviver também não
+pegaram.
+
+**Correção** (regra do RaaskiBot, `Fairy.cs`: membro fora da lista de entidades
+fica para a próxima volta, e "is too far to heal!" acima de 59).
+`fada_montagem._ao_alcance` entrega à Fada os companheiros com "" no slot de
+quem está fora da lista de entidades do cliente dela, ou a mais de
+`ALCANCE_DA_CURA` (59). O índice do slot não muda. A Fada cai no caminho
+"fora do painel": não clica, não gasta tentativa e espera. O mesmo vale para
+o reviver. Com a lista ilegível (ela não se acha nela), nada é escondido.
+A pergunta "quem está carregado?" subiu para `core/lista_de_entidades.jogadores`,
+e a Hollow, que já a fazia, passou a usar a mesma função.
+
+**Em aberto:** o retrato pode deixar de selecionar antes dos 59, porque às
+00:23:56 ela estava a 47 u. A linha "FADA: X longe demais para curar (N u)"
+ao lado de um "caí em OUTRO alvo" que ainda aconteça mostra se 59 é demais.
+
+
+## A Fada do APP lê o painel do time e escolhe quem curar — 01/12/2026
+
+Usuário: *"em vez dos aliados pedirem para ser curados, ela já saber quem e quando
+curar de forma mais eficiente e também quem reviver"*. Em batalha a vítima só avisava
+no crítico (metade do "pedir", `supervisor.avisar_a_fada`); fora disso só quem
+chamava. `uiTeamGetMemberInfo(i)` (escuta de 30/11, `docs/LUA-DO-CLIENTE.md`) dá HP
+e HP máximo de cada membro pelo cliente da Fada.
+
+Medido em 01/12/2026 00:16-00:17 (Tsuki69, Fada do APP; observar nas 4 vítimas a
+cada 0,2 s): 80 de 80 leituras do painel dentro da faixa que a memória da própria
+vítima mostrou no mesmo segundo (±1 s). Na mesma janela, WizzOfBlazes4 desceu de 95%
+a 70% e WizzOfBlazes5 ficou em 50% em batalha: abaixo do "pedir" do líder (86%) e
+acima do crítico (43%), invisíveis para a Fada até ali.
+
+Desenho: `bot/fada_pelo_jogo.FilaPeloPainel`, chamada dentro do `dormir` da Fada a
+cada 0,3 s, publica `mural.pedir_cura` por quem está abaixo do "pedir" e renova a
+vida de quem já está na fila (é o número que `_curar` confere para parar).
+`mural.publicar_estado` NÃO foi usado: ele substitui o estado inteiro da conta.
+Reviver por HP 0 ficou de fora de propósito: a vítima publica a morte na hora pela
+memória dela (`morte.py`) e decide entre esperar a Fada e o Jackstraw; marcar daqui
+brigaria com essa decisão. Membro morto fica no painel com HP 0 (usuário).
+
+## Para se curar, a Fada volta ao spot primeiro — 22/12/2026
+
+Usuário: *"quando a fada precisa se curar, ela tem que voltar ao spot e começar a se
+curar, pois se ela está fora do spot ela fica exposta a mobs [...] hoje a fada fica
+parada no lugar onde ela entrou em batalha"*.
+
+A volta ao ponto só rodava fora de batalha e com a fila de cura vazia. Curando um
+aliado, o jogo a aproxima dele; o mob a pegava ali e `_me_defender` a curava parada.
+No log de 22/12 ela aparece a 4 u do spot às 17:30:21 e em batalha às 17:30:24.
+
+`fada_ociosa.sair_para_me_curar` anda até o spot antes da auto-cura, com
+`volta_ao_ponto.esperar_chegar`, a mesma peça da macro do APP. Isto substitui, só para
+ela se curar, a regra de 07/09/2026 de não andar em batalha. HH e PCP ficam de fora:
+lá ela segue o líder.
+
+**O teto de 5 s durou minutos.** Na primeira volta ao vivo (17:37:57) ela levou 4,7 s
+para 9 u, e o usuário vetou: *"não deve ter limite, ela tem que chegar no spot para se
+curar, porque senão fora do spot ela vai ficar para sempre em batalha e vai morrer de
+novo, ela precisa da ajuda dos damages"*. Sem teto, 5 s viram só a hora de trocar o
+clique reto do minimapa pela rota de quem revive (`retorno_ao_spot.depois_de_reviver`),
+que contorna parede; as duas se alternam até chegar.

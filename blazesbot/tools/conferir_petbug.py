@@ -30,13 +30,15 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes as w
 
+from ..core import coleta_de_pets
 from ..core.patch_do_cliente import (
     _MODULEENTRY32,
     ASSINATURAS,
+    FIX_1,
     NOME_DO_MODULO,
-    SUBSTITUICAO,
     TH32CS_SNAPMODULE,
     TH32CS_SNAPMODULE32,
+    _patcheado,
 )
 
 TH32CS_SNAPPROCESS = 0x00000002
@@ -109,13 +111,18 @@ def conferir(pid: int) -> dict[str, str]:
         saida: dict[str, str] = {"__base__": f"0x{base:X}"}
         for assinatura in ASSINATURAS:
             endereco = base + assinatura.rva
-            buf = ctypes.create_string_buffer(len(SUBSTITUICAO))
+            # A assinatura INTEIRA: no Fix 3 só os 6 primeiros viram NOP.
+            tamanho = len(assinatura.bytes_)
+            buf = ctypes.create_string_buffer(tamanho)
             lidos = ctypes.c_size_t(0)
             ok = k32.ReadProcessMemory(handle, ctypes.c_void_p(endereco), buf,
-                                       len(SUBSTITUICAO), ctypes.byref(lidos))
+                                       tamanho, ctypes.byref(lidos))
             bytes_lidos = buf.raw[:lidos.value] if ok else b""
-            if bytes_lidos == SUBSTITUICAO:
+            if bytes_lidos == _patcheado(assinatura):
                 estado = "PATCHEADO (6 NOPs)"
+            elif (assinatura.nome == FIX_1 and bytes_lidos[:1] == b"\xe8"
+                  and (coleta := coleta_de_pets.estado(pid))):
+                estado = f"PATCHEADO + COLETA {coleta}"
             elif bytes_lidos == assinatura.bytes_:
                 estado = f"ORIGINAL (`{assinatura.instrucao}`) — patch NÃO foi aplicado"
             elif not bytes_lidos:
@@ -229,9 +236,10 @@ def main(argv: list[str] | None = None) -> int:
               "resposta. Rode este conferidor como ADMINISTRADOR, do mesmo "
               "jeito que o bot roda.")
     if sem_patch:
-        print("Sítio(s) SEM o patch. Ele é aplicado no LOGIN e só em conta com "
-              "farm de cave (BC ou HH) ligado — conta em modo APP não recebe, "
-              "por decisão do usuário.")
+        print("Sítio(s) SEM o patch. Ele é aplicado em TODA conta, quando a "
+              "memória confirma o personagem no mundo depois do login — se a "
+              "confirmação não veio em 30 s, o log do supervisor avisa que o "
+              "pet bug não foi aplicado.")
     if not sem_leitura and not sem_patch:
         print("Todos os sítios estão com os NOPs: o pet bug está ativo.")
         # ANTES ERA AQUI QUE O CONFERIDOR PEDIA PARA OLHAR A TELA: o visual não

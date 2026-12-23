@@ -52,7 +52,8 @@ a memória segura `Happiness Hall Main Hall` na porta, do lado de fora (2.299 de
 """
 from __future__ import annotations
 
-from ...core import lugares, rota
+from ...core import lugares, rota, stone_city
+from ...core.cave_ids import MAPA_DA_HH_E_DO_LW
 
 # REEXPORTAÇÃO PROPOSITAL (a forma `X as X` é o que diz isso ao ruff): a HH
 # chama estes nomes por `mapa_hh.`, igual à BC por `mapa_bc.`. A regra mora em
@@ -63,14 +64,15 @@ from ...core.rota import distancia as distancia
 from ...core.rota import mais_proximos as mais_proximos
 from ...core.rota import montar as _wp
 from ...core.rota import vizinhos_na_rota as vizinhos_na_rota
+from ...core.zones import MAP_DISTANCE_THRESHOLD
 
 # ---------------------------------------------------------------------------
 # Nomes de lugar
 # ---------------------------------------------------------------------------
 
 # A zona de FORA da cave, lida da tela em 01/09/2026 (o rótulo do canto superior
-# direito do cliente). É onde ficam o NPC de entrada e o vendedor.
-LUGAR_FORA_DA_HH = "Black Wind Camp Dungeon"
+# direito do cliente). É onde ficam o NPC de entrada e o vendedor. O LW tem o mesmo.
+LUGAR_FORA_DA_HH = MAPA_DA_HH_E_DO_LW
 
 # O grupo do painel de arredores naquele lugar. Serve para conferir que o painel
 # abriu no lugar certo antes de confiar no resultado da busca.
@@ -166,6 +168,16 @@ PONTO_DA_VENDA = (-343, -294)
 # Folga aceita para considerar que já se está no ponto de conversa.
 PRECISAO_NO_PONTO_DA_ENTRADA = 1.5
 
+# A que distância de um waypoint da rota (`Navigator.seguir_rota`) ele conta
+# como alcançado e o clique vai para o próximo. UMA POR CAVE (pedido do usuário,
+# 27/10/2026). 3 é TESTE do usuário; era o 7 comum (`navegacao.TOLERANCIA_ROTA`).
+# O waypoint de `WAYPOINTS_PROBLEMATICOS` continua com 8 (`TRICKY_TOLERANCE`).
+TOLERANCIA_DA_ROTA = 3
+
+# Grava cada coordenada e a flag de combate dos trajetos em `logs/trilha/`
+# (`core/trilha.py`; pedido do usuário, 03/11/2026, para limpar a run). Só mede.
+GRAVAR_TRILHA = True
+
 # O NPC com quem se fala para entrar na cave.
 NPC_DA_ENTRADA = "Elite Axe Monk Soldier"
 
@@ -250,11 +262,9 @@ def usa_aoe(rotulo: str) -> bool:
 def e_pacote_de_mobs(rotulo: str) -> bool:
     """O ponto é um PACOTE de mobs, e não um boss (ou dois) conhecido?
 
-    Muda o RITUAL da luta inteiro. Num boss vale `lutar_contra_um_boss`: espera
-    o engajamento, bate, e sair de combate é a vitória. Num pacote vale
-    `limpar_o_combate`: mata um, PARA e olha a flag, e só então TAB para o
-    próximo -- porque o que encerra é a lista acabar, e cada morte pode ou não
-    ser a última.
+    O laço da luta é o mesmo para os quatro pontos desde 25/10/2026 (todo boss
+    da HH vem com mobs), alvo parado inteiro incluído. O que muda é só o
+    rótulo do log ("o pacote do ...").
     """
     return ALVOS_POR_PONTO.get(rotulo, 1) == VARIOS
 
@@ -267,8 +277,8 @@ def e_pacote_de_mobs(rotulo: str) -> bool:
 # mecanismo que a fase dos guardas da Bewitcher Cave usa
 # (`combate.TABS_NOS_GUARDAS`).
 #
-# Um por ponto é o normal, e aí o TAB não sai -- trocar de alvo no meio da luta
-# de um boss único seria perder dano.
+# Conta os BOSSES, não os mobs: todo ponto da HH tem mobs comuns em volta
+# (usuário, 25/10/2026), e por isso os quatro trocam de alvo a cada morte.
 ALVOS_POR_PONTO: dict[str, int] = {
     # MOBS RANGED, em número indeterminado -- medido pelo usuário no jogo em
     # 03/09/2026. O rótulo "Fa-Yuan" veio do comentário do bot em Lua e ficou
@@ -298,37 +308,6 @@ TABS_ENTRE_OS_ALVOS_DO_PONTO = 2
 # que a mudança de 06/09/2026 corrigiu.
 TABS_NO_PACOTE = TABS_ENTRE_OS_ALVOS_DO_PONTO
 
-
-def tabs_ao_morrer(rotulo: str) -> int:
-    """Quantos TABs dar depois de uma morte, neste ponto de boss.
-
-    =====================================================================
-    O ZERO É DECISÃO, E O NÃO-ZERO TAMBÉM
-    =====================================================================
-
-    `0` para ponto de UM ALVO SÓ: TAB no meio da luta de um boss único troca o
-    alvo e perde dano. Não há para quem trocar.
-
-    `TABS_ENTRE_OS_ALVOS_DO_PONTO` para o ponto de DOIS (a "Dupla"): sem ele o
-    segundo boss nunca é adquirido.
-
-    `TABS_NO_PACOTE` para ponto de VÁRIOS (os pontos de mob ranged). Aqui era
-    `0` até 06/09/2026, porque quem dava o TAB era `limpar_o_combate` -- que
-    PARA três segundos depois de cada morte antes de trocar.
-
-    Essa parada saiu (ver `HHRoutine._matar_ate_sair_de_batalha`): a regra do
-    usuário para a HH é bater e trocar de alvo ININTERRUPTAMENTE até a flag de
-    combate cair. Com o TAB de volta ao laço de ataque, a morte dispara a troca
-    na leitura seguinte -- sem pausa, e sem parar de bater.
-
-    O ORÇAMENTO NÃO É TETO enquanto a flag estiver alta: ver
-    `combate.TAB_ATE_SAIR_DE_COMBATE_NOS_GUARDAS`. Ele é o piso que LIGA o ramo
-    de troca por morte; quem encerra é a saída de combate.
-    """
-    alvos = ALVOS_POR_PONTO.get(rotulo, 1)
-    if alvos == VARIOS:
-        return TABS_NO_PACOTE
-    return TABS_ENTRE_OS_ALVOS_DO_PONTO if alvos > 1 else 0
 
 # ONDE O BOT PARA PARA LUTAR: o último waypoint do trecho correspondente.
 #
@@ -374,11 +353,11 @@ _E, _V, _C, _M, _S = (ROTULO_DE_TELA_DA_CHEGADA, AREA_DA_VISITOR_ROOM,
 
 # Da chegada dentro da cave até o boss 1 (Fa-Yuan).
 CAMINHO_ATE_O_BOSS_1: tuple[Waypoint, ...] = _wp([
-    (80, 42, _E, (943, 104)),
-    (107, 47, _E, (945, 110)),
-    (124, 49, _E, (935, 115)),
+    (80, 42, _E),
+    (107, 47, _E),
+    (124, 49, _E),
     (141, 75, _E),
-    (162, 82, _E),
+    (165, 82, _E),
     (188, 104, _E),
     (188, 140, _E),
     (188, 176, _E),
@@ -388,30 +367,37 @@ CAMINHO_ATE_O_BOSS_1: tuple[Waypoint, ...] = _wp([
     (274, 190, _V),
     (280, 172, _V),
     (300, 176, _V),
-    (304, 204, _V),
+    (300, 204, _V),
+    (316, 204, _V),
     (320, 184, _V),
-    (318, 140, _V),
-    (300, 140, _V),
+    (322, 166, _V),
+    (322, 142, _V),
+    (300, 141, _V),
     (282, 138, _V),
-    (272, 136, _V, (908, 117)),
+    (272, 136, _V),
 ])
 
 # Do boss 1 até o boss 2 (a dupla). Cliques calibrados manualmente.
 CAMINHO_ATE_O_BOSS_2: tuple[Waypoint, ...] = _wp([
-    (288, 139, _V, (930, 113)),
-    (306, 140, _V, (936, 114)),
-    (316, 142, _V, (929, 113)),
+    (288, 139, _V),
+    (306, 140, _V),
+    (316, 142, _V),
     (336, 134, _V),
-    (354, 134, _C, (933, 111)),
+    (354, 134, _C),
     (366, 136, _C),
     (368, 162, _C),
     (368, 173, _C),
     (368, 192, _C),
-    (379, 190, _C, (929, 114)),
-    (392, 190, _C),
-    (394, 154, _C),
-    (409, 150, _C, (933, 115)),
-    (409, 128, _C, (918, 129)),
+    (379, 190, _C),
+    # A ESQUERDA DO SALÃO (usuário, 03/11/2026): evita os mobs do outro lado. x=383 e
+    # não o 384 do desenho: os pilares ocupam x=385-386, e assim a folga é 2 (grade
+    # de colisão, `docs/decisoes/hh.md`). De (383,158) corta em diagonal até (398,150):
+    # 8 u a menos que o canto. Antes: (392,190) e (390,150).
+    (383, 190, _C),
+    (383, 158, _C),
+    (398, 150, _C),
+    (408, 148, _C,),
+    (408, 128, _C,),
 ])
 
 # Do boss 2 até o boss 3 (Green Robmaster).
@@ -423,12 +409,12 @@ CAMINHO_ATE_O_BOSS_3: tuple[Waypoint, ...] = _wp([
     (426, 136, _C),
     (427, 152, _C),
     (460, 152, _M),
-    (462, 170, _M),
+    (458, 168, _M),
     (448, 184, _M),
     (448, 218, _S),
     (484, 218, _S),
     (516, 212, _S),
-    (544, 196, _S, (947, 130)),
+    (544, 196, _S),
     (552, 188, _S),
 ])
 
@@ -438,14 +424,18 @@ CAMINHO_ATE_O_BOSS_4: tuple[Waypoint, ...] = _wp([
     (524, 208, _S),
     (490, 216, _S),
     (454, 220, _S),
+    (448, 212, _S),
     (448, 184, _M),
-    (464, 170, _M),
-    (450, 136, _M),
+    (448, 174, _M),
+    (462, 168, _M),
+    (462, 150, _M),
+    (448, 138, _M),
+    (448, 114, _M),
     (460, 108, _M),
-    (470, 108, _M, (930, 136)),
-    (478, 108, _M, (936, 118)),
-    (508, 108, _M, (948, 114)),
-    (526, 108, _M, (936, 101)),
+    (473, 103, _M),
+    (478, 108, _M),
+    (508, 108, _M),
+    (526, 108, _M),
 ])
 
 # Do boss 4 até o ponto de onde se sai da cave pelo NPC.
@@ -468,12 +458,9 @@ PONTO_DA_SAIDA = (527, 124)
 
 # COM QUE PRECISÃO É PRECISO ESTAR NELE ANTES DE CLICAR.
 #
-# A MESMA da porta da cave, e pelo mesmo motivo medido: clique posicional só
-# vale a partir da coordenada. Aqui a consequência é pior que errar o clique --
-# o usuário mediu em 04/09/2026 que **existe OUTRO NPC por perto**, e clicar de
-# longe abre o diálogo dele; o personagem então caminha até esse outro NPC,
-# saindo do ponto de onde o `Servant Child` é alcançável.
-PRECISAO_NO_PONTO_DA_SAIDA = PRECISAO_NO_PONTO_DA_ENTRADA
+# Era PRECISAO_NO_PONTO_DA_ENTRADA (1.5). Com ClientGate + clicar_link na saída,
+# o personagem perto já basta: 3.0.
+PRECISAO_NO_PONTO_DA_SAIDA = 3.0
 
 # ONDE O PERSONAGEM APARECE DEPOIS DE SAIR.
 #
@@ -482,12 +469,17 @@ PRECISAO_NO_PONTO_DA_SAIDA = PRECISAO_NO_PONTO_DA_ENTRADA
 # par (`farmer.exitCave`: `local outside = {-342, -288}`).
 PONTO_FORA_DA_HH = PONTO_DA_ENTRADA
 
+# A SAÍDA É A PÉ (usuário, 03/11/2026), como na BC: o NPC atende com a flag alta, e
+# montar para andar 16 u e descer para falar só custava tempo. A montaria volta
+# fora da cave, no trajeto seguinte. False = monta, matando antes se em batalha.
+SAIDA_A_PE = True
+
 
 CAMINHO_ATE_A_SAIDA: tuple[Waypoint, ...] = _wp([
     # A PRIMEIRA ÁREA MEDIDA (03/09/2026, print do usuário); o log de 26/09
     # confirma `Happiness Hall Main Hall` nas 970 leituras daqui. O par exato
     # mudou de (529,119) para (527,124) em 04/09/2026 -- ver `PONTO_DA_SAIDA`.
-    (*PONTO_DA_SAIDA, AREA_DA_SAIDA, (921, 104)),
+    (*PONTO_DA_SAIDA, AREA_DA_SAIDA),
 ])
 
 # Os quatro trechos na ordem em que são percorridos, com o rótulo do boss que
@@ -572,6 +564,9 @@ VIA_FORA_DOS_LIMITES: tuple[tuple[int, int], ...] = ()
 # ponto deixar de ser aplicada, em silêncio e sem erro nenhum.
 WAYPOINTS_PROBLEMATICOS: tuple[tuple[int, int], ...] = (
     (232, 190),
+    # Trecho 3, waypoint 10/11 (07/11/2026): o conta01 para em (540, 198), a 4-5 u,
+    # em 36 de 100 passagens (p90 4,6 s) até o "sem progresso" relançar.
+    (544, 196),
 )
 
 
@@ -586,8 +581,13 @@ FOLGA_DA_CAIXA = 25
 
 
 def _caixa_dos_waypoints() -> tuple[tuple[int, int], tuple[int, int]]:
-    xs = [wp.x for wp in TODOS_OS_WAYPOINTS]
-    ys = [wp.y for wp in TODOS_OS_WAYPOINTS]
+    # COM O PONTO DE CHEGADA (27/10/2026): sem ele o x mínimo era 80 - 25 = 55,
+    # a chegada (55,33) ficava NA BORDA, e a conta parada em (53,35) -- dentro
+    # da cave -- era lida como "longe" na largada e gastava 10 Guild Tokens.
+    # A BC já conta a chegada na caixa (`mapa_bc._todos_os_waypoints`).
+    pontos = [(wp.x, wp.y) for wp in TODOS_OS_WAYPOINTS] + [CHEGADA_NA_HH]
+    xs = [x for x, _ in pontos]
+    ys = [y for _, y in pontos]
     return ((min(xs) - FOLGA_DA_CAIXA, min(ys) - FOLGA_DA_CAIXA),
             (max(xs) + FOLGA_DA_CAIXA, max(ys) + FOLGA_DA_CAIXA))
 
@@ -679,7 +679,19 @@ PRECISAO_PARA_ABRIR_OS_ARREDORES = 12
 ETAPA_DENTRO = "dentro da cave"
 ETAPA_NA_PORTA = "na porta da cave"
 ETAPA_NA_VIZINHANCA = "já passei do teleporte"
+ETAPA_PERTO_DA_CAVE = "perto da cave"
 ETAPA_LONGE = "longe, viagem completa"
+
+# OS LUGARES ENTRE OS ARREDORES E A PORTA, medidos em `data/mundo.jsonl` (as
+# ligações de área da conta01, 4 viagens): Stone City -> West Suburb of Stone
+# City -> Outside Black Wind Camp -> Black Wind Camp -> Black Wind Camp Dungeon
+# (a porta). `Black Wind Camp` fica a 53-206 unidades da porta. `Happiness Hall
+# Main Hall` é o nome de DENTRO que fica preso ao sair (as 186 leituras dele com
+# X negativo estão a até 6 unidades da porta). Daqui se VOLTA para a porta --
+# minimapa ou arredores -- e nunca se refaz a viagem (usuário, 31/10/2026).
+LUGARES_PERTO_DA_CAVE: frozenset[str] = frozenset({
+    "Black Wind Camp", "Black Wind Camp Dungeon", "Happiness Hall Main Hall",
+})
 
 # Os lugares de onde NÃO é preciso usar a Fay -- o personagem já está do outro
 # lado do teleporte e o painel de arredores alcança a cave.
@@ -720,6 +732,15 @@ def etapa_pelo_lugar(nome: str | None,
 
     if pos is not None and distancia(pos, PONTO_DA_ENTRADA) <= RAIO_DA_PORTA:
         return ETAPA_NA_PORTA
+
+    # PERTO DA CAVE: pelo nome, ou ao alcance do minimapa. A conta06 derivou
+    # para 40 unidades da porta em 31/10/2026 e foi mandada procurar a Fay fora
+    # de Stone City por 2 h. Nome preso em Stone City não conta (a ligação
+    # `Happiness Hall Main Hall -> Stone City` existe no `mundo.jsonl`).
+    if pos is not None and not stone_city.posicao_esta_em_stone_city(pos) and (
+            nome in LUGARES_PERTO_DA_CAVE
+            or distancia(pos, PONTO_DA_ENTRADA) <= MAP_DISTANCE_THRESHOLD):
+        return ETAPA_PERTO_DA_CAVE
 
     # DAQUI PARA BAIXO QUEM DECIDE É O NOME. A coordenada já provou que o
     # personagem não está dentro nem na porta; o que falta é saber se ele já
@@ -857,10 +878,12 @@ __all__ = [
     "ETAPA_LONGE",
     "ETAPA_NA_PORTA",
     "ETAPA_NA_VIZINHANCA",
+    "ETAPA_PERTO_DA_CAVE",
     "FOLGA_DA_CAIXA",
     "GRUPO_DOS_ARREDORES",
     "LIMITES_DO_MINIMAPA",
     "LUGARES_DEPOIS_DO_TELEPORTE",
+    "LUGARES_PERTO_DA_CAVE",
     "LUGAR_FORA_DA_HH",
     "NPC_DA_ENTRADA",
     "NPC_DA_SAIDA",

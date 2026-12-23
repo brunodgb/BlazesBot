@@ -129,7 +129,8 @@ import ctypes
 import ctypes.wintypes as w
 from dataclasses import dataclass, field
 
-__all__ = ["ASSINATURAS", "ATIVADO", "SUBSTITUICAO", "Resultado", "aplicar"]
+__all__ = ["ASSINATURAS", "ATIVADO", "FIX_1", "FIX_2", "FIX_3",
+           "SUBSTITUICAO", "Resultado", "aplicar"]
 
 # ===========================================================================
 # INTERRUPTOR
@@ -185,7 +186,44 @@ ASSINATURAS = (
                "mov dword ptr [edi+0x10A8], ecx", 0x5CFA0B),
     Assinatura("limpar", bytes.fromhex("89bea8100000"),
                "mov dword ptr [esi+0x10A8], edi", 0x057A02),
+    # FIX 3 do RaaskiBot (`cbPetFix3`), 14/10/2026. Os 6 NOPs vão nos 6
+    # PRIMEIROS bytes; os 11 seguintes só existem para achar o lugar certo:
+    # os 16 primeiros aparecem DUAS vezes na imagem (0x444355, o "desacoplar",
+    # termina em `C7`), e é o 17º byte que desempata. Ver a seção FIX 3 abaixo.
+    Assinatura("sair_do_mundo",
+               bytes.fromhex("8b8ef80700008b068b5054518bceffd289"),
+               "mov ecx, dword ptr [esi+0x7F8]", 0x04B897),
 )
+
+# Os nomes da tela/config para cada sítio: "Fix 1/2/3", como no RaaskiBot.
+FIX_1, FIX_2, FIX_3 = (a.nome for a in ASSINATURAS)
+
+# ===========================================================================
+# FIX 3 -- o que ele faz, medido em 14/10/2026 (memória viva, só leitura)
+# ===========================================================================
+#
+# Sítio: `0x44B897`, no "sair do mundo" (vslot 6 de CGameCreature), que toda
+# criatura com objeto acoplado (`+0x7F8`) executa ao sair de cena:
+#
+#     mov ecx, [esi+0x7F8] ; call [[ecx]+0x40]   ; acoplado->vf40(this)
+#     mov ecx, [esi+0x7F8]                        ; <== os 6 NOPs
+#     push ecx ; mov ecx, esi ; call [[esi]+0x54] ; this->vf54(acoplado)
+#     mov [esi+0x7F8], 0
+#
+# - O acoplado é o OBJETO DE CENA: 13 de 15 entidades vivas (monstros,
+#   jogadores, o próprio personagem) apontavam para o mesmo, vtable 0xEAB1E4.
+# - O vf40 dele (0x713960) termina chamando o despachante de eventos, então no
+#   retorno o ECX é lixo dele -- e o vf54 repassa esse ECX como 2º argumento
+#   (tipo ponteiro) do evento "cre leave scene" (global 0x105BE10).
+# - Sem o NOP o evento recebe a cena, ainda VÁLIDA: ela só é zerada depois, e
+#   já foi usada (`call [[ecx]+0x40]`) antes do sítio -- se estivesse inválida
+#   o cliente cairia ali, com ou sem o fix.
+#
+# Conclusão: nenhum mecanismo de proteção encontrado; o fix troca um ponteiro
+# válido por lixo. AO VIVO (BlazesAPP1): 31 monstros mortos em 3 min e 10
+# ciclos de desinvocar/invocar o pet, sem queda; houve UMA queda do cliente
+# durante os testes (17:47 de 14/10, Fix 1 + Fix 3 sem o Fix 2), que não se
+# repetiu em nenhuma combinação. Por isso nasce DESLIGADO (`pet_fix_3`).
 
 
 @dataclass
@@ -194,12 +232,13 @@ class Resultado:
     ja_estavam: int = 0         # sítios que já tinham os NOPs
     recusados: list[str] = field(default_factory=list)
     erro: str | None = None
+    pedidos: int = len(ASSINATURAS)   # sítios ligados nesta chamada
 
     @property
     def ok(self) -> bool:
-        """Todos os sítios estão com os NOPs -- escritos agora ou antes."""
+        """Todos os sítios PEDIDOS estão com os NOPs -- agora ou antes."""
         return (self.erro is None and not self.recusados
-                and (self.aplicou + self.ja_estavam) == len(ASSINATURAS))
+                and (self.aplicou + self.ja_estavam) == self.pedidos)
 
     def __str__(self) -> str:
         if self.erro:
@@ -247,8 +286,8 @@ class _Win32:
     def fechar(self, handle: int) -> None:
         self.k32.CloseHandle(handle)
 
-    def modulo(self, pid: int) -> tuple[int, int] | None:
-        """(base, tamanho) do `client.exe` naquele processo."""
+    def modulo(self, pid: int, nome: str = NOME_DO_MODULO) -> tuple[int, int] | None:
+        """(base, tamanho) do módulo `nome` naquele processo."""
         snap = self.k32.CreateToolhelp32Snapshot(
             TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid)
         if snap in (0, -1, 0xFFFFFFFF):
@@ -258,7 +297,7 @@ class _Win32:
             me.dwSize = ctypes.sizeof(_MODULEENTRY32)
             ok = self.k32.Module32First(snap, ctypes.byref(me))
             while ok:
-                if me.szModule.lower() == NOME_DO_MODULO.encode():
+                if me.szModule.lower() == nome.encode():
                     base = ctypes.cast(me.modBaseAddr, ctypes.c_void_p).value
                     return int(base or 0), int(me.modBaseSize)
                 ok = self.k32.Module32Next(snap, ctypes.byref(me))
@@ -299,6 +338,11 @@ def esquecer_o_que_aprendeu() -> None:
     _RVA_CONHECIDO.clear()
 
 
+def _patcheado(assinatura: Assinatura) -> bytes:
+    """Como o sítio fica depois do patch: NOPs no começo, o resto intacto."""
+    return SUBSTITUICAO + assinatura.bytes_[len(SUBSTITUICAO):]
+
+
 def _achar_rva(imagem: bytes, assinatura: Assinatura) -> int | list[int]:
     """RVA do sítio, ou a LISTA de candidatos quando não é único."""
     achados = []
@@ -312,8 +356,12 @@ def _achar_rva(imagem: bytes, assinatura: Assinatura) -> int | list[int]:
     return achados[0] if len(achados) == 1 else achados
 
 
-def aplicar(pid: int, log, pecas=None) -> Resultado:
-    """Aplica os dois patches no `client.exe` do processo `pid`.
+def aplicar(pid: int, log, pecas=None, fixes=None) -> Resultado:
+    """Aplica os patches no `client.exe` do processo `pid`.
+
+    `fixes`: nomes dos sítios a aplicar (`FIX_1`/`FIX_2`/`FIX_3`); `None` =
+    todos. Sítio fora da lista NÃO é tocado -- nem desfeito: desligar vale
+    para o próximo cliente, como no 60 fps.
 
     NUNCA LEVANTA: devolve `Resultado` com o motivo. Quem chama está no meio de
     um farm, e um patcher que derruba a sessão é pior que um patch que faltou.
@@ -332,29 +380,53 @@ def aplicar(pid: int, log, pecas=None) -> Resultado:
             return Resultado(erro=f"não achei o módulo {NOME_DO_MODULO} "
                                   f"no PID {pid}")
         base, tamanho = mod
-        return _patchar(j, handle, base, tamanho, log)
+        escolhidas = [a for a in ASSINATURAS
+                      if fixes is None or a.nome in fixes]
+        return _patchar(j, handle, base, tamanho, log, escolhidas)
     finally:
         j.fechar(handle)
 
 
-def _patchar(j, handle: int, base: int, tamanho: int, log) -> Resultado:
+def aplicar_em_todos(pids, log, fixes) -> None:
+    """Os `fixes` em cada PID dado. `core/` não conhece o watchdog: quem chama
+    passa os PIDs. Nada ligado = nada a fazer (desligar não desfaz)."""
+    if not fixes:
+        return
+    for pid in sorted(pids):
+        r = aplicar(pid, log, fixes=fixes)
+        (log.info if r.ok else log.warning)("PET BUG (PID %d): %s", pid, r)
+
+
+def _patchar(j, handle: int, base: int, tamanho: int, log,
+             assinaturas=ASSINATURAS) -> Resultado:
     """OLHA O SÍTIO CONHECIDO PRIMEIRO; a busca é a reserva.
 
     A ordem importa e foi corrigida em 07/09/2026, depois da conferência em
     memória viva: buscar primeiro fazia um cliente JÁ PATCHEADO parecer um
     cliente atualizado, porque o padrão original não está mais lá.
     """
-    resultado = Resultado()
+    resultado = Resultado(pedidos=len(assinaturas))
     imagem: bytes | None = None
 
-    for assinatura in ASSINATURAS:
+    for assinatura in assinaturas:
         rva = _RVA_CONHECIDO.get(assinatura.nome, assinatura.rva)
         endereco = base + rva
-        atual = j.ler(handle, endereco, len(SUBSTITUICAO))
+        # Lê a assinatura INTEIRA: no Fix 3 os 11 bytes depois dos NOPs são o
+        # que distingue o sítio certo do gêmeo em 0x444355.
+        atual = j.ler(handle, endereco, len(assinatura.bytes_))
 
-        if atual == SUBSTITUICAO:
+        if atual == _patcheado(assinatura):
             resultado.ja_estavam += 1
             continue
+
+        # O FIX 1 DESVIADO PARA A COLETA (`core/coleta_de_pets.py`) também é
+        # Fix 1 aplicado: o campo continua sem ser gravado. Sem isto, todo
+        # reaplicar (login, entrada da cave) diria RECUSADO.
+        if assinatura.nome == FIX_1:
+            from . import coleta_de_pets
+            if coleta_de_pets.reconhece_o_desvio(j, handle):
+                resultado.ja_estavam += 1
+                continue
 
         if atual != assinatura.bytes_:
             # O SÍTIO CONHECIDO NÃO TEM NEM O PADRÃO NEM OS NOPs. Aí sim vale
@@ -404,8 +476,8 @@ def _patchar(j, handle: int, base: int, tamanho: int, log) -> Resultado:
                 continue
             # CONFERE O EFEITO -- regra da casa. Escrita que "deu certo" sem
             # releitura é a classe de defeito que este projeto persegue.
-            conferido = j.ler(handle, endereco, len(SUBSTITUICAO))
-            if conferido != SUBSTITUICAO:
+            conferido = j.ler(handle, endereco, len(assinatura.bytes_))
+            if conferido != _patcheado(assinatura):
                 resultado.recusados.append(
                     f"{assinatura.nome}: escrevi e a releitura trouxe "
                     f"{conferido.hex(' ') if conferido else '<nada>'}")

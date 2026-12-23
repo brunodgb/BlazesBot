@@ -22,7 +22,7 @@ o contador de voltas COMPLETAS não sobe -- e o resto continua zero na volta
 seguinte, e na seguinte, e na seguinte. A cadência deixa de ser "a cada N
 voltas" e vira "enquanto o contador não andar".
 
-Medido no log de 05/09/2026: `gamerblazes` fez 622 limpezas, **595 delas
+Medido no log de 05/09/2026: `conta09` fez 622 limpezas, **595 delas
 repetindo o mesmo número de volta**, com uma rajada de **275 limpezas
 consecutivas na volta 150** -- três em cada quatro apagando ZERO itens.
 
@@ -41,6 +41,18 @@ import time
 # comportamento antigo (só o diagnóstico), e existe para quem for medir a causa
 # de novo poder ver a rajada acontecer. Ver `docs/decisoes/bolsa-repetindo.md`.
 NAO_LIMPAR_DUAS_VEZES_NA_MESMA_VOLTA = True
+
+# A RÉGUA "DESDE A ÚLTIMA" -- 30/09/2026 (S10-04 da auditoria, decisão do
+# usuário: "a mais otimizada para que seja cada vez mais fluida").
+#
+# `voltas % a_cada == 0` só é conferido em volta CALMA (o executor não pergunta
+# em batalha). Se a volta múltipla cai numa luta, o resto já passou de zero na
+# volta calma seguinte e a limpeza é PULADA inteira até o próximo múltiplo --
+# com N = 10, 19 voltas sem limpar. `True`: limpa quando já se passaram N voltas
+# desde a última limpeza, na primeira volta calma em que isso vale. Nunca pula,
+# e a mesma volta continua não limpando duas vezes (a diferença é zero).
+# `False` devolve a régua do múltiplo, com o diagnóstico de rajada abaixo.
+CONTAR_DESDE_A_ULTIMA_LIMPEZA = True
 
 
 class CadenciaDaBolsa:
@@ -62,7 +74,12 @@ class CadenciaDaBolsa:
         `motivo_do_corte` é como a volta ANTERIOR terminou. É o dado que faltava
         no log: ele diz por que o contador de voltas completas não andou.
         """
-        if a_cada <= 0 or voltas == 0 or voltas % a_cada:
+        if a_cada <= 0 or voltas == 0:
+            return False
+        if CONTAR_DESDE_A_ULTIMA_LIMPEZA:
+            if voltas - (self._ultima_volta or 0) < a_cada:
+                return False
+        elif voltas % a_cada:
             return False
 
         agora = time.monotonic()

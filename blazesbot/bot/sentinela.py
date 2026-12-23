@@ -9,8 +9,8 @@ alguém da thread do bot o chamava -- `ctx.tick()`, `_guard()`, o
 `conferir_saude` entre linhas da macro. Isso funciona enquanto a thread do bot
 continua andando, e é exatamente a premissa que uma queda destrói:
 
-  1. O bot fala com o jogo por `SendMessageW` SÍNCRONO (regra permanente: a
-     mensagem confere a janela e sai síncrona, com a coordenada no `lParam`).
+  1. O bot falava com o jogo por `SendMessageW` SÍNCRONO até a migração para
+     PostMessage (hoje clique e tecla vão postados; ver `core/inputs.py`).
      `SendMessageW` para uma janela TRAVADA **não tem timeout**: ela bloqueia a
      thread que enviou, indefinidamente. A thread do bot para dentro de uma
      tecla, e a conferência que perceberia a queda está DEPOIS dessa linha.
@@ -52,8 +52,8 @@ Esta é a parte que dá certo ou erra calada, então é regra, não cuidado:
     ter sido fechado no meio da chamada. Todo sinal do vigia é sistema
     operacional, não jogo.
   * NÃO usa `capture_window`. O pool de GDI (`vision._pools`) é um dicionário de
-    módulo sem cadeado, com um DC e um bitmap POR JANELA, e `_release()` destrói
-    o pool da conta. Duas threads no mesmo bitmap dão quadro rasgado, e destruir
+    módulo sem cadeado, com um DC e um bitmap POR JANELA, e `_release()` e
+    `BotContext.close()` destroem o pool da conta. Duas threads no mesmo bitmap dão quadro rasgado, e destruir
     o DC durante o BitBlt da outra dá handle inválido em silêncio. O vigia usa
     `capture_window_isolado`, que aloca o seu e devolve.
   * NÃO tem `TemplateLibrary` compartilhada. A dele é dele, e só a thread dele
@@ -90,10 +90,14 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import psutil
+
+from ..core import conexao_do_cliente
 from ..core.janelas import janela_responde
 from ..core.vision import TemplateLibrary, capture_window_isolado
 from .watchdog import (
@@ -122,7 +126,8 @@ log = logging.getLogger("blazes.vigia")
 #     processo sumiu             1           6 s
 #     aviso na tela              1           6 s
 #     janela sumiu               2          12 s
-#     janela travada             3          18 s   <- o teto do orçamento
+#     janela travada (4+)        3          18 s   <- o teto do orçamento
+#     janela travada (1 a 3)    10          60 s   <- exceção pedida pelo usuário
 #
 # 18 s deixa 2 s de folga para o ciclo em si (as sondas de 5 contas travadas
 # custam até 7,5 s de relógio, mas rodam DENTRO do ciclo, não somadas a ele).
@@ -154,6 +159,13 @@ STRIKES_PARA_JANELA_SUMIDA = 2
 # continua repintando e respondendo, só não recebe pacote.
 STRIKES_PARA_JANELA_TRAVADA = 3
 
+# ATÉ TRÊS CONTAS TRAVADAS ESPERAM 60 s (10 voltas de 6 s) -- decisão do usuário,
+# 22/12/2026: *"pode esperar até 60s quando travam de 1 a 3 contas juntas, se forem
+# mais contas aí pode manter os 20 segundos"*. Um engasgo passa sozinho, e encerrar
+# custa um relogin. Conexão caída segue percebida em ~1 s, com ou sem travada.
+STRIKES_COM_POUCAS_TRAVADAS = 10
+MAXIMO_DE_POUCAS_TRAVADAS = 3
+
 # ===========================================================================
 # INTERRUPTOR (a convenção do projeto: caminho fora de uso não vira comentário)
 # ===========================================================================
@@ -164,6 +176,26 @@ STRIKES_PARA_JANELA_TRAVADA = 3
 # considera viva -- se um dia ele derrubar conta boa, a volta atrás é uma linha,
 # e não uma edição no meio do laço.
 MATAR_JANELA_TRAVADA = True
+
+# ===========================================================================
+# A QUEDA PELA CONEXÃO -- o sinal sem imagem (13/12/2026)
+# ===========================================================================
+#
+# Cliente em sessão que ficou sem NENHUMA conexão TCP estabelecida caiu: o
+# jogo mantém uma só com o servidor (porta 9099), medido em 11 clientes.
+# No corte forçado da conta15, a conexão sumiu da tabela 47 ms depois e a
+# tela mostrou o aviso 1,8 s depois (pior caso do aviso: 6 s, a cadência).
+# Ler a tabela custa ~1,6 ms para todas as contas juntas, então ela roda
+# fora da escada cara, a cada `CADENCIA_DA_CONEXAO`.
+#
+# DUAS leituras seguidas sem conexão: uma leitura no meio de uma troca de
+# conexão não basta para matar. Pior caso: 2 x 0,5 s = 1 s.
+#
+# Não vê cabo puxado: a linha continua ESTABLISHED até a retransmissão
+# desistir. Nesse caso o aviso na tela (degrau 5) segue valendo.
+QUEDA_PELA_CONEXAO = True
+CADENCIA_DA_CONEXAO = 0.5
+STRIKES_PARA_CONEXAO_FECHADA = 2
 
 # ===========================================================================
 # O VIGIA LÊ A TELA -- religado em 11/09/2026, e o porquê do vaivém importa
@@ -177,6 +209,12 @@ MATAR_JANELA_TRAVADA = True
 # `bc/routine.py`, no `__init__` da rotina. Conta de APP, de Fada e de HH sem BC
 # tem `ctx.watchdog = None`, e `BotContext.check_watchdog` sai por `return` na
 # primeira linha. Elas nunca tiveram o segundo leitor que eu supus.
+#
+# CORREÇÃO DO PARÁGRAFO ACIMA (S04-10 da auditoria, 30/09/2026): `ctx.watchdog`
+# existe em TODA sessão -- o `_operate` cria `BossRushRoutine(ctx)` sempre, e é
+# ela que o injeta. O que falta a APP e Fada é o LEITOR: o watchdog inline só
+# roda dentro de `ctx.tick()`, e nenhuma das duas o chama. A conclusão segue
+# certa: para elas o vigia é o único que lê a tela.
 #
 # PIOR NA FADA: ela não chama `ctx.tick()` em ponto nenhum, então nem a consulta
 # ao vigia acontece; e a única queda que ela percebe é `IsWindow` DEPOIS que o
@@ -208,7 +246,7 @@ OLHAR_A_TELA = True
 # Processo sumido e janela sumida continuam valendo: são fatos, não leitura.
 # O AVISO NA TELA e o TRAVAMENTO ficam suspensos enquanto `login.run()` está no
 # comando. Isto NÃO é cautela genérica -- é conserto de um defeito medido em
-# 09/09/2026, com a conta `blazesgamer` em laço de relogin a cada 19 s.
+# 09/09/2026, com a conta `conta10` em laço de relogin a cada 19 s.
 #
 # O QUE ACONTECEU. Dois segundos depois de "Servidor confirmado como
 # selecionado", o vigia decretava "aviso de conexão interrompida na tela" e
@@ -257,6 +295,7 @@ CHAVE_NO_HISTORICO = {
     DcReason.WINDOW_GONE: "janela",
     DcReason.RECONNECT_DIALOG: "conexao",
     DcReason.WINDOW_HUNG: "travou",
+    DcReason.CONNECTION_CLOSED: "conexao",
 }
 
 
@@ -273,13 +312,17 @@ class Posto:
 
     login: str
     fonte: Callable[[], tuple[int | None, int | None]]
-    avisar: Callable[[str], None] | None = None
+    avisar: Callable[..., None] | None = None
     # A CONTA JÁ ESTÁ EM SESSÃO? `None` = sim, sempre (é o padrão dos testes).
     # Ver `SO_FATO_DO_SISTEMA_DURANTE_O_LOGIN`.
     em_sessao: Callable[[], bool] | None = None
 
     faltas_de_janela: int = 0
     faltas_de_resposta: int = 0
+    faltas_de_conexao: int = 0
+    # O PID que já foi visto conectado. Cliente nunca visto conectado não cai
+    # pela conexão: pode ser janela adotada ainda na tela de login.
+    pid_conectado: int | None = None
 
     # O ANÚNCIO: `(chave_do_historico, quadro, frase)` ou `None`. É o único
     # campo que atravessa a fronteira entre as threads.
@@ -293,6 +336,7 @@ class Posto:
     def zerar_contagem(self) -> None:
         self.faltas_de_janela = 0
         self.faltas_de_resposta = 0
+        self.faltas_de_conexao = 0
 
 
 class Vigia:
@@ -307,6 +351,9 @@ class Vigia:
         # A biblioteca de templates do VIGIA. Só esta thread a toca -- ver o
         # cabeçalho do módulo.
         self._templates: TemplateLibrary | None = None
+        # Mais de `MAXIMO_DE_POUCAS_TRAVADAS` travaram? Fica ligado até ninguém
+        # mais estar travado: encerrar as primeiras não dá 60 s às que sobram.
+        self._muitas_travadas = False
 
     # -- registro ----------------------------------------------------------
 
@@ -365,41 +412,89 @@ class Vigia:
         with self._cadeado:
             if self._thread is not None and self._thread.is_alive():
                 return
-            self._parar.clear()
+            # UM EVENTO POR THREAD (T1-04 da auditoria, 30/09/2026): o `clear()`
+            # no evento compartilhado RESSUSCITAVA a thread velha que ainda
+            # terminava a volta, e ficavam duas contando strikes em dobro.
+            self._parar = threading.Event()
             self._thread = threading.Thread(
-                target=self._rodar, name="vigia-global", daemon=True)
+                target=self._rodar, args=(self._parar,), name="vigia-global",
+                daemon=True)
             self._thread.start()
         log.info("Vigia global de pé: uma volta a cada %.0fs.", self.cadencia)
 
     def desligar(self, esperar: float = 0.0) -> None:
         """Pede o encerramento. `Event.set()` acorda a thread NA HORA."""
-        self._parar.set()
-        thread = self._thread
+        with self._cadeado:
+            self._parar.set()
+            thread = self._thread
+            self._thread = None
         if esperar and thread is not None and thread.is_alive():
             thread.join(timeout=esperar)
-        self._thread = None
 
-    def _rodar(self) -> None:
+    def _rodar(self, parar: threading.Event) -> None:
         """O laço. Acorda, pergunta por todos, dorme. Nunca morre por exceção.
 
         `Event.wait(cadencia)` é o que faz o repouso custar ZERO CPU e ainda
         assim o `desligar()` ser instantâneo -- um `sleep` daria uma das duas
         coisas, nunca as duas.
         """
-        while not self._parar.is_set():
-            try:
-                self._uma_volta()
-            except Exception:
-                # UMA VOLTA RUIM NÃO PODE MATAR O VIGIA. Sem este `except`, uma
-                # exceção qualquer (janela destruída no meio da captura, por
-                # exemplo) encerraria a thread em silêncio -- e a ausência de
-                # vigia é indistinguível de tudo estar bem.
-                log.exception("Falha numa volta do vigia; a próxima segue.")
-            self._parar.wait(self.cadencia)
+        proxima_volta = 0.0
+        while not parar.is_set():
+            if QUEDA_PELA_CONEXAO:
+                try:
+                    self._vigiar_conexoes()
+                except Exception:
+                    log.exception("Falha ao ler as conexões; a próxima segue.")
+            if time.monotonic() >= proxima_volta:
+                proxima_volta = time.monotonic() + self.cadencia
+                try:
+                    self._uma_volta()
+                except Exception:
+                    # UMA VOLTA RUIM NÃO PODE MATAR O VIGIA. Sem este `except`,
+                    # uma exceção qualquer (janela destruída no meio da
+                    # captura, por exemplo) encerraria a thread em silêncio --
+                    # e a ausência de vigia é indistinguível de tudo estar bem.
+                    log.exception("Falha numa volta do vigia; a próxima segue.")
+            parar.wait(CADENCIA_DA_CONEXAO if QUEDA_PELA_CONEXAO
+                       else self.cadencia)
+
+    def _vigiar_conexoes(self) -> None:
+        """Uma leitura da tabela TCP para todas as contas. `None` não derruba."""
+        conectados = conexao_do_cliente.pids_conectados()
+        if conectados is None:
+            return
+        with self._cadeado:
+            postos = list(self._postos.values())
+        for posto in postos:
+            self._conferir_conexao(posto, conectados)
+
+    def _conferir_conexao(self, posto: Posto, conectados: set[int]) -> None:
+        pid, hwnd = posto.fonte()
+        fora_de_sessao = posto.em_sessao is not None and not posto.em_sessao()
+        if not pid or posto.queda is not None or fora_de_sessao:
+            posto.faltas_de_conexao = 0
+            return
+        if pid in conectados:
+            posto.pid_conectado = pid
+            posto.faltas_de_conexao = 0
+            return
+        if posto.pid_conectado != pid:
+            return
+        if not psutil.pid_exists(pid):
+            self._decretar(posto, pid, DcReason.PROCESS_GONE, None)
+            return
+        posto.faltas_de_conexao += 1
+        if posto.faltas_de_conexao >= STRIKES_PARA_CONEXAO_FECHADA:
+            # A foto sai ANTES do kill: depois dele não há janela. A conexão cai antes de o aviso
+            # aparecer na tela, então este caminho é quase sempre o primeiro.
+            self._decretar(posto, pid, DcReason.CONNECTION_CLOSED, foto_para_o_historico(hwnd))
 
     def _uma_volta(self) -> None:
         with self._cadeado:
             postos = list(self._postos.values())
+        travadas = sum(p.faltas_de_resposta > 0 for p in postos)
+        self._muitas_travadas = travadas > MAXIMO_DE_POUCAS_TRAVADAS or (
+            self._muitas_travadas and travadas > 0)
         for posto in postos:
             try:
                 self._conferir(posto)
@@ -480,18 +575,25 @@ class Vigia:
         #      diagnosticar.
         if not janela_responde(hwnd):
             posto.faltas_de_resposta += 1
-            if (MATAR_JANELA_TRAVADA
-                    and posto.faltas_de_resposta >= STRIKES_PARA_JANELA_TRAVADA):
+            limite = (STRIKES_PARA_JANELA_TRAVADA if self._muitas_travadas
+                      else STRIKES_COM_POUCAS_TRAVADAS)
+            if MATAR_JANELA_TRAVADA and posto.faltas_de_resposta >= limite:
                 self._decretar(posto, pid, DcReason.WINDOW_HUNG, None)
+            elif posto.faltas_de_resposta == STRIKES_PARA_JANELA_TRAVADA:
+                log.info("A janela da conta %s parou de responder. Espero até %.0f s "
+                         "ela voltar antes de reabrir o jogo.", posto.login,
+                         STRIKES_COM_POUCAS_TRAVADAS * self.cadencia)
             return
+        if posto.faltas_de_resposta >= STRIKES_PARA_JANELA_TRAVADA:
+            log.info("A janela da conta %s voltou a responder sozinha.", posto.login)
         posto.faltas_de_resposta = 0
 
         # DEGRAU 5 -- O AVISO NA TELA. O único caro (captura + template), e o
         # único que produz PRINT para o Histórico de Quedas. Só chega aqui janela
         # que acabou de provar que responde, então a captura não trava.
         #
-        # DESLIGADO: ver `OLHAR_A_TELA`. Quem lê esta tela é o watchdog inline e
-        # o `LoginDetector` -- e eles já liam bem.
+        # LIGADO desde 11/09/2026 -- ver `OLHAR_A_TELA` para o vaivém; o
+        # interruptor fica para a volta atrás ser uma linha.
         if not OLHAR_A_TELA:
             return
         quadro = quadro_com_aviso_de_conexao(
@@ -523,12 +625,12 @@ class Vigia:
             posto.pid_da_queda = pid
             posto.evento.set()
 
-        frase = (f"VIGIA: {motivo.value} — matando o cliente da conta "
-                 f"{posto.login} (PID {pid}) e engatando o relogin.")
-        log.warning(frase)
+        frase = "VIGIA: %s — matando o cliente da conta %s (PID %s) e engatando o relogin."
+        dados = (motivo.value, posto.login, pid)
+        log.warning(frase, *dados)
         if posto.avisar is not None:
             try:
-                posto.avisar(frase)
+                posto.avisar(frase, *dados)
             except Exception:
                 # Avisar a interface NUNCA pode impedir o kill.
                 log.debug("Não consegui avisar a interface", exc_info=True)
@@ -539,6 +641,18 @@ class Vigia:
                 "VIGIA: o PID %s NÃO morreu nem com TerminateProcess nem com "
                 "taskkill /F. A conta %s vai tentar reaproveitar a janela.",
                 pid, posto.login)
+
+
+def foto_para_o_historico(hwnd: int):
+    """O print do cartão de queda, ou `None`. Nunca levanta: sem foto, a queda segue igual.
+
+    Janela que não responde não é fotografada: o `PrintWindow` penduraria quem chama.
+    """
+    try:
+        return capture_window_isolado(hwnd) if hwnd and janela_responde(hwnd) else None
+    except Exception:
+        log.warning("Não consegui tirar o print da queda", exc_info=True)
+        return None
 
 
 # ===========================================================================

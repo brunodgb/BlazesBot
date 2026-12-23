@@ -125,7 +125,7 @@ def registrar_evento(
 
     O formato fixo é o que permite abrir o arquivo e varrer com o olho:
 
-        2026-08-04 21:03:11 | creubo | MORTE | ... | pos=(80,-406) local='Secret Cemetery'
+        2026-08-04 21:03:11 | conta01 | MORTE | ... | pos=(80,-406) local='Secret Cemetery'
     """
     partes = [conta or "?", tipo.upper(), mensagem]
     if posicao is not None:

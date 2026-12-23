@@ -1,6 +1,6 @@
 """GERA `docs/TEMPOS.md` -- o catálogo de tudo que o bot ESPERA.
 
-    ./.venv/Scripts/python.exe -m blazesbot.core.indice_de_tempos
+    ./.venv-py315/Scripts/python.exe -m blazesbot.core.indice_de_tempos
 
 =============================================================================
 POR QUE ESTE ÍNDICE EXISTE, SE JÁ HÁ O `INTERRUPTORES.md`
@@ -57,14 +57,23 @@ PALAVRAS_DE_TEMPO = (
     "ESPERA", "TEMPO", "SEGUNDOS", "DELAY", "INTERVALO", "TETO", "PASSO",
     "CADENCIA", "PRAZO", "TIMEOUT", "CARENCIA", "MINUTOS", "PAUSA", "FATIA",
     "ASSENTAMENTO", "RECARGA",
+    # S06-06 da auditoria (30/09/2026): as maiores esperas do combate usam estes
+    # prefixos e ficavam FORA do catálogo (a de 2,5 s da saída de combate, a de
+    # 20 s do destravamento).
+    "LIMITE", "CONFIRMACAO",
 )
 
 # Nomes que casam com as palavras acima mas NÃO são tempo. Sem esta lista o
 # catálogo mistura pixels e tentativas com segundos, e deixa de ser útil.
 NOMES_QUE_NAO_SAO_TEMPO = frozenset({
     "PASSO_DA_GRADE", "PASSO_DO_PIXEL", "TENTATIVAS_POR_LINHA_DE_LOG",
+    # Cadência de LINHA DE LOG (`hh/routine.py`): ninguém dorme esse tempo.
+    "SEGUNDOS_ENTRE_LINHAS_DA_DISPUTA",
     # O anel de tentativa do clique de NPC anda em PIXELS (`core/halo.py`).
     "PASSO_DO_HALO",
+    # LIMITE_ que é contagem ou tamanho, não segundo.
+    "LIMITE_DE_ENTIDADES", "LIMITE_DE_CARACTERES", "LIMITE_DE_BACKSPACES",
+    "LIMITE_DO_NOME_DO_GRUPO",
 })
 
 # As chamadas que ESPERAM. `_sleep_interruptible` é o `tick` do supervisor.
@@ -313,7 +322,7 @@ def _linha_da_tabela(t: Tempo, originais: dict[str, float]) -> str:
 CABECALHO = """# TEMPOS — tudo que o bot ESPERA
 
 > **GERADO. Não edite à mão.**
-> `./.venv/Scripts/python.exe -m blazesbot.core.indice_de_tempos`
+> `./.venv-py315/Scripts/python.exe -m blazesbot.core.indice_de_tempos`
 > Travado por `tests/test_indice_de_tempos.py`: mexeu num tempo e não regerou,
 > a suíte reprova.
 
@@ -370,7 +379,7 @@ quiser que ele passe a ser a referência.
 ## O que este catálogo NÃO cobre
 
 * **Tempo que vem da configuração** (`attack_delay`, `max_fight_seconds`,
-  `launch_delay`, `time_factor`, os `delay_ms` da macro do APP): muda por conta,
+  `time_factor`, os `delay_ms` da macro do APP): muda por conta,
   na interface, e não tem "valor original" único. Está em `blazesbot/config.py`.
 * **Tempo que o JOGO impõe** (animação de montar, teleporte, efeito de poção):
   não é nosso, e o bot só pode medir.

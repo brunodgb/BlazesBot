@@ -24,7 +24,7 @@ está medindo o placar dele, não o do projeto.
 """
 import pytest
 
-from blazesbot.core import calibracao, diario
+from blazesbot.core import calibracao, diario, stats_diarias
 
 
 @pytest.fixture(autouse=True)
@@ -33,6 +33,13 @@ def _placar_de_calibracao_fora_do_projeto(tmp_path, monkeypatch):
     monkeypatch.setattr(calibracao, "CAMINHO_DO_PLACAR",
                         tmp_path / "calibracao-de-teste.json")
     calibracao.zerar_para_teste()
+
+
+@pytest.fixture(autouse=True)
+def _estatisticas_fora_do_projeto(tmp_path, monkeypatch):
+    """Nenhum teste escreve no `data/stats_diarias.json` de verdade."""
+    monkeypatch.setattr(stats_diarias, "ARQUIVO", tmp_path / "stats-de-teste.json")
+    monkeypatch.setattr(stats_diarias, "_dados", None)
 
 
 def _soltar_os_diarios() -> None:

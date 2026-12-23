@@ -29,10 +29,10 @@ retrato, ler `TARGET_ID` e conferir contra o id que a vítima publicou. Em campo
 na única morte da noite:
 
 ```
-00:09:43  blazestpas     MORRI. A macro para aqui — avisando o time.
-00:09:45  mfaustoapp069  FADA: BlazesAPP1 não selecionou em 3 tentativas —
+00:09:43  conta08     MORRI. A macro para aqui — avisando o time.
+00:09:45  conta12  FADA: BlazesAPP1 não selecionou em 3 tentativas —
                          deixo o prazo dele correr, ele se revive sozinho.
-00:10:43  blazestpas     A Fada não me reviveu no prazo — revivo sozinho.
+00:10:43  conta08     A Fada não me reviveu no prazo — revivo sozinho.
 ```
 
 **Dois segundos de tentativa, 58 segundos de prazo desperdiçados.**
@@ -87,6 +87,19 @@ PASSO_DA_ESPERA = 0.2
 # teste, relógio parado), o laço clicou 357 vezes no mesmo retrato e o
 # personagem saiu ANDANDO de tanto clique.
 MAXIMO_DE_TOQUES = 3
+
+
+def da_para_reviver(fada, login_vitima: str) -> bool:
+    """As mesmas quatro portas do `reviver`, sem log e sem tecla.
+
+    Só para o morto URGENTE furar a fila de cura quando o toque pode sair de
+    fato. Medido no código em 15/11/2026: sem tecla, nick, retrato ou mana, o
+    `reviver` só descansava, e a fila de feridos ficava parada atrás dele.
+    """
+    nick = fada._nick_de(login_vitima) or fada.mural.nick_do_morto(login_vitima)
+    return (fada.tem_tecla_de_reviver() and bool(nick)
+            and fada._slot_do_nick(nick) is not None
+            and fada._tenho_mana_para_curar())
 
 
 def reviver(fada, login_vitima: str) -> bool:
@@ -153,7 +166,7 @@ def _insistir(fada, login_vitima: str, nick: str, slot: int) -> bool:
         tentativa += 1
         fada_ociosa.sair_do_descanso(fada)
         if not fada._clicar_no_retrato(slot):
-            return False
+            return True             # sem ponto de clique: não encerra a Fada
 
         _anotar_o_clique(fada, login_vitima, nick, slot, tentativa)
 
@@ -227,3 +240,28 @@ def _anotar_o_clique(fada, login_vitima: str, nick: str, slot: int,
         "(%s). O id NÃO decide aqui; quem manda é o slot.",
         tentativa, nick, slot + 1, esperado, lido,
         "bateu" if (esperado and lido == esperado) else "não bateu")
+
+
+def minha_morte(fada) -> bool | None:
+    """A PRÓPRIA Fada morreu? `None` = viva (ou sem ciclo); senão, o desfecho.
+
+    Perguntado no `rodar()` ANTES do giro (morta, a flag de batalha pode mentir
+    e levar a `_me_defender`). O ciclo vem de `fada_montagem`, só no laço
+    próprio do APP: a Fada da HH e a do PCP chamam `_uma_volta` direto e têm a
+    morte da rotina delas. Morta, ela SAI DO MURAL na hora: o time não espera
+    quem não pode reviver ninguém. `False` = o freio das mortes foi puxado.
+
+    O GIRO TAMBÉM DIZ AO TIME SE ELA ESTÁ LONGE DO SPOT (`longe_do_ponto`,
+    também de `fada_montagem`): longe, o morto não espera por ela. SEM MANA
+    PARA O REVIVER conta igual (26/11/2026: a WizzOfBlazes4 morreu no spot com
+    a Fada abaixo de 10% de mana, sentada, e esperou os 150 s à toa).
+    """
+    longe = getattr(fada, "longe_do_ponto", None)
+    if longe is not None:
+        fada.mural.marcar_fada_longe(
+            fada.meu_login, longe() is True or not fada._tenho_mana_para_curar())
+    ciclo = getattr(fada, "ciclo_da_morte", None)
+    if ciclo is None or not ciclo.estou_morto():
+        return None
+    fada.mural.esquecer_fada(fada.meu_login)
+    return ciclo.resolver()

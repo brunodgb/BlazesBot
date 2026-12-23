@@ -220,18 +220,36 @@ def test_o_except_geral_da_HH_vem_DEPOIS_dos_especificos():
 
     arvore = ast.parse(
         textwrap.dedent(inspect.getsource(mod_hh.HHRoutine.run)))
-    for no in ast.walk(arvore):
-        if not isinstance(no, ast.Try):
-            continue
-        nomes = [ast.unparse(h.type) if h.type else "BARE" for h in no.handlers]
-        if "Exception" not in nomes:
-            continue
-        geral = nomes.index("Exception")
-        for sinal in ("Disconnected", "StopRequested", "FarmDesligado"):
-            posicoes = [i for i, n in enumerate(nomes) if sinal in n]
-            assert posicoes and min(posicoes) < geral, (
-                f"{sinal} tem que ser tratado ANTES do `except Exception` "
-                f"(handlers: {nomes})")
+
+    def chama_handler(no):
+        return (isinstance(no, ast.Call)
+                and isinstance(no.func, ast.Name)
+                and no.func.id == "handler")
+
+    def chama_handler_sem_entrar_em_outro_try(no):
+        if isinstance(no, ast.Try):
+            return False
+        return (chama_handler(no)
+                or any(chama_handler_sem_entrar_em_outro_try(filho)
+                       for filho in ast.iter_child_nodes(no)))
+
+    blocos_do_estado = [
+        no for no in ast.walk(arvore)
+        if isinstance(no, ast.Try)
+        and any(chama_handler_sem_entrar_em_outro_try(stmt)
+                for stmt in no.body)
+    ]
+    assert len(blocos_do_estado) == 1, (
+        "não encontrei um único try cobrindo a chamada do estado")
+    nomes = [ast.unparse(h.type) if h.type else "BARE"
+             for h in blocos_do_estado[0].handlers]
+    assert "Exception" in nomes, nomes
+    geral = nomes.index("Exception")
+    for sinal in ("Disconnected", "StopRequested", "FarmDesligado"):
+        posicoes = [i for i, nome in enumerate(nomes) if sinal in nome]
+        assert posicoes and min(posicoes) < geral, (
+            f"{sinal} tem que ser tratado ANTES do `except Exception` "
+            f"(handlers: {nomes})")
 
 
 def test_a_queda_na_HH_entra_no_historico_pelo_MESMO_caminho():

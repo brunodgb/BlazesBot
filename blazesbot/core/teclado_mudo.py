@@ -4,7 +4,7 @@
 O QUE ACONTECEU EM 07/09/2026 -- 9 h 30 min de uma conta parada
 =========================================================================
 
-Da auditoria de 13 h de log (conta `blazestpas`, modo APP):
+Da auditoria de 13 h de log (conta `conta08`, modo APP):
 
     02:32:38  o alvo caiu (HP) na linha 9 -- tudo normal
     02:32:41  APP: 1 TAB(s) sem resposta, e HÁ 2 mob(s) vivo(s) por perto
@@ -76,6 +76,25 @@ from __future__ import annotations
 # como depor.
 BOLSA_NAO_ABRIU = -1
 
+
+class SemTestemunho(int):
+    """Itens apagados numa limpeza em que a tecla do inventário NÃO saiu.
+
+    "NÃO SEI" NÃO É "SIM" (08/11/2026). Bolsa já aberta, nada escolhido,
+    limpeza desligada ou tela cega: em nenhum desses caminhos a tecla foi
+    apertada, então a limpeza não prova que a entrada está viva. Até aqui eles
+    devolviam um `int` comum, e o executor chamava `bolsa_abriu()` -- que zera
+    a segunda testemunha E o ESC já enviado. Medido em 25 h de log (07-08/11):
+    10.000 das 10.500 limpezas das 4 contas APP foram "Inventário já estava
+    aberto", e a conta09 passou 56 min com 1.761 TABs sem resposta e mob
+    vivo a 5 unidades sem o desfecho armar.
+
+    É `int` de propósito: a HH soma e loga a contagem, a Fada ignora. Só quem
+    toma depoimento (o executor) pergunta o tipo.
+    """
+
+    __slots__ = ()
+
 # Quanto tempo as duas teclas precisam estar mudas antes de o ESC sair.
 #
 # Curto porque o ESC é barato e reversível (sem alvo, largar a mira não custa
@@ -119,6 +138,7 @@ class TecladoMudo:
         self._falei_em = 0.0
         self._tab_mudo_desde: float | None = None
         self._bolsa_muda_desde: float | None = None
+        self._macro_muda_desde: float | None = None
         self._esc_enviado_em: float | None = None
         self._ultimo_relogin_em: float | None = None
         self._relogins = 0
@@ -142,7 +162,21 @@ class TecladoMudo:
     def tab_respondeu(self) -> None:
         """O alvo trocou: a entrada está viva. Zera o incidente inteiro."""
         self._tab_mudo_desde = None
+        self._macro_muda_desde = None
         self._esc_enviado_em = None
+
+    def macro_sem_efeito(self, agora: float) -> None:
+        """A macro rodou `min(6, linhas)` linhas e a vida do alvo não baixou.
+
+        A SEGUNDA PROVA EM BATALHA (19/10/2026). A da bolsa só chega fora dela
+        (a limpeza não roda em batalha), então com um mob batendo o detector
+        ficava cego: a conta01 passou 94 s muda (10:57 de 19/10, só voltou com o
+        usuário clicando na janela) e 7 min em 18/10 02:59, até morrer. TAB sem
+        trocar + skills sem efeito são duas teclas independentes falhando. O mob
+        que reseta de verdade não confunde: lá o TAB troca, e `tab_respondeu`
+        zera esta prova junto."""
+        if self._macro_muda_desde is None:
+            self._macro_muda_desde = agora
 
     def bolsa_nao_abriu(self, agora: float) -> None:
         if self._bolsa_muda_desde is None:
@@ -154,11 +188,24 @@ class TecladoMudo:
 
     # -- o que o ecossistema PERGUNTA -------------------------------------
 
+    def suspeita(self) -> bool:
+        """A bolsa ou a macro está acusando? Então o TAB tem de sair pela TECLA.
+
+        O TAB pelo jogo (`core/tab_pelo_jogo.py`) troca o alvo mesmo com o
+        teclado surdo, e aí "o TAB trocou" não prova nada. Enquanto as duas
+        outras testemunhas estão quietas o TAB pode ir pelo jogo: sem uma delas
+        `mudo_desde` é `None` de qualquer jeito (05/12/2026)."""
+        return self._bolsa_muda_desde is not None or self._macro_muda_desde is not None
+
     def mudo_desde(self) -> float | None:
-        """Desde quando as DUAS teclas estão sem efeito. `None` = nem todas."""
-        if self._tab_mudo_desde is None or self._bolsa_muda_desde is None:
+        """Desde quando as DUAS teclas estão sem efeito. `None` = nem todas.
+
+        A segunda é a bolsa (fora de batalha) OU a macro (em batalha)."""
+        segundas = [t for t in (self._bolsa_muda_desde, self._macro_muda_desde)
+                    if t is not None]
+        if self._tab_mudo_desde is None or not segundas:
             return None
-        return max(self._tab_mudo_desde, self._bolsa_muda_desde)
+        return max(self._tab_mudo_desde, min(segundas))
 
     def o_que_fazer(self, agora: float) -> str | None:
         """`"esc"`, `"relogar"` ou `None`. Chamável a cada volta.
@@ -224,6 +271,14 @@ class TecladoMudo:
 # ~30 tentativas de TAB entre duas linhas.
 SEGUNDOS_ENTRE_AVISOS = 60.0
 
+# O AVISO SÓ SAI A PARTIR DO 2º TAB SEGUIDO SEM RESPOSTA (16/11/2026). Medido em
+# 15-16/11 nas 4 contas do APP: os 301 avisos foram TODOS de 1 TAB só, logo
+# depois de matar um alvo (0,4% das ~63 mil aquisições, concentrados nas horas
+# em que outro programa ocupava a GPU). Em 135 o id trocou depois do teto de
+# 0,35 s (o TAB pegou atrasado) e nos outros 166 o TAB seguinte pegou ~1 s depois.
+# O teclado mudo de verdade (06/09: 96 min sem atacar) faz falhas SEGUIDAS.
+TABS_SEM_RESPOSTA_PARA_AVISAR = 2
+
 
 def reagir(estado, log, agora: float, apertar_esc,
            declarar_queda=None) -> None:
@@ -246,7 +301,7 @@ def reagir(estado, log, agora: float, apertar_esc,
     if acao == "esc":
         log.warning(
             "TECLADO MUDO há %.0fs — nem o TAB troca alvo nem a "
-            "tecla de bolsa abre a bolsa. Mandando UM ESC: se houver "
+            "bolsa abre / as skills tiram vida. Mandando UM ESC: se houver "
             "chat ou janela do jogo aberta comendo as teclas, é isto que "
             "devolve o controle.", parado)
         apertar_esc()
@@ -286,6 +341,8 @@ def avisar(estado, log, agora: float, tecla: str, tabs_sem_resposta: int,
     vivo ao alcance. As duas são indistinguíveis pelo `TARGET_ID` -- só a
     tabela de entidades separa uma da outra, e é ela que entra aqui.
     """
+    if tabs_sem_resposta < TABS_SEM_RESPOSTA_PARA_AVISAR:
+        return
     if (agora - estado._falei_em
             < SEGUNDOS_ENTRE_AVISOS):
         return
@@ -297,7 +354,11 @@ def avisar(estado, log, agora: float, tecla: str, tabs_sem_resposta: int,
             "%s TAB(s) sem resposta, e HÁ %d mob(s) vivo(s) por perto "
             "(o mais próximo a %.0f). Ou a tecla %r não chega ao jogo, ou "
             "eles estão fora do alcance do TAB. NADA está sendo atacado.",
-            tabs_sem_resposta, quantos, mais_perto or 0, tecla)
+            tabs_sem_resposta, quantos, mais_perto or 0, tecla,
+            extra={"ia": "DESYNC_MEMORIA", "dica": (
+                "esperado: o TAB troca o id do alvo na memória quando há mob vivo "
+                "perto; observado: o id não mudou. Separar tecla que não chega "
+                "(janela/foco/cursor lógico) de mob fora do alcance do TAB")})
         return
     log.warning(
         "%s TAB(s) sem resposta e NENHUM mob vivo por perto — o spot "

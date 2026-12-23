@@ -36,8 +36,13 @@ Quem executa a ordem é `HHRoutine._do_manutencao` (entre runs) e
 """
 from __future__ import annotations
 
+from ...core.bolsa_pela_memoria import avisar_se_a_venda_nao_liberou, poucas_vagas
 from .. import deletador
 from ..context import BotContext, StopRequested
+
+# Teto de ESC e espera entre eles: NÃO medidos (chute conservador); medir no jogo.
+TETO_DE_ESC_ANTES_DA_BOLSA = 3
+PASSO_DO_ESC_ANTES_DA_BOLSA = 0.25
 
 
 class ManutencaoDaHH:
@@ -49,6 +54,8 @@ class ManutencaoDaHH:
         # Em que número de run foi a última venda. Zero = nunca vendeu nesta
         # sessão, e aí o teto por contagem já vale na primeira volta.
         self.runs_na_ultima_venda = 0
+        # Ver `bolsa_pela_memoria.avisar_se_a_venda_nao_liberou`.
+        self.venda_nao_liberou = False
         # ===================================================================
         # DUAS TRAVAS "UMA VEZ POR RUN", E ELAS EXISTEM POR CAUSA DE UM LAÇO
         # ===================================================================
@@ -111,10 +118,21 @@ class ManutencaoDaHH:
         diferentes, e é a segunda que uma leitura instável não pode fazer.
 
         Ver `docs/decisoes/venda.md`, "Os dois gatilhos da venda".
+
+        A BOLSA QUASE CHEIA ANTECIPA A META (usuário, 30/11/2026). Quem decide aí
+        é a leitura PELA LUA (`core/bolsa_pela_memoria.poucas_vagas`, medida em
+        11 contas), não a contagem instável de cima, que segue só no log.
         """
         ctx = self.ctx
         desde = ctx.stats.runs - self.runs_na_ultima_venda
-        return desde >= ctx.settings.hh.vendor.runs_before_selling
+        meta = ctx.settings.hh.vendor.runs_before_selling
+        if desde >= meta:
+            return True
+        vagas = None if self.venda_nao_liberou else poucas_vagas(ctx)
+        if vagas is not None:
+            ctx.log.info("HH: só %s casa(s) livre(s) na bolsa depois de %s run(s) "
+                         "(meta %s): vou vender.", vagas, desde, meta)
+        return vagas is not None
 
     def precisa_descartar(self) -> bool:
         """Ainda não apaguei lixo nesta run?
@@ -127,8 +145,9 @@ class ManutencaoDaHH:
         return self.ctx.stats.runs != self.runs_na_ultima_limpeza
 
     def anotar_o_descarte(self) -> None:
-        """Marca que o lixo desta run já foi apagado."""
+        """Marca que o lixo desta run já foi apagado. A limpa da largada não repete."""
         self.runs_na_ultima_limpeza = self.ctx.stats.runs
+        self.ja_limpei_ao_comecar = True
 
     def vender_ao_comecar(self) -> int:
         """A venda da LARGADA, na porta da cave. Uma vez por largada.
@@ -172,8 +191,10 @@ class ManutencaoDaHH:
         return vendidos
 
     def anotar_a_venda(self) -> None:
-        """Marca que a venda aconteceu nesta run."""
+        """Marca que a venda aconteceu nesta run. A venda da largada não repete."""
         self.runs_na_ultima_venda = self.ctx.stats.runs
+        self.venda_nao_liberou = avisar_se_a_venda_nao_liberou(self.ctx)
+        self.ja_vendi_ao_comecar = True
 
     # ==================================================================
     # O descarte
@@ -186,11 +207,11 @@ class ManutencaoDaHH:
         DUAS TRAVAS, E AS DUAS SÃO DELIBERADAS
         =================================================================
 
-        A FLAG DA CONTA (`hh.deletar_lixo`) nasce DESLIGADA. Apagar é
-        irreversível, e o usuário disse em 08/09/2026 que pode não querer --
-        *"o usuário pode não querer jogar os itens fora, apenas vender os itens
-        vendíveis na loja"*. Ligar é ato explícito de quem já conferiu o que
-        tem naquela pasta.
+        A SELEÇÃO DA CONTA (`hh.apagaveis`) é o único interruptor. A flag
+        `hh.deletar_lixo` saiu em 25/10/2026 (decisão do usuário): *"o bot
+        sempre vai jogar o lixo fora [...] caso o usuario nao queira jogar item
+        fora, é só ele nao escolher nenhum item para deletar"*. Seleção vazia
+        não abre a bolsa.
 
         A PASTA É SÓ DA HH (`deletador.PASTA_DO_LIXO_DA_HH`). A lista global
         (`deletar/`) serve o APP e a BC, e o que é lixo numa cave é mercadoria
@@ -201,17 +222,18 @@ class ManutencaoDaHH:
         limpeza de bolsa seria trocar o certo pelo acessório.
         """
         ctx = self.ctx
-        if not ctx.settings.hh.deletar_lixo:
+        if not ctx.settings.hh.apagaveis:
             return 0
 
         tecla = ctx.settings.keys.inventory
         if not tecla:
             ctx.log.warning(
-                "HH: descarte de lixo ligado, mas a tecla do inventário está "
-                "vazia. Sem ela não há bolsa para abrir.")
+                "HH: há item marcado para apagar, mas a tecla do inventário "
+                "está vazia. Sem ela não há bolsa para abrir.")
             return 0
 
         try:
+            self._fechar_janelas_da_frente()
             apagados = deletador.limpar_a_bolsa(
                 ctx, tecla, pasta=deletador.PASTA_DO_LIXO_DA_HH)
         except StopRequested:
@@ -223,6 +245,39 @@ class ManutencaoDaHH:
         ctx.log.info("HH: %s item(ns) de lixo apagado(s) da pasta %s",
                      apagados, deletador.PASTA_DO_LIXO_DA_HH.name)
         return apagados or 0
+
+    def limpar_entre_bosses(self, rotulo: str) -> int:
+        """O MESMO descarte, DENTRO da cave, depois de um ponto (menos o último).
+
+        Regra do usuário, 14/12/2026: *"isso vai servir para quem tem pouco
+        espaço na bag, vai ajudar a nao perder itens no caminho"*. Só o
+        deletador: a venda só existe fora da cave. Opt-in por
+        `hh.limpar_entre_bosses`; só a HH tem vários bosses na mesma run.
+
+        Quem chama já saiu de batalha (a cura só termina fora dela) e ainda não
+        montou. Não mexe na cota de `precisa_descartar`: o descarte da
+        `MANUTENCAO` depois da run continua no mesmo ritmo.
+        """
+        if not self.ctx.settings.hh.limpar_entre_bosses:
+            return 0
+        self.ctx.log.info("HH: limpeza da bolsa entre bosses, depois do %s", rotulo)
+        return self.descartar_o_lixo()
+
+    def _fechar_janelas_da_frente(self) -> None:
+        """ESC enquanto a memória acusar janela aberta (diálogo do NPC que ficou
+        após a venda cobre a bolsa e o deletador não acha os itens).
+
+        O ESC ALTERNA: com a tela limpa ele ABRE o menu do sistema. Por isso só
+        sai com `algum_painel_aberto()` verdadeiro, e se pergunta depois de cada
+        tecla (`Memory.algum_painel_aberto`). Pior caso: 3 teclas.
+        """
+        ctx = self.ctx
+        for _ in range(TETO_DE_ESC_ANTES_DA_BOLSA):
+            if not ctx.memory.algum_painel_aberto():
+                return
+            ctx.log.info("HH: janela aberta antes da bolsa; ESC")
+            ctx.press("ESC")
+            ctx.tick(PASSO_DO_ESC_ANTES_DA_BOLSA)
 
     def a_hh_comecou(self) -> None:
         """O farm da HH foi LIGADO. A limpa da largada volta a valer.
@@ -239,6 +294,8 @@ class ManutencaoDaHH:
         """
         self.ja_limpei_ao_comecar = False
         self.ja_vendi_ao_comecar = False
+        # O `Input` pode ser outro depois de um relogin: a contagem liga aqui.
+        self.ctx.input.ao_apertar = self.vendedor.contar_tecla
 
     def descartar_o_lixo_ao_comecar(self) -> int:
         """A limpa da LARGADA, na porta da cave. Uma vez por largada.
@@ -278,6 +335,8 @@ class ManutencaoDaHH:
         ctx.log.info("HH: indo vender no %s", self.vendedor.NOME_DO_VENDEDOR)
         vendidos = self.vendedor.vender()
         ctx.log.info("HH: %s slot(s) vendido(s)", vendidos)
+        if not self.a_venda_esta_impedida:
+            self.vendedor.repor_pocoes()
         return vendidos
 
     @property
@@ -305,7 +364,10 @@ class ManutencaoDaHH:
         padrão de 5 runs, a tentativa seguinte só voltaria 5 runs depois -- e o
         log daria a impressão de que a venda estava acontecendo.
         """
-        return bool(getattr(self.vendedor, "faltou_o_template", False))
+        # O botão Sell abaixo da tela (17/10/2026, HH de um amigo em 1280x689)
+        # é o mesmo caso: a venda não pôde ser feita, não "vendeu zero".
+        return bool(getattr(self.vendedor, "faltou_o_template", False)
+                    or getattr(self.vendedor, "sell_fora_da_tela", False))
 
 
 __all__ = ["ManutencaoDaHH"]

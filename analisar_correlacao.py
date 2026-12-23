@@ -1,7 +1,7 @@
 """FERRAMENTA TEMPORÁRIA -- lê os JSONL do `16-TESTAR-CORRELACAO-ALVO` e julga.
 
-    .venv\\Scripts\\python.exe analisar_correlacao.py
-    .venv\\Scripts\\python.exe analisar_correlacao.py logs/correlacao/27220-*.jsonl
+    .venv-py315\\Scripts\\python.exe analisar_correlacao.py
+    .venv-py315\\Scripts\\python.exe analisar_correlacao.py logs/correlacao/27220-*.jsonl
 
 Não abre processo nenhum, não lê memória, não captura tela: só arquivo. Pode
 rodar com o bot de pé.

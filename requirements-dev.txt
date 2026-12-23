@@ -1,6 +1,12 @@
 # BlazesBot - dependências de DESENVOLVIMENTO (testes). O bot não precisa delas.
-# Instalar: .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+# Instalar: .venv-py315\Scripts\python.exe -m pip install -r requirements-dev.txt
 pytest>=8.0
 # Mata o teste preso (pyproject.toml, `timeout`). Sem ele um laço infinito
 # num teste roda para sempre -- já rodou 119 h.
 pytest-timeout>=2.3
+# O portão de commit roda o ruff (`tools/portao_de_commit.py`). Versão EXATA de
+# propósito: regra nova entre versões deixaria o portão vermelho para todos.
+ruff==0.16.2
+# Atualização ao vivo do bot no DEV, disparada pelo commit
+# (`core/recarga_ao_vivo.py`). Versão EXATA: mexe no código vivo.
+jurigged==0.6.1

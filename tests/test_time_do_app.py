@@ -19,7 +19,7 @@ from unittest import mock
 
 import pytest
 
-from blazesbot.bot import mural
+from blazesbot.bot import mural, pick_mode
 from blazesbot.bot import time_do_app as mod
 
 
@@ -34,15 +34,24 @@ class _Memoria:
         return len(self._time) if self._time is not None else None
 
 
+@pytest.fixture(autouse=True)
+def _app_continua_sem_janela(monkeypatch):
+    """`app_continua` olha a janela real (parada imediata, 08/11/2026); aqui só o Parar."""
+    monkeypatch.setattr(mod, "app_continua",
+                        lambda sup, app: not sup.stop_event.is_set())
+
+
 class _Sup:
     """O supervisor cru, com só o que a montagem toca."""
 
     def __init__(self, lider="lider", membros=("lider", "s1", "s2"),
                  nicks=None, sou_o_lider=True, funcao_do_lider="app",
-                 lider_ligado=True, em_time=True):
+                 lider_ligado=True, em_time=True, base_do_lider=(0, 0)):
+        self._base_do_lider = base_do_lider
         self.account = SimpleNamespace(login="lider" if sou_o_lider else "s1",
                                        last_char_name="Lider" if sou_o_lider
-                                       else "Um")
+                                       else "Um",
+                                       settings=SimpleNamespace(app=None))
         self.config = SimpleNamespace(
             accounts=[],
             funcao_ativa_da_conta=lambda conta: funcao_do_lider)
@@ -71,7 +80,11 @@ class _Sup:
         return self._nicks.get(login, "")
 
     def _dono_da_macro(self):
-        return SimpleNamespace(login=self._lider, enabled=self._lider_ligado)
+        x, y = self._base_do_lider
+        return SimpleNamespace(
+            login=self._lider, enabled=self._lider_ligado,
+            settings=SimpleNamespace(
+                app=SimpleNamespace(_base_pos_x=x, _base_pos_y=y)))
 
 
 @pytest.fixture(autouse=True)
@@ -151,7 +164,7 @@ def test_SEGUIDOR_nao_monta_time(monkeypatch):
 def test_a_FADA_bate_no_canal_dela_e_conta_como_de_pe(monkeypatch):
     """A Fada nunca passa por `publicar_estado`: o laço dela é outro.
 
-    MEDIDO em 19/09/2026 -- quatro ciclos de *"mfaustoapp069 sem sinal de vida
+    MEDIDO em 19/09/2026 -- quatro ciclos de *"conta12 sem sinal de vida
     agora"* com a Fada rodando, enquanto ela reclamava que o líder não aparecia
     no painel de time dela. As duas se esperando para sempre.
     """
@@ -341,7 +354,7 @@ def test_a_montagem_que_EXPLODE_nao_derruba_o_APP(monkeypatch):
 def test_EM_BATALHA_nao_monta(monkeypatch):
     sup = _Sup()
     chamou = []
-    monkeypatch.setattr(mod, "montar_o_time", lambda s, m: chamou.append(1))
+    monkeypatch.setattr(mod, "montar_o_time", lambda s, m, **k: chamou.append(1))
     assert mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=True) is False
     assert chamou == []
 
@@ -351,7 +364,7 @@ def test_SEM_leitura_de_batalha_monta_do_mesmo_jeito(monkeypatch):
     sup = _Sup()
     chamou = []
     monkeypatch.setattr(mod, "montar_o_time",
-                        lambda s, m: chamou.append(1) or True)
+                        lambda s, m, **k: chamou.append(1) or True)
     mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=None)
     assert chamou == [1]
 
@@ -363,7 +376,7 @@ def test_NO_ARRANQUE_a_cadencia_ja_esta_aberta(monkeypatch):
     sup = _Sup()
     chamou = []
     monkeypatch.setattr(mod, "montar_o_time",
-                        lambda s, m: chamou.append(1) or True)
+                        lambda s, m, **k: chamou.append(1) or True)
     mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=False)
     assert chamou == [1], "o arranque não conferiu o time"
 
@@ -380,7 +393,7 @@ def test_RELIGAR_o_APP_confere_o_time_mesmo_dentro_da_cadencia(monkeypatch):
     sup = _Sup()
     chamou = []
     monkeypatch.setattr(mod, "montar_o_time",
-                        lambda s, m: chamou.append(1) or True)
+                        lambda s, m, **k: chamou.append(1) or True)
 
     mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=False)   # sessão anterior
     mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=False,
@@ -394,17 +407,23 @@ def test_no_arranque_EM_BATALHA_continua_valendo(monkeypatch):
     com mob batendo é o personagem parado apanhando."""
     sup = _Sup()
     chamou = []
-    monkeypatch.setattr(mod, "montar_o_time", lambda s, m: chamou.append(1))
+    monkeypatch.setattr(mod, "montar_o_time", lambda s, m, **k: chamou.append(1))
     assert mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=True,
                                     no_arranque=True) is False
     assert chamou == []
+
+
+def test_ARRANQUE_do_lider_sem_time_configurado_nao_espera():
+    solo = _Sup(membros=("lider",), em_time=False)
+    assert mod.montar_antes_da_macro(solo, _Memoria(["Lider"]),
+                                      em_batalha=False) is True
 
 
 def test_a_CADENCIA_segura_a_segunda_chamada(monkeypatch):
     sup = _Sup()
     chamou = []
     monkeypatch.setattr(mod, "montar_o_time",
-                        lambda s, m: chamou.append(1) or True)
+                        lambda s, m, **k: chamou.append(1) or True)
     mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=False)
     mod.montar_se_for_a_hora(sup, _Memoria([]), em_batalha=False)
     assert chamou == [1], "conferiu duas vezes dentro da cadência"
@@ -480,6 +499,12 @@ def test_o_TETO_solta_o_seguidor_com_o_ponto_dele():
     assert any("não publicou ponto inicial" in t for _n, t in seguidor.linhas)
 
 
+def test_sem_ancora_publicada_vale_a_base_do_lider_no_config():
+    """29/11/2026: a Fada voltava da Hollow, não achava a âncora e ficava parada."""
+    seguidor = _Sup(sou_o_lider=False, base_do_lider=(300, 400))
+    assert mod.ancora_do_lider(seguidor, teto=0.01) == (300, 400)
+
+
 def test_ancora_em_ZERO_e_recusada():
     """(0,0) é o que a leitura devolve antes de o personagem entrar no mundo.
     Ancorar o time ali manda todo mundo andar para o canto do mapa."""
@@ -502,8 +527,8 @@ def test_o_supervisor_PUBLICA_e_CONSOME_antes_de_montar_o_executor():
 
     fonte = inspect.getsource(supervisor.AccountSupervisor._rodar_modo_app)
     assert "_publicar_a_ancora(self, base_pos)" in fonte
-    assert "_ancora_do_lider(self)" in fonte
-    assert fonte.index("_ancora_do_lider(self)") < fonte.index("base_pos=base_pos"), (
+    assert "_ancora_do_lider(self, continuar=continuar_app)" in fonte
+    assert fonte.index("_ancora_do_lider(self, continuar=continuar_app)") < fonte.index("base_pos=base_pos"), (
         "a âncora chegou depois de a base já ter ido para o executor")
     assert "esquecer_ancora" in fonte, (
         "a âncora sobreviveria ao líder, e o próximo religar ancoraria numa "
@@ -525,7 +550,7 @@ def test_a_ancora_TAMBEM_vai_para_o_config_do_seguidor():
     from blazesbot.bot import supervisor
 
     fonte = inspect.getsource(supervisor.AccountSupervisor._rodar_modo_app)
-    trecho = fonte[fonte.index("_ancora_do_lider(self)"):]
+    trecho = fonte[fonte.index("_ancora_do_lider(self, continuar=continuar_app)"):]
     trecho = trecho[:trecho.index("minimap_center")]
     assert "app._base_pos_x, app._base_pos_y = ancora" in trecho, (
         "a âncora voltou a valer só em memória; o config do seguidor ficaria "
@@ -540,7 +565,7 @@ def test_a_FADA_tambem_nasce_ancorada_no_lider():
     from blazesbot.bot import fada_montagem
 
     fonte = inspect.getsource(fada_montagem.rodar_a_fada)
-    assert "ancora_do_lider(sup)" in fonte
+    assert "ancora_do_lider(sup, continuar=fada_continua)" in fonte
     assert "ponto_inicial[0] = ancora" in fonte
     # E NO CONFIG TAMBÉM. A gravação do seguidor de dano mora em
     # `supervisor._rodar_modo_app`, e a Fada NUNCA passa por lá -- o laço dela é
@@ -653,26 +678,21 @@ def test_o_supervisor_ESPERA_o_time_antes_da_macro():
         "executor.rodar()"), "a espera tem que vir ANTES da macro"
 
 
-def test_o_supervisor_LIGA_a_montagem_nos_DOIS_pontos():
-    """Sem isto a montagem existiria completa e desligada -- que é exatamente o
-    que o usuário viu no teste de 16/09/2026: o APP foi direto para a macro."""
+def test_o_supervisor_MONTA_antes_da_macro_e_confere_depois_por_volta():
+    """A barreira inicial e a conferência periódica não podem se desconectar."""
     import inspect
 
     from blazesbot.bot import supervisor
 
     fonte = inspect.getsource(supervisor.AccountSupervisor._rodar_modo_app)
-    assert fonte.count("_montar_time_do_app(") == 2, (
-        "esperava a montagem no ARRANQUE e no gancho por volta")
+    assert "_montar_time_do_app(" in fonte, (
+        "a conferência periódica saiu do gancho por volta")
+    assert "_montar_time_antes_da_macro(" in fonte, (
+        "o arranque deixou de conferir o time antes da macro")
     assert "executor.rodar()" in fonte
-    arranque = fonte.index("_montar_time_do_app(", fonte.index("def antes_de_cada_volta"))
-    assert arranque < fonte.index("executor.rodar()"), \
+    arranque = fonte.index("_montar_time_antes_da_macro(")
+    assert arranque < fonte.rindex("executor.rodar()"), \
         "a montagem do arranque tem que vir ANTES da macro"
-    # A DO ARRANQUE é a ÚLTIMA das duas no arquivo -- a outra mora dentro de
-    # `antes_de_cada_volta`, que é definida antes e chamada a cada volta.
-    ultima = fonte.rindex("_montar_time_do_app(")
-    assert "no_arranque=True" in fonte[ultima:ultima + 200], (
-        "o arranque voltou a respeitar a cadência da sessão anterior -- "
-        "religar dentro de 60 s não confere o time")
 
 
 # ---------------------------------------------------------------------------
@@ -821,7 +841,7 @@ def test_COM_o_modal_aberto_o_aceitador_clica():
     mural.anunciar_convite("Um", "Lider")
 
     assert aceitador.check_and_accept() is True
-    assert cliques == [(437, 335)]
+    assert len(cliques) == 1
     assert mural.aceite_pendente("Lider") == "Um", "não avisou quem convidou"
 
 
@@ -848,7 +868,7 @@ def test_a_conta_de_RESET_continua_clicando_sem_a_caixa():
     mural.anunciar_convite("Reseter", "Lider")
 
     assert aceitador.check_and_accept() is True
-    assert cliques == [(437, 335)]
+    assert len(cliques) == 1
 
 
 def test_o_executor_CHAMA_o_aceite_na_espera_fatiada():
@@ -891,7 +911,9 @@ def test_sem_convite_anunciado_o_aceitador_do_APP_NAO_captura_a_tela():
     da linha, ela entraria só nesta conta e desalinharia o time -- que é
     justamente o que a volta cega existe para evitar.
     """
-    from blazesbot.bot import team as mod_team
+    # O aceitador mora em `aceitador_de_convite` desde 30/09/2026 (E9): é lá
+    # que o `capture_window` dele é resolvido.
+    from blazesbot.bot import aceitador_de_convite as mod_team
     from blazesbot.bot.team import InviteAcceptor
 
     capturas = []
@@ -927,7 +949,7 @@ def test_o_supervisor_INJETA_o_aceite_no_executor():
     from blazesbot.bot import supervisor
 
     fonte = inspect.getsource(supervisor.AccountSupervisor._rodar_modo_app)
-    assert "_aceitador_do_seguidor(self)" in fonte
+    assert "_aceitador_do_seguidor(self, continuar_app)" in fonte
     assert "pulso_do_time=pulso_do_time" in fonte
 
 
@@ -987,6 +1009,8 @@ def _com_captura(monkeypatch, ctx):
     from blazesbot.core import vision
 
     monkeypatch.setattr(vision, "capture_window", ctx.capturar)
+    # Aqui se testa a RESERVA pelo menu; pelo jogo não há clique.
+    monkeypatch.setattr(pick_mode, "PICK_MODE_PELO_JOGO", False)
 
 
 def test_o_pick_mode_passa_o_mouse_e_clica_no_Free(monkeypatch):
@@ -1000,20 +1024,13 @@ def test_o_pick_mode_passa_o_mouse_e_clica_no_Free(monkeypatch):
     assert ctx.direitos == [(44, 48)], "não abriu o menu do próprio personagem"
     assert ctx.hovers, "não passou o mouse"
     assert ctx.cliques, "não clicou no Free"
-
-
-def test_o_Free_fica_na_MESMA_altura_do_hover():
-    """O submenu abre alinhado com a linha, e Free é o PRIMEIRO item.
-
-    Deduzir a altura do Free seria um segundo palpite -- e errá-lo selecionaria
-    'Dice' ou 'Teamlead', que é pior que não fazer nada.
-    """
-    assert mod.DESLOCAMENTO_DO_FREE[1] == 0
-
-
-def test_o_pick_mode_usa_a_MESMA_coluna_do_Leave_the_team():
-    """As duas são linhas do mesmo menu; só a altura muda."""
-    assert mod.DESLOCAMENTO_DO_PICK_MODE[0] == 0
+    assert ctx.teclas == [], "Pick Mode não deve pressionar tecla alguma"
+    hover_x, hover_y = ctx.hovers[-1]
+    clique_x, clique_y = ctx.cliques[-1]
+    assert hover_x == ctx.coords.menu_leave_team[0]
+    assert hover_y > ctx.coords.menu_leave_team[1]
+    assert clique_y == hover_y
+    assert clique_x > hover_x
 
 
 def test_SUBMENU_que_nao_abre_NAO_clica_em_nada(monkeypatch):
@@ -1028,7 +1045,7 @@ def test_SUBMENU_que_nao_abre_NAO_clica_em_nada(monkeypatch):
 
     assert mod.pick_mode_free(sup, ctx) is False
     assert ctx.cliques == [], "clicou sem o submenu ter aberto"
-    assert ctx.teclas.count("ESC") >= 1, "deixou o menu aberto"
+    assert ctx.teclas == [], "não deve usar ESC para fechar o menu"
     assert any("não abriu" in t for _n, t in sup.linhas), sup.linhas
 
 

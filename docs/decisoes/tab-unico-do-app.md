@@ -86,7 +86,7 @@ Medido no log do dia, em duas contas:
    ...    96 minutos. Uma linha de pet feed, 16 shuffles anti-AFK, e nada mais.
 ```
 
-`gamerblazes`: 17:00:29 → 20:32:12, **3 h 32 min**. `blazestpas`: 20:25:20 até o
+`conta09`: 17:00:29 → 20:32:12, **3 h 32 min**. `conta08`: 20:25:20 até o
 fim do log, **1 h 36 min**. Nos dois casos o bot continuou apertando TAB a cada
 ~2 s, sem atacar nada e **sem escrever uma linha**.
 
@@ -121,3 +121,77 @@ tecla não resolve spot vazio, e esperar não resolve tecla morta.
 O aviso passou a **rearmar a cada minuto** (`SEGUNDOS_ENTRE_AVISOS_DO_TAB_MUDO`):
 um por volta afogaria o log, um por sessão esconde o defeito. Um por minuto são
 ~30 tentativas de TAB entre duas linhas.
+
+
+## 19/10/2026 — o alvo travado em batalha sai por F1 + TAB (conta01)
+
+Das 10:57:04 às 10:58:18 a conta01 ficou 20 voltas (~75 s) num Asura 100/100
+COLADO nela, com outro mob batendo (vida 66 -> 52%). A régua de
+`core/alvo_que_reseta.py` marcava o mob, a volta seguinte dava UM TAB
+(`TENTATIVAS_DE_TAB = 1`), o id não mudava, o `_garantir_alvo` apagava a marca e
+a régua gastava mais 6 linhas no mesmo mob.
+
+Correção (`alvo_que_reseta.sair_do_alvo_travado`): em batalha, com o alvo
+marcado, F1 e até 2 TABs — gesto do usuário; o ESC fecha janelas antes de
+largar a mira. A marca só cai quando o id muda.
+
+O QUE ISSO NÃO RESOLVE: o usuário viu que a conta só voltou a atacar depois de
+clicar na janela e usar uma skill na mão — as teclas saíam (nenhum
+`MENSAGEM BLOQUEADA`) e o jogo não reagia. Nos logs desde 13/10, o clique da
+Trava de posição no minimapa vem antes dos episódios longos de "TAB sem
+resposta, HÁ mob" (38-443 s). Seguido de teclado mudo em 20 s: 1% quando o
+personagem andou (5071 cliques), 7% quando não andou (591) e 14% quando
+precisou de reclique (125). Correlação, não prova: o código de clique não foi
+mexido.
+
+
+## 19/10/2026 — o teclado mudo em batalha tinha só uma prova
+
+O detector (`core/teclado_mudo.py`) só age com DUAS teclas independentes sem
+efeito: o TAB não troca o alvo E a bolsa não abre. A bolsa só é testada na
+limpeza, que não roda em batalha — com um mob batendo, o detector ficava cego.
+Foi a conta01 em 19/10 10:57 (94 s, só voltou com o usuário clicando na janela)
+e em 18/10 02:59 (7 min, até morrer). Quando a prova chegava, ele resolvia: em
+16/10 00:01 e 00:06 o ESC devolveu o controle em 1 s.
+
+Segunda prova em batalha (`TecladoMudo.macro_sem_efeito`): a régua de
+`core/alvo_que_reseta.py` disparar — 6 linhas da macro sem a vida do alvo
+baixar. O ESC sai com os mesmos 30 s; `tab_respondeu` zera a prova, então o mob
+que reseta com as teclas vivas (o TAB troca) não dispara nada. Clique na barra
+de skills foi descartado pelo usuário: cada um configura a barra diferente.
+
+## 23/10/2026 — alvo sem dados não é cadáver
+
+Em 23/10, das 18:38:53 às 18:44:22, a conta01 pulou ~15 vezes um mob que o TAB
+selecionava (o id trocava) mas que a memória não achava (`alvo_atual()` = `None`:
+sem vida nem nome). `_alvo_aceitavel(None)` recusava, o log dizia "o TAB não
+trouxe mob vivo — só cadáver por aqui", o TAB seguinte pegava outro Asura
+100/100 e o mob sem dados continuava batendo: vida de 72% a 8%, salva só porque
+o bando acabou às 18:44:40.
+
+Decisão do usuário: id novo ≠ 0 sem dados é mob válido; roda a macro até o fim
+e só então troca (ou se o id virar 0). Interruptor
+`executor.ACEITAR_ALVO_SEM_DADOS`. Cadáver que pisca `None` volta a ler `hp == 0`
+e a conferência por linha corta a volta — custo máximo de uma volta.
+
+## "TAB sem resposta com mob por perto": falha isolada, não teclado mudo (16/11/2026)
+
+O diagnóstico novo apontou `core/teclado_mudo.py:334` como o defeito mais
+repetido do APP (261 em 15/11). Medido nos logs de 15-16/11 (4 contas, ~63 mil
+aquisições de alvo depois de uma morte):
+- os 301 avisos foram TODOS de "1 TAB sem resposta" -- nenhum chegou a 2;
+- 0,4% das aquisições depois de matar um alvo (igual nas 4 contas); 0% de 01h a
+  12h de 16/11 e 1-1,8% das 13h às 21h de 15/11, quando outro programa (o
+  MoonSweepers) ocupava 60% da GPU e os clientes caíam a 7-22 quadros/s;
+- o mob mais perto estava a 0-24 u (dentro do alcance do TAB): não é alcance;
+- em 135 casos o id trocou DEPOIS do teto de 0,35 s
+  (`SEGUNDOS_PARA_O_ALVO_APARECER`): a macro bateu sem novo TAB, então o TAB
+  chegou atrasado; nos 166 restantes o TAB seguinte pegou ~1 s depois.
+
+Custo real: ~1 s a cada ~250 alvos. O problema era o ALARME: cada falha
+isolada saía como ERRO "NADA está sendo atacado". Agora o aviso só sai do 2º
+TAB seguido sem resposta (`teclado_mudo.TABS_SEM_RESPOSTA_PARA_AVISAR`), que é
+o padrão do teclado mudo de verdade (06/09: 96 min parado). O teto de 0,35 s
+não mudou: os atrasos vêm do cliente lento pela GPU de outro programa; medir em
+QUADROS (o contador do gate) em vez de segundos é o próximo passo, se voltar.
+

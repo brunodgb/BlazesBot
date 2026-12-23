@@ -1,72 +1,50 @@
-"""
-Verifica que TODO campo do `AppConfig` (fora `steps`) é transportado entre
-as duas camadas: o dataclass e a ponte web (`web_app.py`).
+"""Todo campo do `AppConfig` faz a viagem inteira pela tela: `ler` -> JSON -> `gravar`.
 
-POR QUE ESTE TESTE EXISTE
-=========================
+O DEFEITO QUE NÃO PODE VOLTAR: `travar_posicao` e `shuffle_apos_n_voltas`
+apareciam na tela, o usuário mudava, e a ponte descartava o valor calada -- as
+duas pontas são listas brancas, campo por campo. O disco é
+`test_config_ida_e_volta.py`; aqui é a ponte (`web_aba_app.py`).
 
-O `salvar_personagem` no `web_app.py` é uma LISTA BRANCA explícita: ele recebe
-um dicionário JSON da tela e atribui campo por campo. É idêntico ao padrão de
-`KeyBinds` em `test_teclas_nas_interfaces.py` — e tem o mesmo risco: colocar
-o campo no dataclass, na tela e no `_app_from_dict` NÃO BASTA se a ponte web
-não lê o valor de volta.
-
-Foi exatamente isso que aconteceu com `travar_posicao` e `shuffle_apos_n_voltas`:
-o campo aparecia na tela, o usuário mudava, mas o `salvar_personagem` no web_app
-não lia — o valor era enviado e descartado. O teste de ida-e-volta no disco
-config.json pasava (o `_app_from_dict` lijia), mas a interface web não persistia.
-
-Nenhum teste de comportamento pegaria isso: há um campo que simplesmente não é
-transportado. Por isso a verificação é estrutural — varre o código fonte.
+Até 23/12/2026 este arquivo procurava o texto `st.app.<campo> =` no `web_app.py`
+e reprovou inteiro quando o código mudou de arquivo. Agora ele EXECUTA a viagem.
 """
 from __future__ import annotations
 
-from pathlib import Path
+import json
 
 import pytest
 
+from blazesbot import web_aba_app
 from blazesbot.config import AppConfig
+from tests.test_config_ida_e_volta import VALORES_DO_APP
 
-RAIZ = Path(__file__).resolve().parent.parent
-
-
-def _campos_app() -> list[str]:
-    """Todo campo do AppConfig, menos `steps` (estrutura própria), `enabled`
-    (ligado/desligado é feito pela janela principal, não pelo editor) e campos
-    internos que começam com `_` (não vão para a UI)."""
-    from dataclasses import fields
-    ignorados = {"steps", "enabled"}
-    return [f.name for f in fields(AppConfig)
-            if f.name not in ignorados and not f.name.startswith("_")]
+# Não passam pelo editor da conta, e por quê: as cores são da janela de itens
+# (`web_lixo.guardar`).
+FORA_DO_EDITOR = {"cores_apagaveis"}
 
 
-def _ler(caminho: str) -> str:
-    return (RAIZ / caminho).read_text(encoding="utf-8")
+def _pela_tela(app: AppConfig) -> AppConfig:
+    """O que chega ao config depois de abrir o editor e salvar."""
+    tela = json.loads(json.dumps(web_aba_app.ler(app, "")))
+    destino = AppConfig()
+    web_aba_app.gravar(destino, tela)
+    return destino
 
 
-@pytest.mark.parametrize("campo", _campos_app())
-def test_web_recebe_o_campo_da_tela(campo: str) -> None:
-    """`salvar_personagem` no web_app.py precisa ler cada campo do payload JSON."""
-    fonte = _ler("blazesbot/web_app.py")
-    assert f"st.app.{campo} =" in fonte, (
-        f"'{campo}' não é lido de web_app.py:salvar_personagem — o input "
-        f"aceita o valor e o valor morre ali."
-    )
+@pytest.mark.parametrize("campo, valor", [
+    *((c, v) for c, v in VALORES_DO_APP
+      if not c.startswith("_") and c not in FORA_DO_EDITOR),
+    ("enabled", True),
+])
+def test_o_campo_vai_para_a_tela_e_volta(campo, valor):
+    app = AppConfig()
+    setattr(app, campo, valor)
+    assert getattr(_pela_tela(app), campo) == valor, (
+        f"`{campo}` morre na ponte: falta em `web_aba_app.ler` ou em `gravar`")
 
 
-@pytest.mark.parametrize("campo", _campos_app())
-def test_web_envia_o_campo_para_a_tela(campo: str) -> None:
-    """conta_editor no web_app.py precisa enviar cada campo para o frontend."""
-    fonte = _ler("blazesbot/web_app.py")
-    assert f'"{campo}": st.app.{campo}' in fonte, (
-        f"'{campo}' não é enviado pelo conta_editor em web_app.py — a tela "
-        f"mostra sempre o default, ignorando o valor salvo."
-    )
-
-def test_os_campos_sao_os_esperados() -> None:
-    """Âncora: se os campos do AppConfig mudarem, este teste força uma revisão."""
-    campos = _campos_app()
-    assert "travar_posicao" in campos
-    assert "shuffle_apos_n_voltas" in campos
-    assert "apagar_lixo_a_cada" in campos
-    # 'enabled' é excluído pois é ligado/desligado pela janela principal.
+def test_a_macro_vai_para_a_tela_e_volta():
+    app = AppConfig()
+    app.steps[1].key, app.steps[1].delay_ms = "F2", 1234
+    volta = _pela_tela(app).steps[1]
+    assert (volta.key, volta.delay_ms) == ("F2", 1234)

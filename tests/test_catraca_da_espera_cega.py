@@ -43,16 +43,24 @@ from blazesbot.core.indice_de_tempos import extrair
 # -- onde espera cega custa APM; o resto do projeto (ferramentas) não
 # entra na catraca porque ali o relógio não disputa com o jogo.
 TETO_DE_ESPERAS_CEGAS = {
-    "blazesbot/bot/combate.py": 36,
-    "blazesbot/bot/navegacao.py": 28,
-    "blazesbot/bot/app/executor.py": 16,
-    "blazesbot/bot/ui_do_jogo.py": 14,
+    # 36 -> 37 em 30/09/2026: NÃO é espera nova -- o extrator não via o prefixo
+    # CONFIRMACAO_ (S06-06), e `CONFIRMACAO_DE_SAIDA_DE_COMBATE` passou a contar.
+    "blazesbot/bot/combate.py": 37,
+    "blazesbot/bot/navegacao.py": 27,   # 28 -> 27 em 13/10/2026: painel Surroundings virou pergunta
+    "blazesbot/bot/app/executor.py": 15,
+    "blazesbot/bot/ui_do_jogo.py": 12,   # 14 -> 12 em 13/10/2026: clicar_link sem 0,75 s e ESPERA_ANTES_DE_CONFERIR (P1)
     # 8 -> 7 + 1 em 25/09/2026: a confirmação espaçada do slot vazio mudou de
     # arquivo junto com a leitura (`bot/leitura_do_slot.py`); o total não mudou.
-    "blazesbot/bot/vendedor.py": 7,
+    "blazesbot/bot/vendedor.py": 6,
     "blazesbot/bot/leitura_do_slot.py": 1,
     "blazesbot/core/inputs.py": 7,
-    "blazesbot/bot/bc/routine.py": 7,
+    # 7 -> 5 + 2 em 22/10/2026: o uso do package_courage subiu para
+    # `bot/pacote_de_coragem.py` (PCP usa o mesmo gesto), levando as duas esperas
+    # (`ENTRE_CLIQUES_NO_PACKAGE`, `DEPOIS_DE_FECHAR_A_BOLSA`); o total não mudou.
+    # 4 -> 3 em 13/11/2026: `ESPERA_ENTRE_TENTATIVAS` virou a cadência única das
+    # caves (`bot/pedido_de_entrada.ENTRE_PEDIDOS`); o total não mudou.
+    "blazesbot/bot/bc/routine.py": 3,
+    "blazesbot/bot/pacote_de_coragem.py": 2,
     "blazesbot/bot/bc/vendor.py": 6,
     "blazesbot/bot/hh/routine.py": 3,
     "blazesbot/bot/hh/entrada.py": 1,
@@ -60,8 +68,42 @@ TETO_DE_ESPERAS_CEGAS = {
     # BC e HH, e os `tick` literais dele somam ~4-5 s por run; o login é o
     # caminho do relogin. Estavam fora da catraca e podiam crescer sem aviso. A
     # conversão em perguntas vem depois de medir o observável de cada passo.
-    "blazesbot/bot/team.py": 20,
-    "blazesbot/bot/login.py": 29,
+    # 20 -> 18 + 2 em 30/09/2026: o aceitador de convite saiu para módulo
+    # próprio (E9) levando duas esperas; o total não mudou.
+    "blazesbot/bot/team.py": 14,   # 18 -> 17 em 13/10/2026: caixa do nick virou pergunta
+    "blazesbot/bot/aceitador_de_convite.py": 2,
+    # 29 -> 26 + 4 em 27/09/2026: as constantes do login mudaram para o
+    # login_states.py (a mesma espera, em outra casa); o total não mudou.
+    # 26 -> 25 em 27/09/2026: a espera da fila virou fatiada (o Parar vale).
+    # 25 -> 20 em 06/10/2026: o login confere os campos pela imagem e não
+    # redimensiona mais a janela (ver `docs/decisoes/cliques-e-resolucao.md`).
+    # 20 -> 19 em 11/10/2026: `sleep(1.75)` após clicar Ok virou
+    # `espera.ate(_saida_da_lista)` — a saída da lista de servidores é
+    # observável pela memória (det.state != SERVER_LIST), não cega.
+    # 18 -> 17 + 1 em 13/10/2026: o `sleep(1.25)` depois do OK virou pergunta
+    # (o formulário sumiu?) e só sobra cego SEM captura, já no login_states
+    # (`ESPERA_CEGA_DEPOIS_DO_OK`); o total não mudou.
+    # 17 -> 7 + 10 em 13/10/2026: os tratadores de aviso saíram para o
+    # `login_avisos.py` (divisão do login.py no teto), com as esperas deles;
+    # o total não mudou.
+    "blazesbot/bot/login.py": 7,
+    # 10 -> 5 em 13/10/2026: o fechamento de 4 caixas (erro de senha x2,
+    # conexão interrompida, servidor ocupado, falha de conexão) pergunta se a
+    # caixa sumiu (`LoginStateDetector.esperar_sair_da_tela`).
+    "blazesbot/bot/login_avisos.py": 5,
+    # 4 -> 5 em 13/10/2026: `SEGUNDOS_DO_AVISO_NA_TELA`, a persistência do
+    # aviso desconhecido antes do clique. Sem observável: "é caixa de
+    # passagem?" só o tempo responde (como `SEGUNDOS_CONECTANDO`).
+    # 6 -> 5 + 1 em 13/10/2026: `ESPERA_PELO_SERVIDOR_FORA_DO_AR` mudou para o
+    # login_lista.py (a mesma espera, em outra casa); o total não mudou.
+    "blazesbot/bot/login_states.py": 5,
+    "blazesbot/bot/login_lista.py": 1,
+    # 0 -> 1 em 06/10/2026: a pausa entre os degraus do arrasto que aumenta a
+    # janela do jogo abaixo de 1024x768. 1 -> 0 em 23/10/2026: o arrasto subiu
+    # para `core/janelas.arrastar_o_cliente`, que recebe a espera como função.
+    # 2 -> 0 em 15/10/2026: o esqueleto do PCP perdeu as duas esperas (o
+    # `tick(1.0)` do situar -- o laço já repete -- e o `tick(0.3)` da coleira,
+    # que o `goto` substitui). O pcp/routine.py não tem espera cega.
 }
 
 # O TOTAL do projeto inteiro, incluindo o que não está na tabela acima.
@@ -91,7 +133,93 @@ TETO_DE_ESPERAS_CEGAS = {
 # personagem ERRADO fica online e parada (`supervisor._operate`, achado C4) --
 # ela espera o usuário agir, e isso não tem observável; a queda é conferida a
 # cada volta pelo watchdog, como no ramo ocioso ao lado (mesmos 2,5 s).
-TETO_GERAL = 251
+# 251 -> 250 em 27/09/2026: a espera da fila do login virou fatiada (A13).
+# 250 -> 251 em 29/09/2026, e NÃO é espera nova: o hold de 0,10 s do
+# `BotContext.press` morava no default do parâmetro, onde o extrator não vê,
+# e virou `context.TEMPO_SEGURANDO_A_TECLA` (A3). A mesma espera, agora contada.
+# 251 -> 252 em 30/09/2026: o mesmo `CONFIRMACAO_DE_SAIDA_DE_COMBATE` (S06-06),
+# que o extrator passou a enxergar. A espera já existia; agora é contada.
+# 252 -> 247 em 06/10/2026: as cinco esperas que saíram do login.py.
+# 247 -> 248 em 06/10/2026, e NÃO é espera nova: o `config.launch_delay`
+# virou `supervisor.ESPERA_DEPOIS_DE_LANCAR` (pedido do usuário), que o
+# extrator enxerga. A mesma espera de 8 s, agora contada.
+# 248 -> 249 em 06/10/2026: a pausa do arrasto da janela (login_targeting).
+# 249 -> 251 em 11/09/2026: o PCP entrou como novo ecossistema (bot/pcp/).
+# Duas esperas fixas: hold do KEYUP entre skills e passo entre loots.
+# 251 -> 250 em 11/10/2026: o `sleep(1.75)` do `_do_server` virou
+# `espera.ate(_saida_da_lista)` (memória-primeiro: det.state).
+# 248 -> 247 em 13/10/2026: o `sleep(1.0)` depois do clique na linha do
+# servidor virou `espera.ate(_realcou)` (captura nova até o realce).
+# 247 -> 248 em 13/10/2026: `SEGUNDOS_DO_AVISO_NA_TELA` (ver login_states).
+# 248 -> 247 em 13/10/2026: os 8 s cegos de `ESPERA_DEPOIS_DE_LANCAR` saíram;
+# a primeira tela do login virou `espera.ate` (`TETO_DA_PRIMEIRA_TELA`).
+# 247 -> 242 em 13/10/2026: as 5 esperas dos avisos do login (login_avisos).
+# 242 -> 240 em 13/10/2026: os 0,75 s do clicar_link e os 0,15 s da redescoberta.
+# 240 -> 238 em 15/10/2026: as duas esperas do esqueleto do PCP saíram.
+# 238 -> 239 em 15/10/2026, e a SUBIDA tem nome: `pcp/fada.ESPERA_ENTRE_PASSADAS`,
+# o recuo da Fada do PCP depois de uma passada que falhou. Sem ele a falha
+# repetida (template ausente, viagem recusada) viraria laço apertado de log; o
+# que a espera aguarda é só o Parar (a pergunta), e não há observável de que
+# a causa da falha passou.
+# 239 -> 241 em 17/10/2026, e as DUAS subidas têm nome (core/mapa_grande.py):
+# `ESPERA_DA_LEITURA` (o jogo atualizar a coordenada sob o cursor depois do
+# WM_MOUSEMOVE postado — a leitura É a pergunta, e ela só vale depois de o jogo
+# processar a mensagem) e `ESPERA_DO_PRIMEIRO_M` (1ª abertura do mapa num
+# cliente, antes de existir o cursor que confere o estado). Os outros 6 tempos
+# do módulo são passos de laço que perguntam.
+# 241 -> 240 em 17/10/2026: `ESPERA_DO_PRIMEIRO_M` saiu — o estado do mapa
+# passou a ser perguntado à TELA (rodapé do mapa), também na 1ª vez do cliente.
+# 240 -> 241 em 23/10/2026, e a SUBIDA tem nome: `rotina_de_cave.PAUSA_DO_DEGRAU_LENTO`,
+# o vai-e-volta da janela da cave presa. Lento DE PROPÓSITO (usuário: "bem
+# lentamente"); entre um degrau e outro o jogo não tem o que responder.
+# 241 -> 242 em 31/10/2026, e a SUBIDA tem nome:
+# `limpeza_de_timers.INTERVALO_DA_CONFERENCIA` (5 min), a cadência do vigia em
+# segundo plano que lê o tamanho da lista de timers do cliente. Não espera
+# efeito nenhum (não há o que perguntar) e roda fora do caminho quente.
+# 237 -> 238 em 09/11/2026, e a SUBIDA tem nome:
+# `coordenador_de_grupo.ESPERA_DA_ETAPA`, os 2 s do WaitForTeamSync depois de
+# marcar a etapa e antes de conferir o time. Porte fiel do TeamCoordinator do
+# FaustoBot: não há observável do que estes 2 s aguardam.
+# 238 -> 245 em 09/11/2026, e a SUBIDA tem nome: `hollow/andador.py`, porte fiel
+# do FaustoBot, cujos tempos são a especificação (código testado no jogo): pausas
+# entre clique e efeito de interface, sem leitura que responda antes.
+# 245 -> 268 em 09/11/2026, e a SUBIDA tem nome: `hollow/conversa.py`, porte fiel
+# do FaustoBot, cujos tempos são a especificação (código testado no jogo): pausas
+# entre clique e efeito de interface, sem leitura que responda antes.
+# 268 -> 301 em 09/11/2026, e a SUBIDA tem nome: `hollow/combate.py`, porte fiel
+# do FaustoBot, cujos tempos são a especificação (código testado no jogo): a
+# cadência entre as teclas e as pausas do descanso e da montaria.
+# 301 -> 306 em 09/11/2026, e a SUBIDA tem nome: `hollow/time_hollow.py`, porte
+# fiel do FaustoBot, cujos tempos são a especificação: as pausas do menu do retrato
+# e da Block List, sem leitura que responda antes.
+# 306 -> 307 em 09/11/2026: os 500 ms depois do clique no "Free", do `SetPickModeFree`.
+# 307 -> 313 em 09/11/2026, e a SUBIDA tem nome: `hollow/routine.py`, porte fiel do
+# HollowBot, cujos tempos são a especificação: os 5, 7 e 10 s da cave, o 1 s da porta do
+# SSC e os 3 s do Return Charm, sem leitura que responda antes.
+# 313 -> 315 em 09/11/2026, e a SUBIDA tem nome: `hollow/andador.py`, o `StartChecks`
+# do FaustoBot: 150 ms entre os cliques de zoom e 1 s da janela restaurada. O zoom do
+# minimapa nao tem leitura em memoria; sao os tempos da fonte testada no jogo.
+# 315 -> 312 em 15/11/2026: `hollow/time_hollow.py` convida pelo `time_do_app`, e as
+# pausas da Block List do FaustoBot (menu da linha, Team up, ESC) saíram.
+# 312 -> 310 em 21/11/2026: `hollow/conversa.py` volta a Stone City pelo
+# `bot/retorno_a_cidade` (confere a chegada); saíram os 3 s fixos do Return Charm
+# no preparo e os 100 ms depois da tecla.
+# 310 -> 309 em 21/11/2026: `hollow/fluxo.py`, LW AT STONE sem os 3 s entre Return
+# Charms (o `voltar_a_stone` confere a chegada).
+# 309 -> 311 em 25/11/2026, e a SUBIDA tem nome: `fada_sem_parar.RECARGA_DA_CURE_SPELL`
+# (1,5 s, CD do tooltip) e `SEGUNDOS_PARA_RELANCAR_A_CURE_SPELL` (8 s, decisão do
+# usuário: renova o efeito de 10 s antes de acabar).
+# Não há leitura de recarga de skill na memória que responda antes.
+# 311 -> 312 em 06/12/2026, com nome: `fada_livre/laco.RECARGA_DO_PURPLE_CRYSTAL`
+# (5 min, recarga da skill dita pelo usuário); mesmo caso da Cure Spell acima.
+# 312 -> 313 em 21/12/2026, com nome: `cwc/routine.ESPERA_DA_FADA_ATRAS` (5 s,
+# número do usuário): a Fada sai depois que a primeira conta partiu e já puxou os
+# mobs. Não há leitura de "mobs puxados"; a Fada cura durante a espera.
+# 313 -> 314 em 21/12/2026, com nome: `corrente_de_timers.ESPERA_ENTRE_TENTATIVAS`
+# (50 ms). Com o jogo solto, o EIP da thread não tem como ser perguntado; a
+# pergunta é a própria conferência do EIP na pausa seguinte. Roda na thread do
+# Zelador, fora do caminho quente, e só quando uma thread caiu dentro da corrente.
+TETO_GERAL = 314
 
 
 # A extração parseia o projeto inteiro (~2 s) e o código não muda durante a

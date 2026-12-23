@@ -783,7 +783,9 @@ barata — só é paga quando não houve alvo.
 > *"É bom ter essas delays e deixar os 2 segundos de retorno para o lugar, A
 > MENOS QUE ESTEJA EM BATALHA é claro."*
 
-`SEGUNDOS_PARA_A_TRAVA_DEVOLVER` **continua em 2,0 s**. O pedido não é andar
+`SEGUNDOS_PARA_A_TRAVA_DEVOLVER` ficou em 2,0 s até 16/10/2026, quando virou o
+teto de 5 s do perímetro (a espera passou a repetir o clique perdido — ver
+`coleira-do-ponto.md`). O pedido não é andar
 menos, é não andar na hora errada: atravessar o ponto de farm com um mob em cima
 faz ele acompanhar e passar por outros, e o personagem chega na base com três em
 cima em vez de um.
@@ -1233,7 +1235,7 @@ inteiras:
 vale duplamente: cada uma dessas peças custou uma medição, e várias custaram um
 personagem. Apagar jogaria fora o aprendizado junto com o código.
 
-`tests/test_tab_no_app.py` desliga o interruptor na fixture e continua
+`test_tab_no_app` (removido em 06/10/2026) desliga o interruptor na fixture e continua
 exercitando o laço antigo inteiro. **Religar é trocar um `True` por um `False`,
 e 134 testes voltam a valer para o código que roda** — cada um citando a medição
 que o justificou.
@@ -1271,3 +1273,70 @@ decide sozinha:
 Então o guarda passou a exigir uma **segunda leitura** de zero, a mesma régua de
 `CicloDaMorte.estou_morto`. `None` na segunda vale NÃO: sem prova de morte, a
 cura acontece.
+
+# A/B: TAB direto, sem esperar a flag baixar — 08/11/2026 (EM TESTE)
+
+Medido em 25 h de log (50 mil abates) e ao vivo (`observar`, 0,2 s): ciclo
+por abate 5,9 s, dos quais 1,5 s (24%) são o jogo baixando a flag depois do
+HP zerar. O usuário autorizou o A/B: *"pode testar, se não funcionar,
+retornamos como estava"*.
+
+`core/tab_direto.py`: na conta de `CONTAS` (começa só na conta09; as
+outras atacantes são o controle), o HP zerado dispara o TAB na hora, SE nada
+espera a saída de batalha (vida abaixo de `pedir_pct`, pet sumido, comida
+vencida, volta de limpar a bolsa, fora da base) — dúvida vale "espera". TAB
+sem mob vivo cai no caminho antigo. Log: `TAB DIRETO: alvo novo X s`.
+Critério: abates/h maior, sem mais mortes nem mais pedidos de cura que o
+controle. Reprovado, esvazia `CONTAS`.
+
+**Resultado do A/B (08/11/2026)** — time atacante de 4 contas, Cloud Island:
+1ª rodada (só conta09): time 10,8 -> 11,0 mobs/min, sem ganho, porque as
+4 batem no mesmo mob. 2ª (as 4): contaminada pelo cursor parado no minimapa
+(2 contas mudas; ver `madrugada-07-09-2026.md`). 3ª (as 4, cursor corrigido):
+**11,0 -> 12,2 mobs/min (+11%)**, 0 morte, 0 TAB mudo, mas 12 pedidos de cura
+(vida mínima 56%) e 21 "SOB ATAQUE" contra ~0 no controle — trocar de alvo
+antes de a flag baixar puxa mob a mais, como o usuário previa. Reprovado pelo
+critério; `CONTAS` vazio até o usuário decidir se +11% vale o dano.
+
+## A poção que acabou é lembrada por 30 min (15/11/2026)
+
+Medido em 15/11: a conta11 tinha tecla de poção e nenhuma poção; em ~140
+curas da noite o bot apertou a tecla, esperou ~1 s para ver que ela não sentou
+e só então sentou 30 s. Escolha do usuário: lembrar por 30 min
+(`MEMORIA_DA_POCAO_VAZIA`). Os 30 s sentada são a cura em si; o que encurta
+isso é poção ou Fada, não código.
+
+## As barras de cura aprendem só com a Fada offline (15/11/2026)
+
+Medido em 15/11, com as barras da líder conta08 em 80/100 (as outras contas
+usam 30/90): a Fada curava um membro de cada vez, de 79% a 100%, ~60-80 s cada;
+sem Fada, a conta sem poção sentava 30 s ~140 vezes por noite (~70 min); com
+poção fraca, cada cura levava 60-75 s (5 poções de 15 s).
+
+Escolha do usuário: "aprender as barras, mas só se a Fada está offline, pois
+estando online é melhor seguindo à risca o que o usuário cadastrou".
+`bot/barras_do_time.py`, por time (chave = login da líder): desconto de
+`PASSO_DO_DESCONTO` (10) nas duas barras da `CuraDoApp` a cada `TEMPO_SEM_MORTE`
+(30 min) sem morte, pisos 30 (pedir) e 80 (parar), zerado na primeira morte de
+qualquer conta do time (gancho do ciclo da morte). Números não medidos: errar
+custa uma morte, que devolve as cadastradas. Log: "Barras do time".
+
+## A Fada dano se cura com a skill (21/12/2026)
+
+Relato do usuário com a conta03 (Fairy, rodando dano): pedia cura e só tinha
+poção ou sentar, porque a `CuraDoApp` nunca usava a `heal_skill`. A sequência é
+a da Fada curandeira (auto-seleção, depois a skill, cadência
+`ESPERA_ENTRE_CURAS`, teto `TETO_DA_CURA_SEGUNDOS`), mais um ESC para soltar o
+próprio alvo: o `alvo_e_aliado` só existe em time, e conta sozinha ficaria
+batendo em si mesma. Não medido ao vivo.
+
+Mesmo dia, correção do usuário: em batalha a skill só entra no crítico
+(metade do "pedir cura", `hp_critico`); acima disso a macro segue e a cura
+espera a luta acabar. Vale só para a Fairy, a única que se salva em luta.
+
+22/12/2026, usuário: com "travar posição" ela volta ao spot ANTES de se curar,
+inclusive no crítico.
+
+Medido na conta03, 22/12 00:10-00:12: com 57% em batalha seguiu na macro;
+fora dela voltou ao spot e se curou de 53% para 91% e 92% (duas vezes). O
+crítico em batalha (40%) não aconteceu na janela.

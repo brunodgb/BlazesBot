@@ -15,7 +15,7 @@
   FAN-OUT para o `own_stop` de cada supervisor (a propagação vai no ESCRITOR,
   porque parar é raro e esperar é o caminho quente) e o `tick()` espera no
   evento. `request_stop` continua acionando só o próprio: parar uma conta não
-  derruba as outras. Travado por `tests/test_parada_acorda_na_hora.py`.
+  derruba as outras. Travado por `test_parada_acorda_na_hora` (removido em 06/10/2026).
 - **`FATIA_DA_ESPERA` MUDOU DE SIGNIFICADO** (0,025 → 0,25). Não é mais a
   latência do Parar, que virou ZERO; é a cadência do watchdog dentro de esperas
   longas.
@@ -45,18 +45,43 @@
   arquivos legíveis e a tela; **só em dev** existe `logs/dev/blazes-dev.jsonl`
   (uma linha JSON por registro, com `conta`, `id_run`, `fase`, arquivo/linha e
   milissegundos). Trocar DEBUG↔INFO ao vivo só em dev.
-- **A barra de atalhos tem que estar na PÁGINA 1** (`bot/bc/hotbar.py`): em outra
-  página a MESMA tecla dispara outra coisa. **Clica, não lê** — o botão sobe e
+- **A barra de atalhos tem que estar na PÁGINA 1** (`bot/hotbar.py`): em outra
+  página a MESMA tecla dispara outra coisa. **Pergunta ao jogo, e só age fora da 1** — o botão sobe e
   PARA no 1, então 2 cliques bastam de qualquer lugar. Sete momentos-chave,
   recarga de 10 s no caminho com `ctx`. **Duas portas**, para não quebrar o
   isolamento do APP: `garantir_pagina_1(ctx, ...)` e `subir_para_a_pagina_1(
-  clicar, ponto)`. `KeyBinds.hotbar_page_1` é opcional e leva direto.
+  clicar, ponto)`. `KeyBinds.hotbar_page_1` (lida do Keys Setting do jogo; vazia
+  = SHIFT+1, que vai pelos dois cliques) leva direto. Desde 14/12/2026 a página é
+  LIDA pelo Lua antes de agir (`core/hotbar.PAGINA_PELO_JOGO`): já na 1, nada é
+  clicado nem apertado. Só a página 1 foi medida ao vivo (Igni004).
+- **As 8 teclas de função do jogo vêm do Keys Setting, não da aba Teclas**
+  (14/12/2026; `core/teclas_do_jogo.sincronizar`, chamada na chegada ao mundo
+  por `bot/chegada_ao_mundo.py`). Lidas por `uiHotkeyGetHotkeyCodeInfo`, só a
+  tecla simples; vazio = sem tecla simples no jogo (combinação com SHIFT/CTRL/ALT
+  não é usada e o log avisa). Padrão do jogo:
+
+  | campo de `KeyBinds` | ação do jogo | padrão |
+  |---|---|---|
+  | `sit` | `SitOrStand()` | X |
+  | `self_target` | `TargetSelf()` | F1 |
+  | `follow` | `FollowTarget()` | P |
+  | `next_target` | `TargetNearestEnemy()` | TAB |
+  | `inventory` | `ToggleItem()` | I |
+  | `friend_list` | `ToggleConnection()` | F |
+  | `hotbar_page_1` | `MainShortcutPage(1)` | SHIFT+1 (vazio) |
+  | `hide_players` | `OnlyShowNpc()` | F12 |
+
+  A mesma chegada ao mundo tira do jogo a tecla de `ChangePkMode()` e as de
+  `MainShortcutPage(2)`/`(3)` (nunca a da página 1) e grava só se mudou algo.
+  Interruptores: `AJUSTAR_O_JOGO` e `TECLAS_PELO_JOGO` (`core/teclas_do_jogo.py`).
+  A Fada da HH/PCP passa a seguir o líder pela tecla do jogo onde `FollowTarget`
+  é P; não medido ao vivo ainda.
 - **No APP a página 1 é garantida na largada E antes de CADA volta**, por função
   injetada pelo supervisor (o executor importa só `core.inputs`).
 - **Desligar o BC pela interface é IMEDIATO** e não derruba a conta: `bc_farm` →
   False levanta `FarmDesligado` em `raise_if_stopped` (só com `ctx.farming`), que
   sobe limpa até `routine.run`. A conta fica online, parada, com relogin.
-- **Rede de segurança:** `./.venv/Scripts/python.exe -m pytest -q` e
+- **Rede de segurança:** `./.venv-py315/Scripts/python.exe -m pytest -q` e
   `-m ruff check blazesbot/ tests/ main.py`. As categorias intencionais estão no
   `ignore` do `pyproject.toml`. **Todo teste tem teto:** o `pytest-timeout`
   (`requirements-dev.txt`) mata aos 300 s e o `faulthandler` despeja as pilhas
@@ -265,10 +290,10 @@
   **Amostrado dá o MESMO veredito** (real 46,67 → 45,41; preto 0,00 → 0,00) com
   **52× menos memória e 65× mais rápido** (8-10 ms → 0,13 ms). Os 8 ms eram
   pagos a cada captura — o teste "barato" custava mais que o casamento de
-  template que ele protege. Travado por `tests/test_quadro_em_branco.py`, com
+  template que ele protege. Travado por `test_quadro_em_branco` (removido em 06/10/2026), com
   teto de alocação de 2 MB.
 - **O log de dev ARQUIVA em vez de descartar**
-  (`log_limitado.DIAS_DE_ARQUIVO_MORTO = 7`): a poda anexa o que sairia em
+  (`log_limitado.DIAS_DE_ARQUIVO_MORTO = 3`): a poda anexa o que sairia em
   `logs/dev/arquivo/blazes-dev-AAAA-MM-DD.jsonl`, num **único `writelines` por
   poda** — não é handler por linha, que dobraria o caminho quente. O log quente
   cobre só **28 minutos**, e nesta própria investigação a prova desapareceu entre
@@ -349,7 +374,7 @@
     boss e termina "vitoriosa" quando o outro mob morre.
   - **CUSTO ACEITO, e agora é o oposto do anterior:** se algo que não é Cemetery
     Guard entrar na mira com o personagem em combate, o bot bate nele.
-  - Travado por `tests/test_guardas_batem_ate_sair_de_combate.py`. No boss:
+  - Travado por `test_guardas_batem_ate_sair_de_combate` (removido em 06/10/2026). No boss:
     entrou em combate, ataca — o único TAB é o de ENGAJAR (5 s). Nome ilegível:
     `CARENCIA_SEM_LER_O_NOME = 3.0` segura o golpe.
 - **DESTRAVAMENTO — preso em batalha, mata mob a mob** (`limpar_o_combate`,
@@ -368,12 +393,12 @@
     `ESPERA_APOS_A_MORTE_ANTES_DO_TAB = 3.0` (idem),
     `LIMITE_POR_MOB_NO_DESTRAVAMENTO = 20.0` — 5x folga sobre os 3-4 s medidos
     por Gun Witch no log de 31/08 (3, 3, 4 e 4 s).
-  - **Medido na simulação** (`tests/test_destravamento_do_combate.py`): 1 mob
+  - **Medido na simulação** (`test_destravamento_do_combate` (removido em 06/10/2026)): 1 mob
     ⇒ 5,6 s e **zero TAB**; 2 mobs ⇒ 11,5 s e **1 TAB**; ninguém cai ⇒ 63,1 s e
     `False`. Contra os **1465 s** do log.
   - **UM lugar só aperta o TAB de troca:** `_trocar_de_alvo`, usado pelo laço da
     luta e pelo destravamento. O TAB de ENGAJAR o boss continua separado, porque
-    não é morte de ninguém. Travado por `tests/test_alvo_pela_memoria.py`.
+    não é morte de ninguém. Travado por `test_alvo_pela_memoria` (removido em 06/10/2026).
 - **A BARRA DESENHADA VETA O MARCADOR** (`BARRA_DESENHADA_VETA_O_MARCADOR`), e é
   conserto de defeito reproduzido pelo usuário em 20/08/2026: *"na metade da vida
   do mob tem dado TAB em vez de matar"*. O log tem os três TABs em nove segundos,
@@ -429,13 +454,13 @@
 - **O boss só é dado por morto quando SAI DE BATALHA**, nunca por HP zerado: a
   segunda fase troca a struct, perde a seleção e o HP "sobe". **Ordem do usuário
   em 19/08/2026, e ela não tem exceção** — nem imagem nem ponteiro declara
-  vitória no boss. Travado por `tests/test_virada_de_fase_nao_e_vitoria.py`, que
+  vitória no boss. Travado por `test_virada_de_fase_nao_e_vitoria` (removido em 06/10/2026), que
   fixa o conjunto de vitórias do laço lendo o AST.
 - **NO BOSS O GOLPE NÃO PARA ENQUANTO A SAÍDA É CONFIRMADA**
   (`ATACAR_DURANTE_A_CONFIRMACAO_NO_BOSS`). A virada de fase derruba a flag por
   um instante, e **quem reengaja a fase seguinte é o GOLPE** — parado, ninguém
   reengaja, os 2,5 s de confirmação correm e a virada é declarada VITÓRIA com o
-  boss de pé. Medido no log de 19/08/2026 (`creubo`): flag baixou aos 22 s,
+  boss de pé. Medido no log de 19/08/2026 (`conta01`): flag baixou aos 22 s,
   confirmada aos 25 s, `package_courage` → SAIR → Skull Herald; o usuário viu na
   tela e desligou o bot para impedir. **A regra da vitória não mudou** — o que
   mudou é o bot deixar de ficar passivo enquanto confirma.
@@ -495,7 +520,7 @@
   depende de quem está selecionado. Era bomba armada, não defeito ativo: sem
   tecla de cura configurada o `maintain` só bebia poção, e o F1 passaria a sair
   no meio da luta do boss no dia em que alguém configurasse a cura da Fairy.
-  Travado por `tests/test_cura_por_skill.py`, com dente.
+  Travado por `test_cura_por_skill` (removido em 06/10/2026), com dente.
 - **A cura por SKILL é um LAÇO, e ela vive nos INTERVALOS** — os três pontos
   onde o bot já parava para se curar: ao entrar na cave, no top-up depois de
   matar os guardas, e na recuperação fora da instância. `MODO_DE_CURA`.
@@ -535,7 +560,7 @@
     no boss abaixo de 50% já é run apertada; morrer depois de gastar poção aponta
     ESTOQUE acabando, e conta sem poção não fecha run nenhuma. A conta fica
     online, com relogin; o checkbox desmarca na interface.
-  - Travado por `tests/test_topup_antes_do_boss.py`, e o dublê **modela o pior
+  - Travado por `test_topup_antes_do_boss` (removido em 06/10/2026), e o dublê **modela o pior
     sorteio do jitter** — sem isso o teste da espera curta não pegaria nada.
 - **Desmonte em batalha só nos 2 pontos de luta** (guardas e boss). Qualquer
   outro desmonte segura em batalha.
@@ -563,6 +588,18 @@
     é mais um endereço herdado do GhostBot na versão 6139 e nunca confirmado
     aqui; o log das primeiras noites é que vai dizer se ele responde.
   - COMPLEMENTO: nunca derruba a run.
+  - **Na HH o catador vai ao cadáver** (`bot/hh/loot_do_boss.py`, 02/11/2026), e
+    roda **logo depois da luta, antes da cura e da montaria**. Acha cada boss do
+    ponto por nome e `hp == 0` em `entidades_vivas`, anda se estiver a mais de 1
+    unidade (montado: o loot funciona assim) e clica numa grade de 40 pontos em
+    volta do personagem, saindo no primeiro que mostrar o botão. A Dupla são dois
+    cadáveres. Sem cadáver na tabela, cata nos pés se a memória viu o boss cair. O
+    veredito do trecho usa a posição de quando a luta acabou, não a de depois da
+    ida ao cadáver. A BC segue com o anel.
+  - **Clique direito em mob vivo dá um ataque básico nele** (usuário, 02/11/2026).
+    A grade da HH pergunta antes de cada clique: flag de combate alta ou mob vivo
+    na mira encerra a passada, mata até sair de batalha e tenta o cadáver mais uma
+    vez (`PASSADAS_POR_CADAVER = 2`).
 - **O ESCONDER JOGADORES HOJE É O `BlazesBot - PetBug.exe`**
   (`core/petbug.py`), programa de terceiro que o usuário já usava. Ele faz o
   esconder POR SESSÃO **e um "pet bug" contra disconnect**, num clique que cobre
@@ -646,7 +683,7 @@
 - **Memória:** raiz das cadeias de UI em `0x012CE340`; `ADDR_MODAL` está errado
   (guarda ponteiro, `modal_open()` é sempre False); `jogador+0x80C` é o PET; nome
   de entidade vem inline **ou** por ponteiro, e a ordem importa.
-- **A simulação** (`tests/test_virada_de_fase_nao_e_vitoria.py`; o arquivo que esta linha citava, test_combat_vigia_do_alvo.py, nunca entrou no git — conferido em 25/09/2026) roda a luta inteira com
+- **A simulação** (`test_virada_de_fase_nao_e_vitoria` (removido em 06/10/2026); o arquivo que esta linha citava, test_combat_vigia_do_alvo.py, nunca entrou no git — conferido em 25/09/2026) roda a luta inteira com
   relógio determinístico começando em **10.000,0** — `0.0` é sentinela. TRÊS
   dentes.
 
@@ -683,7 +720,7 @@
 - **A SAÍDA da cave tem UM número:** `PRECISAO_NO_PONTO_DA_SAIDA = 0.9`, lida por
   quem anda e por quem clica. Falhar sem clicar é melhor que falhar clicando —
   ali o clique perdido faz o personagem sair andando pelo covil.
-- **O zoom do minimapa é padronizado a cada run** (batente + 2 cliques de volta).
+- **O zoom do minimapa é padronizado antes de usar o minimapa** (batente + 2 cliques de volta), com validade de 10 min por janela.
   **Padrão, NÃO zoom-out máximo:** `MINIMAP_SCALE = 1.7` px/unidade foi medido no
   zoom em que o jogo abre, e toda a navegação sai daí.
 - **O teleporte da Fay tem teto de 3 s e sai no instante em que confirma**, pela
@@ -777,6 +814,19 @@
   gastaria pedra para ir aonde já se está). Reconhece pela COORDENADA **ou** pelo
   NOME — errar é assimétrico: não reconhecer trava o bot com a bolsa cheia. É
   complemento: falha vira aviso.
+- **A quest diária da BC vem antes do Rich, nas duas pontas** (usuário,
+  12/12/2026; `VendorBC.quest_do_dia`, no começo de `vender_em_ciclos`). A 2601
+  ("In the Name of Courage (lvl 50)", Courage Herald, matar o Blaze Skull
+  Marshal) dá 10 Courage Badge. Não tem interruptor: quem roda BC faz. A quest
+  pronta (`uiTaskCanFinishTask`) é entregue e logo se tenta pegar a do dia. Em
+  andamento, a conta nem anda até o NPC. Sem a quest na lista, tenta pegar
+  **uma vez por dia do jogo** (`quests_do_dia.hoje`, vira às 5h de Brasília),
+  porque o jogo não tem leitura confiável de "posso pegar": a conta02 não vê
+  a 2601 em `uiTaskGetCanAcceptTaskInfo`, e `uiTaskGetTaskInfo(2601)` volta
+  `nil` nela. A marca do dia é gravada na config da conta
+  (`BCConfig.quest_tentada_em`), então reabrir o bot não repete a parada. São no
+  máximo duas paradas por dia: pegar e entregar. A entrega da quest pega hoje não
+  é seguida de nova tentativa. Sem leitura da lista, pula. Nunca impede a venda.
 - **O RICH SÓ EXISTE EM STONE CITY, e chegar lá é CONFERIDO.**
   `travel_to_vendor` recusa fora da cidade (`esta_em_stone_city`) — sem o portão
   o filtro por "Rich" não acha nada e o personagem anda em LAÇO, 10 vezes. Para
@@ -796,13 +846,15 @@
   — nunca pior que antes. A busca é LIMITADA a um retângulo em volta do
   esperado, porque casar um sprite de NPC do outro lado do cenário seria um
   clique direito no lugar errado. Travado por
-  `tests/test_vendedor_por_imagem.py`, com dente.
+  `test_vendedor_por_imagem` (removido em 06/10/2026), com dente.
 - **O ponto de parada do vendedor é (158,-494), EXATO**, e as coordenadas de
   TELA andam junto com ele. Um número só (`PRECISAO_NO_PONTO_DO_VENDEDOR = 0.9`)
   para quem anda e para quem clica. Fora do ponto **não clica**.
-- **Sem tecla de retorno, a venda DESLIGA o `bc_farm` e salva** — mesmo desfecho
-  dos 10 ciclos sem vender. A conta fica online e logada; o checkbox desmarcado
-  é o sinal.
+- **Sem tecla de retorno, ou com o botão Sell fora da tela, a venda DESLIGA o
+  `bc_farm` e salva na hora.** Os 10 ciclos sem vender NÃO desligam (17/10/2026):
+  devolvem a falha, e a rotina roda mais uma run e tenta de novo até
+  `RODADAS_DE_VENDA_ANTES_DE_DESLIGAR = 3`, e só então desliga. A conta fica
+  online e logada; o checkbox desmarcado é o sinal.
 - **A CONFERÊNCIA DE SLOT VAZIO ESTÁ DESLIGADA** (`CONFERIR_SLOT_VAZIO = False`):
   a venda clica o total configurado, em passadas de 24, com Sell no fim de cada.
   Ao religar, quem decide é o **contraste do miolo** (24×24, corte 25,0), não
@@ -831,6 +883,13 @@
   `RECONNECT_DIALOG`, e é o PRÓPRIO quadro que detectou. JPEG + miniatura
   embutida (o WebView2 recusa `<img src>` local). **NADA DE DEV NA TELA**: a
   frase vem de `FASES`, mapa FECHADO. Retenção de 3 dias.
+- **Tela "Histórico de Mortes"** logo abaixo de Quedas (13/10/2026), núcleo em
+  `core/mortes.py`. É a MESMA tela (`TabQuedas.vue` com `tipo="mortes"`) e o
+  mesmo arquivo (`core/historico.py`: JSONL + JPEG + miniatura, 3 dias), em
+  `logs/mortes/`. Cartão: quando, conta (personagem), "Morreu na BC / na HH / no
+  modo APP", o que fazia (a fase, pelas `FASES` das quedas; no APP, "farmando /
+  em combate no ponto") e onde, e o print tirado ANTES de reviver. O nome do
+  alvo e a vizinhança vão só para o relatório.
 - **Cronômetros AO VIVO** (`run_now`, `boss_now`, `boss_atingido`) começam a
   contar quando o bot CONFIRMA que está dentro da cave. Os cards da última run
   são FIXOS.
@@ -852,26 +911,29 @@
 - **A RODA DO MOUSE SOBE E DESCE TODO CAMPO NUMÉRICO** da web (`type="number"` e
   `type="range"`), incluindo os que a aba APP cria em tempo de execução — por
   isso o ouvinte é **delegado no `document`**, não instalado campo por campo.
-  **O PASSO É O `step` DO CAMPO**, declarado no `index.html`: um passo por campo,
-  o mesmo para a setinha e para a roda. `Shift` multiplica por 10. O handler é
+  **O PASSO É O `step` DO CAMPO**, declarado no componente — o mesmo para a
+  setinha e para a roda —, **salvo `data-passo-roda`**, que troca o passo só da
+  roda (`web/src-v3/rodaNumerica.js` lê ele antes do `step`): o `Deslizante.vue`
+  arrasta de 1 em 1 e rola de 5 em 5. `Shift` multiplica por 10. O handler é
   obrigado a **disparar `input` e `change`** (os rótulos de % dos sliders são
   escritos por ouvintes de `input`), **respeitar `min`/`max`** e **arredondar
   pela casa decimal do passo** (0,5 + 0,1 em float dá 0.6000000000000001). A roda
   só é consumida em cima de campo numérico; em qualquer outro lugar o painel
   continua rolando.
 - **NENHUM CAMPO NUMÉRICO ACEITA 0.** Mínimo **1**; se for delay ou espera,
-  mínimo **`MINIMO_DELAY_MS` = 100**. **ÚNICA EXCEÇÃO: `ed-app-limpar`**
-  (`apagar_lixo_a_cada`), onde o 0 é um MODO — "nunca apagar" — e forçar 1 faria
-  o deletador rodar a cada volta; apagar item **não tem desfazer**. A exceção é
-  declarada no HTML, no teste (`EXCECAO_QUE_ACEITA_ZERO`) e em
-  `docs/decisoes/interface.md`.
+  mínimo **`MINIMO_DELAY_MS` = 100**. **DUAS EXCEÇÕES, onde o 0 é um MODO:**
+  `form.app.limpar` (`apagar_lixo_a_cada`) — "nunca apagar"; forçar 1 faria o
+  deletador rodar a cada volta, e apagar item **não tem desfazer** — e
+  `form.hh.limpar` — "não limpar os mobs do caminho", porque quem atravessa
+  montado não quer o passo. As exceções são declaradas no componente, no teste
+  (`EXCECOES_QUE_ACEITAM_ZERO`) e em `docs/decisoes/interface.md`.
 - **A TELA FALA MILISSEGUNDOS; O `config.json` CONTINUA EM SEGUNDOS.**
-  `attack_delay` e `launch_delay` seguem `float` de segundos porque é o que
-  `combat.py` e o supervisor leem — trocar a unidade no armazenamento obrigaria a
+  `attack_delay` segue `float` de segundos porque é o que `combat.py`
+  lê — trocar a unidade no armazenamento obrigaria a
   migrar todo `config.json` existente para ganhar nada. A conversão é de
   APRESENTAÇÃO: `config.segundos_para_ms`/`ms_para_segundos` (Python) e as
-  homônimas em `web/main.js`. **A IDA E A VOLTA TÊM DE FECHAR** — se não
-  fecharem, abrir e salvar a tela sem tocar em nada muda a configuração
+  homônimas `segundosParaMs`/`msParaSegundos` em `web/src-v3/editor/formulario.js`.
+  **A IDA E A VOLTA TÊM DE FECHAR** — se não fecharem, abrir e salvar a tela sem tocar em nada muda a configuração
   (`test_o_tempo_vai_e_volta_sem_perda`). Valor inválido sobe para o piso, nunca
   para zero.
 - **O INTERVALO DE COMIDA DO PET É A ÚNICA EXCEÇÃO DE UNIDADE**: continua em
@@ -923,32 +985,32 @@
   sob `@supports`, com `display: flex` como base — fora do suporte se perde só o
   alinhamento. **É o alinhamento que conserta a linha longa:** a continuação cai
   sob a própria mensagem, não sob a hora, e a linha continua sendo UMA coisa.
-  `renderLog` separa a hora (`RE_HORA_DA_LINHA`, o formatter de
+  O `TabLog.vue` separa a hora (`RE_HORA`, o formatter de
   `web_app._LogHandler`) num span só para o CSS ter onde pegar — é **só
   apresentação**: o clique direito e o botão "Copiar" seguem copiando `l.linha`
-  inteira, com a hora no lugar, e `#btn-copiar-log` lê `logCache`, nunca o DOM.
-  Linha que não casar com a hora entra inteira na coluna da mensagem.
-- **NO LOG, FIO ENTRE LINHAS — NUNCA FAIXA ALTERNADA (zebra).** `podarCache`
-  remove a PRIMEIRA linha da caixa, então `:nth-child(even)` inverteria a
-  paridade de todas as linhas a cada poda; saturado em `LOG_CACHE_MAX = 4000`
-  isso é uma piscada de tela inteira a cada poll de 300 ms.
+  inteira, com a hora no lugar, e o `copiarLog` do `useBot.js` lê a lista
+  `logs` do estado, nunca o DOM. Linha que não casar com a hora entra inteira
+  na coluna da mensagem.
+- **NO LOG, FIO ENTRE LINHAS — NUNCA FAIXA ALTERNADA (zebra).** A poda remove
+  as PRIMEIRAS linhas da lista (`slice(-MAXIMO_DE_LINHAS_DO_LOG)`, 4000), então
+  `:nth-child(even)` inverteria a paridade de todas as linhas a cada poda —
+  saturado, isso é uma piscada de tela inteira a cada poll de 300 ms.
   `.linha-log + .linha-log { border-top }` não tem paridade.
-- **A CAIXA DO LOG NASCE SEM LAYOUT.** `.secao` é `display: none` e o app abre em
-  Contas; escondida, `scrollHeight` e `clientHeight` são 0 e o
-  `caixa.scrollTop = caixa.scrollHeight` de `renderLog` **não faz nada**. Medido
-  ao entrar na aba com 35 linhas no cache: `sobrou: 381` px. Por isso
-  `navegar("log")` chama `colarNoFimDoLog()` (dentro de
-  `requestAnimationFrame`, porque a altura ainda não foi medida no instante da
-  troca de `display`). **REFUTADO no caminho:** reexibir a seção NÃO dispara
-  `scroll` — instrumentado, zero eventos.
-- **`MARGEM_DO_FIM_DO_LOG = 26` (uma linha), não 8 px.** Arrastar a barra e parar
+- **A CAIXA DO LOG SÓ TEM ALTURA DEPOIS DE MONTADA.** No legado a seção era
+  `display: none` e o `scrollTop = scrollHeight` não fazia nada (medido
+  `sobrou: 381` px ao entrar com 35 linhas). Na Vue a aba é montada pelo
+  `v-if` ao entrar, e o `onMounted` cola no fim dentro de
+  `requestAnimationFrame` — no instante da montagem a altura ainda não foi
+  medida. **REFUTADO no caminho:** reexibir a seção NÃO dispara `scroll` —
+  instrumentado, zero eventos.
+- **`MARGEM_DO_FIM = 26` (uma linha), não 8 px.** Arrastar a barra e parar
   20 px antes do fim desligava o acompanhamento em silêncio. Quem parou a menos
   de uma linha do fim quis dizer "fim".
 - **A ROLAGEM PERSEGUE O FIM.** `scrollTo({behavior:"smooth"})` mira alvo FIXO e
   no log ao vivo o fim se move — terminaria atrás. O laço em
   `requestAnimationFrame` recalcula o alvo a cada quadro e vence
-  `APROXIMACAO_POR_QUADRO_DO_LOG = 0.28` do que falta (medido: 12 quadros,
-  ≈200 ms por lote). Acima de `SALTO_SUAVE_MAXIMO_DO_LOG = 340` px vai
+  `APROXIMACAO_POR_QUADRO = 0.28` do que falta (medido: 12 quadros,
+  ≈200 ms por lote). Acima de `SALTO_SUAVE_MAXIMO = 340` px vai
   INSTANTÂNEO e a perseguição desiste no meio se o salto crescer: em rajada
   (250 linhas/poll) alcançar vale mais que enfeitar — medido `atrasoMax: 4 px`.
 - **A TRAVA `rolagemDaTela` É OBRIGATÓRIA** e **gesto do usuário cancela a
@@ -995,14 +1057,6 @@ sem isso o bot de verdade abriria um cliente novo.
   volta do alvo e mede taxa de abertura e latência. **Reancora antes de cada
   amostra** (clique que erra MOVE o personagem) e nunca usa
   `ui._esperar_o_dialogo`, para não envenenar o teto adaptativo.
-- **`bot/recorte_do_time.py`** (`14-RECORTAR-TIME.bat`) — recorta o
-  `state_team_member.png` que `bot/team.py` carrega e **nunca existiu em disco**.
-  Acha o painel pela REPETIÇÃO (um bom recorte se acha N vezes em espaçamento
-  regular, conferido com o MESMO `find_all_templates` que vai consumi-lo),
-  DESENHA o que achou num JPEG e grava o PNG. Mora em `bot/` e não em `bc/`
-  porque o painel de time serve os dois ecossistemas. Não clica em nada.
-- **`bot/bc/diagnostico_do_link.py`** — fotografa em volta do clique no link.
-  `ATIVADO` no topo, `MAXIMO_DE_EPISODIOS = 12` por processo. Não clica.
 - **`tools/ler_camera.py`** (`17-LER-CAMERA.bat`) — vigia a struct da câmera AO
   VIVO e imprime UMA LINHA a cada mudança (`MUDOU = 0.0005`, o ruído de
   interpolação medido andando). Fecha sozinha em `SEGUNDOS_PADRAO = 300`.
@@ -1026,7 +1080,7 @@ Escrever à mão significaria um arquivo que aponta para o lugar errado depois d
 primeiro refactor.
 
 ```
-./.venv/Scripts/python.exe -m blazesbot.core.indice_de_tempos
+./.venv-py315/Scripts/python.exe -m blazesbot.core.indice_de_tempos
 ```
 
 ### O que ele cataloga que nenhum outro índice cataloga
@@ -1049,6 +1103,11 @@ A classificação lê o **nome e o comentário**. `ESPERA_DO_TELEPORTE` tem cara
 espera fixa e o comentário dele abre com *"TETO da espera do teleporte -- não é
 mais o tempo gasto, é o limite"*: classificar só pelo nome marcaria como dívida
 de espera cega justamente uma conversão que já foi feita.
+
+**Prazo se chama `TETO_*`** (26/11/2026, movido da skill `metodo-de-trabalho`
+em 07/12/2026): o índice de tempos classifica pelo nome (`TETO`, `LIMITE`,
+`MAX`, `PRAZO`, `TIMEOUT`), e um limite chamado `SEGUNDOS_*`/`*_VALIDA_*` conta
+como espera cega e reprova a catraca.
 
 ### O ponto de restauração
 
@@ -1177,6 +1236,12 @@ decidido pelo id sozinho — quem decide é a **VIDA**:
 
 O erro seguro aqui é bater em quem já morreu por mais uma volta; o inseguro é
 largar um mob vivo, porque o largado continua batendo.
+
+**TAB que trocou o id para um alvo SEM DADOS é mob válido** (23/10/2026,
+`ACEITAR_ALVO_SEM_DADOS`). Id novo ≠ 0 e a memória sem vida nem nome (entidade
+não achada) **não** é cadáver: a macro roda até o fim, e a troca vem no fim da
+volta ou com o id em 0. Se era um corpo, ele volta a ler `hp == 0` e a
+conferência por linha corta a volta.
 
 ### O que ele NÃO faz
 
@@ -1356,7 +1421,7 @@ um número de outro lugar.
 
 | | |
 |---|---|
-| tecla | **espelho** de `KeyBinds.next_target` (aba Teclas), somente leitura |
+| tecla | **espelho** de `KeyBinds.next_target` (lida do Keys Setting do jogo), somente leitura |
 | tempo | `AppConfig.espera_depois_do_tab_ms`, padrão 1000, editável |
 | posição | fixa, sempre a primeira; as linhas da macro seguem em **1..20** |
 
@@ -1370,7 +1435,7 @@ apertado toda volta e largava mob machucado — defeito medido, consertado em
 25/08/2026 e que não volta.
 
 Na web, a linha 0 **não tem a classe `app-linha`**, e é isso que a mantém fora
-de `steps` e fora da prévia. Travado por `tests/test_linha_zero_do_app.py`.
+de `steps` e fora da prévia. Travado por `test_linha_zero_do_app` (removido em 06/10/2026).
 
 ### O piso de 100 ms em todo campo de tempo do APP
 
@@ -1476,8 +1541,10 @@ luta o pet ou já está lá, ou não chegaria a tempo de ajudar naquela luta.
 > MENOS QUE ESTEJA EM BATALHA é claro (...) é bom ter mais cuidado para não sair
 > puxando os outros mobs e fazer ele morrer."*
 
-`SEGUNDOS_PARA_A_TRAVA_DEVOLVER` **continua em 2,0 s** — o pedido não é andar
-menos, é não andar na hora errada. Atravessar o ponto de farm com um mob em cima
+`SEGUNDOS_PARA_A_TRAVA_DEVOLVER` ficou em 2,0 s até 16/10/2026 — o pedido não é
+andar menos, é não andar na hora errada. Desde então é o mesmo teto do
+perímetro (`SEGUNDOS_PARA_CHEGAR`, 5 s), porque a espera confere e repete o
+clique perdido e um reclique não cabe em 2 s; continua sendo teto, não gasto. Atravessar o ponto de farm com um mob em cima
 faz ele acompanhar e passar por outros: o personagem chega na base com três em
 cima em vez de um.
 
@@ -1568,6 +1635,9 @@ Não sai em combate nem com alvo vivo (sair andando com mob em cima é parte do
 *"chamou vários mobs e morreu"*), e suas duas esperas deixaram de ser
 `time.sleep(1.0)` cego — passam por `_esperar`, que responde ao Parar e confere
 a morte do alvo lá dentro.
+
+`shuffle_apos_n_voltas = 0` desliga o shuffle (usuário, 01/12/2026); campo vazio
+volta a 30.
 
 ### `is_sitting()` virou tri-estado — o conserto foi na FONTE
 
@@ -1782,8 +1852,10 @@ alguma"*.
 
 ### Quem pode ser reseter
 
-`BotConfig.reset_accounts()` — contas **ativas** (`enabled`) marcadas com
-`accept_team_invites`. É a lista que a interface oferece, e **não existe
+`BotConfig.reset_accounts()` — contas **ativas** (`enabled`) sem farm de cave e sem
+modo APP. Quem é escolhida passa a aceitar convites (`BotConfig.e_conta_de_reset`:
+alguma conta ativa a aponta em `reset_nick`); não há marca por conta desde 01/11/2026.
+É a lista que a interface oferece, e **não existe
 mais texto livre**: um reseter fora deste processo é invisível daqui, e sem
 observá-lo não há batida, sem batida não há trava.
 
@@ -1803,7 +1875,6 @@ Devolve `None` (ok) ou a frase do problema. Reprova, nesta ordem:
 | nick não é conta deste bot | reseter não cadastrado |
 | nick é a própria conta | ninguém reseta a si mesmo |
 | reseter desativado | `enabled = False` |
-| reseter sem a flag | `accept_team_invites` |
 | reseter com `bc_farm` | farmando, ele não está na porta |
 | reseter em modo APP | `_operate` nunca chega no aceitador |
 
@@ -1815,10 +1886,8 @@ mudança de **alcance**, não de rigor.
 
 ### A migração
 
-`BotConfig._migrar_reset_de_time`, no fim do `from_dict`, com todas as contas já
-construídas. Liga `accept_team_invites` na conta que o `reset_nick` já apontava —
-**só se ela estiver limpa** (sem `bc_farm`, sem `app.enabled`). Conta suja ou nick
-que não bate com ninguém: **não toca em nada**, e o caso cai no veto por conta.
+Não há mais: `_migrar_reset_de_time` saiu junto com a marca `accept_team_invites`
+(01/11/2026). Config antigo com a chave é ignorado.
 
 ### A batida — `bot/mural.py`
 
@@ -1852,8 +1921,7 @@ ponto de entrada já conquistado.
 
 ### Tirar um reseter do ar é IMPEDIDO
 
-Três portas, mesmo estrago, todas bloqueadas nas **duas** interfaces: deletar,
-desativar, e **desmarcar "aceitar convites de time"**. Quem responde é
+Duas portas, mesmo estrago, bloqueadas: deletar e desativar. Quem responde é
 `BotConfig.accounts_reset_by(reseter)` — **só contas ativas** contam como
 dependentes.
 
@@ -1869,7 +1937,7 @@ linha de log da duração ao liberar.
 
 ### Travado por
 
-`tests/test_reset_de_time.py` — a batida, a posição dela por AST, o veredito caso
+`test_reset_de_time` (removido em 06/10/2026) — a batida, a posição dela por AST, o veredito caso
 a caso, a migração, o portão antes do `montar_time()`, a espera por `ctx.tick`, e
 a lista fechada na interface.
 
@@ -1896,7 +1964,7 @@ a lista fechada na interface.
 - **Nada disso mexe** no `LOGIN_SCREEN_MAX_SECONDS = 150.0` nem no laço infinito
   de sessão: os dois já faziam o que o usuário pediu.
 
-Travado por `tests/test_backoff_do_login.py`, que reprova o **padrão** —
+Travado por `test_backoff_do_login` (removido em 06/10/2026), que reprova o **padrão** —
 nenhum `try/except/else` cujo corpo termine em `return` pode voltar.
 
 ---
@@ -1916,7 +1984,7 @@ Recebe **PEÇAS**, não `BotContext` (mesma decisão de `watchdog.avaliar_saude`
 
 | sinal | pergunta | limiar | template |
 |---|---|---|---|
-| **X de fechar** (18x18) | *onde clico para fechar?* | `LIMIAR_DO_X = 0.80` | `janela_fechar.png` |
+| **X de fechar** (18x18) | *onde clico para fechar?* | `LIMIAR_DO_X = 0.80` | `janela_fechar.png` (vivo) e `janela_fechar_apagado.png` (apagado, procurado depois do vivo) |
 | **moldura** (100x16) | *tem janela na tela?* | `LIMIAR_DA_MOLDURA = 0.65` | `janela_moldura.png` |
 
 - **EM COR, nunca em cinza** — `find_all_templates(colorido=True)` com
@@ -1928,9 +1996,13 @@ Recebe **PEÇAS**, não `BotContext` (mesma decisão de `watchdog.avaliar_saude`
   reconferindo. `MAXIMO_DE_JANELAS = 4` é teto contra laço infinito.
 - **Leitura TRI-ESTADO** (`True` / `False` / `None` = não sei). Quadro em cinza
   ou sem template é `None`, nunca `False`.
-- **"NÃO SEI" NÃO BLOQUEIA**, e janela **sem X** não é fechada às cegas — fechar
-  às cegas é clicar num interruptor sem ver o estado, e o botão fica **sobre a
-  cena 3D**.
+- **"NÃO SEI" NÃO BLOQUEIA**, e janela **sem X** não leva clique às cegas — é
+  clicar num interruptor sem ver o estado, e o botão fica **sobre a cena 3D**.
+- **Janela sem X à vista leva ESC** (01/11/2026), só com a imagem vendo janela.
+  Depois de cada ESC reconfere a imagem e `Memory.algum_painel_aberto()`: tela
+  limpa encerra; memória em `False` para de apertar, mesmo com a imagem ainda
+  vendo janela. Moldura falsa com a tela limpa: o 1º ESC abre o menu do sistema,
+  a memória acusa e o 2º fecha.
 
 ### Onde o guarda roda
 
@@ -1976,7 +2048,34 @@ noção de foco, então a proteção é de **ORDEM**: tudo que aperta tecla acon
 
 ### Travado por
 
-`tests/test_janela_na_frente.py` — a leitura tri-estado, o casamento colorido por
+`test_janela_na_frente` (removido em 06/10/2026) — a leitura tri-estado, o casamento colorido por
 AST, o laço que fecha uma por passada, o teto, o `fechar_surroundings` que sabe
 dizer que não fechou, o dono do painel, o orçamento, a ordem da montaria, o
 guarda antes da rajada, e a auto-sabotagem que ele não comete.
+
+## Hollow: o que a conta lê e grava (09/11/2026)
+
+Tela: aba Hollow do editor (`web/src-v3/components/modals/editor/AbaHollow.vue`),
+ponte `blazesbot/web_hollow.py`, bloco `settings.hollow` (`HollowConfig`) e função
+`hollow_farm`.
+
+| Campo | Padrão | Faixa | O que faz |
+|---|---|---|---|
+| `hollow_run`, `hollow_run_times` | desligado, 1 | 1 a 3 | roda o Hollow N vezes; uma volta a mais só entrega a quest |
+| `kite_mode`, `weak_char` | desligado | | kite recua do chefe; fraco fica em `hollowWeakChar` sem atacar |
+| `lw_run`, `super_skill_quest`, `exchange_sb` | desligado | | LW, quest de Super Skill, troca de Courage por Soul Bell |
+| `start_bc` | desligado | | só a líder: troca a função para BC ao terminar |
+| `fairy_heal_only` | desligado | | Fada só cura |
+| `fairy_hybrid` | desligado | | Fada híbrida no chefe Hollow: ataca e cura quem cair abaixo da barra (`fairy_heal_only` vence); liga o kite junto |
+| `fairy_hybrid_heal_below_hp` | 70 | 1 a 99 | a barra "começar a curar" da híbrida, em % (padrão não medido) |
+| `use_hp_potion`, `use_mana_potion` | 1 | 1 a 99 | HP% e MP% do descanso |
+| `use_bp_hp`, `use_bp_mana` | 1 | 1 a 99 | HP% e MP% de batalha |
+| `hollow_safe_hp` | 100 | 1 a 100 | HP% da líder para lutar com o chefe |
+| `tecla_mana`, `tecla_mana_em_batalha` | vazio | | poções de mana; vazio não aperta |
+| `ataques` | 4 vazias | | com alguma, substitui `keys.attack_skills` no Hollow |
+| `usar_aoe` | ligado | | caixa só aparece com a tecla de AoE cadastrada |
+| `current_state`, `current_run`, `should_deliver_quest` | 0, 0, falso | | progresso gravado pela rotina; a tela não escreve |
+| `pegar_quests` | ligado | | desligado = conta AJUDANTE: faz as runs do Hollow e a cave do LW, sem pegar nem entregar quest (Hollow, LW, Super Skill) |
+| `quests_feitas_hoje`, `quests_feitas_data` | 0, vazio | AAAA-MM-DD do jogo (UTC-8) | RESERVA do contador diário da 2791 (3x/dia): a rotina soma a cada entrega; com a quest na lista vale o `Current` do jogo; dia novo zera |
+
+O número de combate (intervalo, mana do AoE) é o do BC: `AccountSettings.cave("hollow")`.

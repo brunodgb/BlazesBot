@@ -66,6 +66,7 @@ import time
 from collections.abc import Callable
 
 from ..core import diario
+from ..core.janelas import janela_responde
 from .context import BotContext
 
 # Quanto tempo na MESMA coordenada, tentando andar, antes de mexer na montaria.
@@ -80,6 +81,12 @@ SEGUNDOS_PARA_CUTUCAR = 15.0
 # DERIVADO, não medido -- e derivado de propósito: mudando um dos dois números
 # do usuário, este acompanha sozinho em vez de virar mentira. Fica em 22,5 s.
 SEGUNDOS_PARA_A_SEGUNDA = 22.5
+
+# O CLIENTE travado (janela sem responder) não é o PERSONAGEM travado. Medido em
+# 22/12/2026: 12 s de cliente parado viraram 20 s de manobra, e 30 s derrubaram
+# o trecho inteiro. Teto acima dos 60 s da sentinela: quem decide a queda é ela.
+TETO_DO_CLIENTE_TRAVADO = 70.0
+PASSO_DO_CLIENTE_TRAVADO = 0.25
 
 # Quantas cutucadas por congelamento.
 #
@@ -142,6 +149,25 @@ class VigiaDoCongelamento:
         self._desde = 0.0
         self._visto_em = 0.0
         self._cutucadas = 0
+
+    def esperar_o_cliente(self) -> float:
+        """Segura a caminhada enquanto a janela do jogo não responde.
+
+        Devolve quantos segundos o cliente ficou parado (0.0 = respondeu na
+        hora), para quem chama descontar dos próprios prazos. Com o cliente
+        parado a posição lida é velha, e clique e tecla só fazem fila."""
+        inicio = time.time()
+        if janela_responde(self.ctx.hwnd):
+            return 0.0
+        self.ctx.log.warning("O jogo parou de responder. Espero ele voltar antes "
+                             "de continuar andando.")
+        while (time.time() - inicio < TETO_DO_CLIENTE_TRAVADO
+               and not janela_responde(self.ctx.hwnd)):
+            self.ctx.tick(PASSO_DO_CLIENTE_TRAVADO)
+        parado = time.time() - inicio
+        self.ctx.log.info("O jogo ficou %.1f s sem responder; sigo a caminhada.", parado)
+        self.esquecer()
+        return parado
 
     def _medir_a_parada(self, agora: float) -> None:
         """Registra a parada que acabou AGORA -- a coordenada mudou.

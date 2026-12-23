@@ -6,8 +6,8 @@ POR QUE ISTO EXISTE
 
 Boa parte dos endereços estáticos deste projeto foi transplantada do GhostBot,
 e está dito com todas as letras em `memory.py`: *"Descoberto no GhostBot"*. O
-que veio junto e não estava dito é que aqueles valores são da **versão 6139 do
-cliente**, e o jogo está na **6400**.
+que veio junto e não estava dito é que aqueles valores são de uma **versão antiga do
+cliente**, e o jogo está em outra.
 
 Entre as duas versões o segmento de dados inteiro andou **+0x60**. Isso já foi
 medido e corrigido em DOIS endereços:
@@ -84,7 +84,7 @@ __all__ = [
 ]
 
 
-# Deslocamento MEDIDO entre a versão 6139 e a 6400 do cliente, em dois
+# Deslocamento MEDIDO entre a versão antiga e a atual do cliente, em dois
 # endereços independentes (`PLAYER_BASE_RVA` e `ADDR_UI_ROOT`). É o mesmo para
 # os dois, e é a hipótese que este módulo testa nos vizinhos que ficaram para
 # trás.
@@ -92,7 +92,7 @@ DESLOCAMENTO_6139_PARA_6400 = 0x60
 
 
 def candidato_rebaseado(endereco: int) -> int:
-    """O mesmo endereço, deslocado para a versão 6400."""
+    """O mesmo endereço, deslocado para a versão atual."""
     return endereco + DESLOCAMENTO_6139_PARA_6400
 
 

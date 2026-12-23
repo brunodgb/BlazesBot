@@ -17,20 +17,39 @@ from __future__ import annotations
 
 import time
 
-from ...core import esconder_jogadores, petbug
+from ...core import esconder_jogadores, petbug, stone_city, trilha
+from ...core.cave_ids import CAVE_BC
+from ...core.client_gate import (
+    USE_FAUSTO_LOGIC,
+    clientgate_interagir,
+    get_gate,
+)
+from .. import dialogo_pela_memoria
+from ..dialogo_pela_memoria import id_do_npc
+from ..pedido_de_entrada import PedidoDeEntrada
+from ..pedido_de_entrada import sair as sair_pela_memoria
 from ..ui_do_jogo import (
-    ESPERA_ANTES_DE_CONFERIR,
     FALHAS_ANTES_DE_REDESCOBRIR,
     UIDoJogo,
 )
 
 # Nomes usados nas buscas e a confirmação esperada.
 NPC_TRANSPORTE = ("Fay", "Transport Fay")
+
+# O que o link "Secret Cemetery" do Altar Stone manda ao servidor (catálogo do
+# FaustoBot, `NpcCommands.cs`). Só vale no altar; ver `dialogo_pela_memoria.viajar`.
+COMANDO_DO_ALTAR = "traffic:Station?from=27&to=28"
+# O altar fica em (218,45) e o covil em (187,-405): salto de ~450 unidades.
+SALTO_DO_ALTAR = 100
 NPC_ENTRADA_BC = ("Skull", "Skull Herald")
 
 # Links dentro dos diálogos, localizados por imagem.
 LINK_GHOST_DIN_WOODS = "link_ghost_din_woods.png"
 LINK_ENTRAR_BC = "link_enter_bc.png"
+# Recortados dos prints de 07/10/2026 (1024x768): casam 1,0 no próprio diálogo
+# e no máximo 0,53 nos outros, inclusive no de ENTRADA da BC (limiar 0,80).
+LINK_DO_ALTAR = "link_secret_cemetery.png"
+LINK_DA_SAIDA_BC = "link_leave_bc.png"
 
 
 # ===========================================================================
@@ -78,7 +97,25 @@ TETO_DA_SAIDA_DA_CAVE = 1.5
 # bot repetir a caminhada para sempre por causa de uma unidade de arredondamento.
 # Duas unidades é o que "exato" significa na prática aqui -- e é seis vezes mais
 # apertado que a tolerância genérica de NPC acima.
-TOLERANCIA_DO_NPC_DA_ENTRADA = 2
+#
+# 2 -> 1 em 17/10/2026, decisão do usuário. Log de 16-17/10 (1280x689): o
+# personagem ficou ~6 h em (1395,-634) e a redescoberta do NPC por imagem não
+# abriu o diálogo nenhuma vez; ao escorregar para 2 unidades, a correção levou a
+# (1395,-635) "a 0 unidades" e o NPC foi achado na hora. O "a 0" foi alcançado
+# várias vezes na mesma noite, então o laço infinito do parágrafo acima não se
+# confirmou. Se 1 ainda falhar, o próximo passo combinado é 0.
+#
+# 1 -> 0 em 24/10/2026, o passo combinado. 0 -> 2.0 em 12/11/2026: agora abre o
+# diálogo por ClientGate + clicar_link, e o personagem perto já basta.
+# Log de 20:23 (conta01): o personagem parou em (1394,-635), "a 1 unidade", e 50+
+# cliques seguidos não abriram o diálogo -- o clique caía fora do Skull Herald e
+# SELECIONAVA a Voodoo Spider parada em (1394,-630) (linha "alvo selecionado" do
+# diagnóstico). A memória do diálogo concordou com a imagem nas 1000 comparações:
+# não abriu de verdade.
+TOLERANCIA_DO_NPC_DA_ENTRADA = 2.0
+# A reserva por clique, exata (o valor de antes de 12/11/2026): ver
+# `mapa_bc.PRECISAO_DA_RESERVA_NO_PATAMAR_DO_ALTAR`.
+TOLERANCIA_DA_RESERVA_NA_ENTRADA = 0
 
 # Quantas vezes andar os ÚLTIMOS PASSOS pelo minimapa até a coordenada exata.
 #
@@ -150,6 +187,8 @@ class UIService(UIDoJogo):
         from . import mapa_bc
 
         super().__init__(ctx, navigator or Navigator(ctx, mapa_bc))
+        # A conversa com o Skull Herald e o pedido pela memória (comum às caves).
+        self.pedido = PedidoDeEntrada(ctx, CAVE_BC, "BC")
 
     def viajar_para_ghost_din_woods(self) -> bool:
         """Stone City -> Ghost Din Woods, pelo NPC Transport Fay.
@@ -175,7 +214,7 @@ class UIService(UIDoJogo):
             busca=busca,
             confirma=confirma,
             link=LINK_GHOST_DIN_WOODS,
-            ponto_do_npc=mapa_bc.POSICAO_DA_FAY,
+            ponto_do_npc=mapa_bc.PONTO_DE_FALAR_COM_A_FAY,
             precisao=mapa_bc.PRECISAO_NO_PONTO_DA_FAY,
             tentativas=mapa_bc.TENTATIVAS_DE_ENCOSTAR_NA_FAY,
             segundos_por_tentativa=mapa_bc.SEGUNDOS_POR_TENTATIVA_NA_FAY,
@@ -183,6 +222,9 @@ class UIService(UIDoJogo):
             # o mesmo predicado de `_esperar_o_teleporte`; ver o porquê lá
             teto_do_teleporte=TETO_DO_TELEPORTE_DA_FAY,
             passo_da_espera=PASSO_DA_ESPERA_DO_TELEPORTE,
+            comando=stone_city.COMANDO_DA_FAY_PARA_GHOST_DIN,
+            posicao_do_npc=stone_city.POSICAO_DA_FAY,
+            alcance_do_npc=stone_city.ALCANCE_DA_FAY,
         )
 
     def _encostar_na_fay(self) -> bool:
@@ -201,12 +243,24 @@ class UIService(UIDoJogo):
         from . import mapa_bc
 
         return self.encostar_no_ponto(
-            alvo=mapa_bc.POSICAO_DA_FAY,
+            alvo=mapa_bc.PONTO_DE_FALAR_COM_A_FAY,
             precisao=mapa_bc.PRECISAO_NO_PONTO_DA_FAY,
             tentativas=mapa_bc.TENTATIVAS_DE_ENCOSTAR_NA_FAY,
             segundos_por_tentativa=mapa_bc.SEGUNDOS_POR_TENTATIVA_NA_FAY,
             o_que="falar com a Fay",
         )
+
+    def _encostar_para_a_reserva(self, alvo, precisao: float, o_que: str) -> bool:
+        """Os últimos passos até o ponto EXATO antes do clique de reserva.
+
+        O caminho pelo ClientGate aceita o personagem perto; o clique na cena 3D
+        não (item 8, 15/11/2026). Mesmas tentativas e teto da entrada.
+        """
+        return self.encostar_no_ponto(
+            alvo=alvo, precisao=precisao,
+            tentativas=TENTATIVAS_DE_ENCOSTAR_NA_ENTRADA,
+            segundos_por_tentativa=TETO_POR_TENTATIVA_NA_ENTRADA,
+            o_que=f"{o_que} (reserva por clique)")
 
     def _esperar_o_teleporte(self) -> bool:
         """Espera a chegada em Ghost Din Woods. Sai no instante em que confirma.
@@ -242,19 +296,29 @@ class UIService(UIDoJogo):
             separadas, repetir a tentativa não refaz a caminhada inteira.
         """
         ctx = self.ctx
+        from . import mapa_bc
+        from .mapa_bc import ENTRADA_EM_GHOST_DIN
+        # PELA MEMÓRIA (usuário, 21/11/2026): caminho do jogo até a coordenada já
+        # conhecida, sem Surroundings (que fica de reserva logo abaixo).
+        if self.nav.goto(ENTRADA_EM_GHOST_DIN, tolerance=TOLERANCIA_DO_NPC_DA_ENTRADA):
+            return True
         busca, confirma = NPC_ENTRADA_BC
         busca = ctx.settings.route.cave_search_text or busca
-
         ctx.log.info("Procurando o NPC da entrada da cave")
         with self.trajeto_pelo_painel("NPC da entrada da cave"):
             info = self.buscar_npc(busca, confirmar=confirma)
             if info is None:
                 return False
-            destino = (info.get("coords")
-                       or tuple(ctx.settings.route.cave_entrance))
-            if not self.ir_para_resultado(
+            destino = info.get("coords") or ENTRADA_EM_GHOST_DIN
+            # Grava o auto-path do painel na trilha (31/10/2026): ~28 s a ~8 u/s,
+            # contra ~12 u/s montado na rota da cave. É o dado para decidir uma
+            # rota própria aqui; só mede.
+            with trilha.gravando(ctx, mapa_bc,
+                                 (mapa_bc.Waypoint(*destino, "Ghost Din Woods"),)):
+                chegou = self.ir_para_resultado(
                     confirma, coords=destino,
-                    max_seconds=180.0 * ctx.settings.time_factor):
+                    max_seconds=180.0 * ctx.settings.time_factor)
+            if not chegou:
                 return False
         ctx.log.info("Na entrada da cave, posição %s | montado: %s",
                      ctx.memory.position(), ctx.memory.is_mounted())
@@ -263,47 +327,26 @@ class UIService(UIDoJogo):
     def garantir_coordenada_da_entrada(self) -> bool:
         """Põe o personagem em (1395,-635) ANTES de qualquer clique no NPC.
 
-        Esta é a pré-condição do Skull Herald da entrada, e ela é conferida SEMPRE
-        -- não só quando algo deu errado. Sair da cave devolve o personagem perto
-        da porta, mas não na coordenada exata, então "quase lá" é o estado normal
-        no começo de toda run a partir da segunda.
+        Conferida SEMPRE: sair da cave devolve o personagem perto da porta, mas
+        não na coordenada exata. "Quase lá" é o estado normal no começo de cada
+        run a partir da segunda.
 
-        A CORREÇÃO É PELO MINIMAPA PRIMEIRO, e o painel de arredores é a
-        reserva. Era o contrário até 14/09/2026, e a medição virou a ordem:
+        A correção é pelo minimapa primeiro; o painel de arredores é reserva
+        (pousou FORA 34 vezes de 4 a 12 unidades, medida em 14/09/2026).
 
-          * *"o painel comprovadamente pousa no ponto certo"* NÃO se sustentou.
-            No log ele pousou FORA 34 vezes -- de 4 a 12 unidades, mediana 6 --,
-            e em 2 delas as três tentativas se esgotaram sem corrigir. Repetir o
-            painel é repetir a ferramenta que acabou de errar;
-          * *"caminhar por coordenada usa clique no chão"* continua VERDADE, e é
-            por isso que a correção NÃO é clique no chão: `encostar_no_ponto`
-            anda pelo MINIMAPA (`nav.goto(usar_mapa=False)`), que é ordem de
-            andar e não clique na cena 3D. É a mesma peça que o altar, a saída,
-            a Fay e o vendedor já usam para os últimos passos -- e a Fay tem o
-            defeito IDÊNTICO documentado ("o painel caminha até PERTO, ele
-            aceita folga por construção").
+        Caminhar por coordenada usa o minimapa (`nav.goto(usar_mapa=False)`),
+        ordem de andar e não clique na cena 3D -- clicar no chão faz o
+        personagem andar para longe, piorando a próxima tentativa.
 
-        O painel fica como reserva porque ele ainda é a ferramenta certa quando
-        o personagem está longe de verdade -- ali o minimapa levaria clique por
-        clique.
-
-        Devolve se a coordenada foi alcançada. FALSE IMPEDE O CLIQUE, e esta é uma
-        decisão revista: antes o bot clicava assim mesmo, com o argumento de que
-        uma tentativa que talvez funcione vale mais que nenhuma.
-
-        O argumento estava incompleto porque só olhava o lado bom. Clicar no NPC de
-        longe não é uma tentativa que falha em silêncio: o clique cai no CHÃO, e
-        clicar no chão faz o personagem ANDAR -- para longe do ponto, tornando a
-        próxima tentativa pior que esta. É o mecanismo que transforma "estou um
-        pouco fora do lugar" em "o bot se perdeu andando", relatado três vezes
-        depois de runs completas.
-
+        Devolve se a coordenada foi alcançada. FALSE IMPEDE O CLIQUE: antes o
+        bot clicava assim mesmo, mas clicar no NPC de longe não é uma tentativa
+        que falha em silêncio -- o clique cai no chão e o personagem anda.
         Não clicar custa uma tentativa. Clicar de longe custa a posição.
         """
         ctx = self.ctx
-        alvo = tuple(ctx.settings.route.cave_entrance)
-
         from . import mapa_bc
+
+        alvo = mapa_bc.ENTRADA_EM_GHOST_DIN
 
         for tentativa in range(1, TENTATIVAS_DE_POSICIONAR_NA_ENTRADA + 1):
             ctx.raise_if_stopped()
@@ -317,6 +360,15 @@ class UIService(UIDoJogo):
                     "entrada; vou tentar clicar assim mesmo."
                 )
                 return True
+
+            # JÁ ENTREI: a entrada lenta chega depois da janela de
+            # reconhecimento, e daqui eu "voltava" a pé para a porta de dentro
+            # da cave -- medido 24/10/2026, 37,7 s parado em (423,53). False não
+            # clica; o topo do laço da rotina reconhece a entrada.
+            if mapa_bc.posicao_esta_na_caixa_da_cave(atual):
+                ctx.log.info("Já estou dentro da cave (%s); não volto à porta.",
+                             atual)
+                return False
 
             distancia = mapa_bc.distancia(atual, alvo)
             if distancia <= TOLERANCIA_DO_NPC_DA_ENTRADA:
@@ -371,6 +423,11 @@ class UIService(UIDoJogo):
         # As coordenadas guardadas apontam para o lugar errado a partir daqui.
         self.esquecer_entrada()
         return False
+
+    def repetir_o_pedido(self) -> bool:
+        """Só o pedido pela memória, sem reconferir nada: a volta enxuta da
+        disputa (`routine._do_entrar`), com o personagem parado na porta."""
+        return self.pedido.pedir(lambda: id_do_npc(self.ctx, "Skull Herald"))
 
     def tentar_entrar_na_cave(self) -> bool:
         """UMA tentativa de entrar, com o F12 preso do começo ao fim.
@@ -432,6 +489,14 @@ class UIService(UIDoJogo):
             if not self.garantir_coordenada_da_entrada():
                 return False
 
+            if self.pedido.pedir(lambda: id_do_npc(self.ctx, "Skull Herald")):
+                return True
+            from . import mapa_bc
+            if not self._encostar_para_a_reserva(
+                    mapa_bc.ENTRADA_EM_GHOST_DIN, TOLERANCIA_DA_RESERVA_NA_ENTRADA,
+                    "clicar no Skull Herald da entrada"):
+                return False
+
             if (self._ponto_npc_entrada is None
                     or self._ponto_link_entrada is None
                     or self._falhas_rapidas >= FALHAS_ANTES_DE_REDESCOBRIR):
@@ -476,7 +541,9 @@ class UIService(UIDoJogo):
             "próximas tentativas levam cerca de 1 segundo",
             ponto_npc, ponto_link,
         )
-        ctx.tick(ESPERA_ANTES_DE_CONFERIR)
+        # Sem espera aqui (eram 0,75 s dentro do `clicar_link` + 0,15 s): quem
+        # confere a entrada é o laço da rotina (`_reconhecer_entrada`), como no
+        # caminho rápido.
         return True
 
     def _entrar_rapido(self) -> bool:
@@ -502,7 +569,24 @@ class UIService(UIDoJogo):
             self._ponto_link_entrada,   # type: ignore[arg-type]
             "entrar na cave",
             esperar_depois=0.0,
+            ainda_vale=self._ainda_estou_fora,
         )
+
+    def _ainda_estou_fora(self) -> bool:
+        """Continuo do lado de fora? Chamado ENTRE os dois cliques (como na HH).
+
+        Com a janela de reconhecimento curta (`routine.JANELA_DE_RECONHECIMENTO`),
+        a entrada lenta (25% passam de 120 ms, medido em 13/10/2026) pode chegar
+        DURANTE a tentativa seguinte. Aí o clique esquerdo no link cairia no chão
+        da cave e o personagem andaria -- então ele não sai. Leitura de memória;
+        sem posição, segue ("não sei" não bloqueia).
+        """
+        from . import mapa_bc
+        if mapa_bc.posicao_esta_na_caixa_da_cave(self.ctx.memory.position()):
+            self.ctx.log.info("Entrei na cave entre os dois cliques -- o link "
+                              "NÃO é clicado (cairia no chão da cave).")
+            return False
+        return True
 
     def _reaplicar_o_petbug_se_preciso(self) -> None:
         """Falha mecânica em série = provavelmente tem jogador na frente do NPC.
@@ -585,7 +669,26 @@ class UIService(UIDoJogo):
         c = ctx.coords
         ctx.log.info("Usando o Altar Stone para entrar no covil")
 
+        # 1. Interact pelo ClientGate + o comando de viagem do altar (o que o
+        # link dispara). 2. O link por imagem, com o diálogo já aberto.
+        # (Até 13/11/2026 a reserva daqui mandava `RequestIntoEctype`, que é o
+        # comando da PORTA da cave e não faz nada no altar.)
         from . import mapa_bc
+
+        partida = ctx.memory.position()
+
+        def no_covil() -> bool:
+            pos = ctx.memory.position()
+            return (pos is not None and partida is not None
+                    and mapa_bc.distancia(pos, partida) > SALTO_DO_ALTAR)
+        if dialogo_pela_memoria.viajar(
+                self, "Altar Stone", COMANDO_DO_ALTAR, no_covil, "altar do covil",
+                desistir=lambda: mapa_bc.rollback_no_altar(ctx.memory.position())):
+            return True
+        rollback = mapa_bc.esperar_rollback_no_altar(ctx)  # rollback: sem reserva
+        if not rollback and self.clicar_link(LINK_DO_ALTAR) is not None:
+            return self._dar_tempo_ao_portal()
+        self.fechar_dialogo()
 
         # A posição faz parte da coordenada: estas foram medidas no waypoint
         # (218,45) EXATO.
@@ -599,40 +702,58 @@ class UIService(UIDoJogo):
         #
         # E ela é EXATA, não a folga de 8 da rota: medido no log de dev, das 11
         # tentativas com o personagem fora do ponto, nenhuma abriu o diálogo.
-        if not self.na_posicao_de_clicar(
+        if rollback or not self._encostar_para_a_reserva(
                 mapa_bc.ULTIMO_ANTES_DO_ALTAR,
-                tolerancia=mapa_bc.PRECISAO_NO_PATAMAR_DO_ALTAR,
-                o_que="clicar no Altar Stone"):
+                mapa_bc.PRECISAO_DA_RESERVA_NO_PATAMAR_DO_ALTAR,
+                "clicar no Altar Stone"):
             return False
 
         self.resetar_visao(forcar=forcar_visao)
-        if not self._abrir_dialogo_e_clicar(c.altar_npc, c.altar_enter,
-                                            "entrar no covil pelo Altar Stone"):
+        if not self._abrir_dialogo_e_clicar(
+                c.altar_npc, lambda: self._link_do_dialogo(
+                    LINK_DO_ALTAR, "altar_link", c.altar_enter),
+                "entrar no covil pelo Altar Stone", varrer="Altar Stone"):
             return False
+        return self._dar_tempo_ao_portal()
+
+    def _dar_tempo_ao_portal(self) -> bool:
+        """A espera depois do link do altar, uma só para o caminho pela memória
+        e para a reserva por clique. Devolve True (o link saiu)."""
         # O portal é teleporte: dá tempo de o servidor mover o personagem antes de
         # quem chamou conferir a posição.
-        ctx.tick(1.5)
+        self.ctx.tick(1.5)
         return True
 
     # ==================================================================
     # Saída da cave
     # ==================================================================
 
+    def sair_pela_memoria(self) -> bool:
+        """Sai de onde estiver, por comando, sem andar até o Skull Herald.
+        False = a rotina encosta no ponto da saída e chama `sair_da_cave`."""
+        from . import mapa_bc
+
+        return sair_pela_memoria(self.ctx, CAVE_BC, "BC", lambda: (
+            mapa_bc.posicao_esta_fora_da_cave(self.ctx.memory.position())))
+
     def sair_da_cave(self) -> bool:
         """Skull Herald do covil -> "Leave Bewitcher Cave".
 
-        É o MESMO NPC e o MESMO nome da entrada: o jogo usa o Skull Herald para as
-        duas coisas. Este fica na posição (81,-398), logo depois do boss, e as
-        coordenadas de tela abaixo valem estando ali.
+        Mesmo NPC da entrada: o jogo usa o Skull Herald para entrar e sair.
+        Fica em (81,-398), logo depois do boss.
+
+        Ordem: (1) ClientGate interact + clicar_link (memória + combo);
+        (2) diálogo por imagem + clicar link (legado).
         """
         ctx = self.ctx
         c = ctx.coords
-        ctx.log.info("Saindo da cave pelo Skull Herald")
-
         from . import mapa_bc
 
-        # Medidas em (81,-398). De longe o clique cai no chão -- e aqui isso é pior
-        # que perder a tentativa: o personagem sai andando pelo covil do boss.
+        ctx.log.info("Saindo da cave pelo Skull Herald")
+
+        # Medidas em (81,-398). De longe a mira não acerta o NPC. (O clique
+        # DIREITO no chão não anda -- corrigido pelo dono do jogo em 13/10/2026;
+        # quem anda é o ESQUERDO, e por isso o link só sai com o diálogo aberto.)
         #
         # A TOLERÂNCIA É PASSADA, e não o default de 12 unidades. Doze de folga é
         # outro lugar, com o NPC girado na tela -- e era o outro lado do defeito
@@ -644,14 +765,34 @@ class UIService(UIDoJogo):
                                          o_que="clicar no Skull Herald da saída"):
             return False
 
-        self.resetar_visao(forcar=True)
-        if not self._abrir_dialogo_e_clicar(c.cave_exit_npc, c.cave_exit_link,
-                                            "sair da cave"):
+        # 1. MEMÓRIA: ClientGate interact + clicar_link.
+        if USE_FAUSTO_LOGIC:
+            npc_id = id_do_npc(self.ctx, "Skull Herald")
+            if npc_id is not None:
+                gate, _erro = get_gate(self.ctx.pid)
+                if gate is not None and clientgate_interagir(
+                        gate, self.ctx, npc_id, "saída da BC"):
+                    if self.clicar_link(LINK_DA_SAIDA_BC) is not None:
+                        self.esperar_a_chegada(
+                            chegou=lambda: mapa_bc.posicao_esta_fora_da_cave(
+                                ctx.memory.position()),
+                            teto=TETO_DA_SAIDA_DA_CAVE,
+                            passo=PASSO_DA_ESPERA_DO_TELEPORTE,
+                            o_que="Saída da BC")
+                        return True
+                    self.fechar_dialogo()
+
+        if not self._encostar_para_a_reserva(
+                mapa_bc.POSICAO_DA_SAIDA, mapa_bc.PRECISAO_DA_RESERVA_NO_PONTO_DA_SAIDA,
+                "clicar no Skull Herald da saída"):
             return False
-        # ERA `tick(1.5)` CEGO até 25/09/2026 -- e, por não passar pelo ponto
-        # comum, a troca de mapa não era marcada para a comida do pet. O teto é
-        # o mesmo 1,5 s, agora como pergunta: a saída da HH confirma em ~0 ms.
-        # Quem decide se saiu continua sendo o `_do_sair`, que relê a posição.
+        self.resetar_visao(forcar=True)
+        if not self._abrir_dialogo_e_clicar(
+                c.cave_exit_npc,
+                lambda: self._link_do_dialogo(
+                    LINK_DA_SAIDA_BC, "saida_bc_link", c.cave_exit_link),
+                "sair da cave", varrer="Skull Herald da saída"):
+            return False
         self.esperar_a_chegada(
             chegou=lambda: mapa_bc.posicao_esta_fora_da_cave(ctx.memory.position()),
             teto=TETO_DA_SAIDA_DA_CAVE, passo=PASSO_DA_ESPERA_DO_TELEPORTE,

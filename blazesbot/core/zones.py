@@ -40,6 +40,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .rota import NA_ROTA, distancia_ao_trecho
+
 
 @dataclass(frozen=True)
 class Zone:
@@ -274,6 +276,102 @@ def destino_do_clique(
         return (float(alvo[0]), float(alvo[1]))
     razao = ALCANCE_DO_MINIMAPA / distancia
     return (atual[0] + dx * razao, atual[1] + dy * razao)
+
+
+# O clique de andar mira num ponto EM CIMA DA POLILINHA DA ROTA (pure pursuit),
+# e não em linha reta até o waypoint-alvo. Medido em 01/11/2026 sobre a trilha
+# de 31/10 e 01/11 (270 mil amostras, 28.887 cliques): a reta corta o canto e
+# cai em chão não andável -- o chat do jogo respondeu `Failed to auto-path
+# [Secret Altar(204,30)->Secret Altar(221,27)]` na escada do altar. Em chão
+# firme a reta deixava 438 cliques (2,4%) a mais de 1 u do chão pisado e 90 a
+# mais de 2 u; a mira na rota deixa 117 a mais de 1 u e ZERO a mais de 2 u
+# (com 16 u). Não corrige trecho cuja própria rota está fora do chão pisado.
+# `False` = a reta de sempre (devolve o próprio waypoint-alvo).
+CLIQUE_NA_ROTA = True
+
+# Alcance útil da mira: ALCANCE_DO_MINIMAPA (17,6 u) menos 1,6 u de folga
+# (1 pixel de arredondamento = 0,59 u + ~0,06 s de atraso da leitura a ~15 u/s).
+# A mira nunca passa disso, então `coord_para_pixel_do_minimapa` nunca recorta
+# (recortar MUDA a direção, que é o defeito). Medido: 16 deu o menor número de
+# cliques fora do chão firme; 17 deixa só 0,6 u de folga e 12-14 clicam perto
+# demais, sem ganho.
+ALCANCE_DA_MIRA = 16.0
+
+# ROTA EM LINHA RETA É SEGUIDA À RISCA (usuário, 01/11/2026: "sempre rodou perfeitamente,
+# começou há pouco a chamar mobs"). NÃO usa a mira de 16 u: clica no waypoint, longe, como
+# sempre foi. Medido: a mira multiplicou por 16 o tempo fora da linha do Secret Cemetery
+# (y=-407: 0,1% de 198 trajetos -> 1,6% de 203), porque 1 u de erro em y pesa mais num
+# clique curto, e o pixel do minimapa (0,59 u) arredonda para cima. A partir de
+# `FOLGA_DA_LINHA` o clique vai ao ponto da linha mais próximo, e só depois segue; 2 u: a
+# posição é inteira, e os trajetos medidos ficaram a no máximo 1 u. `False` = com a mira.
+LINHA_EXATA = True
+FOLGA_DA_LINHA = 2.0
+
+
+def _saida_do_circulo(centro, de, para, raio: float) -> tuple[float, float]:
+    """Onde o segmento de->para sai do círculo (`de` está dentro dele)."""
+    import math
+
+    dx, dy = para[0] - de[0], para[1] - de[1]
+    fx, fy = de[0] - centro[0], de[1] - centro[1]
+    a = dx * dx + dy * dy
+    if a == 0:
+        return (float(de[0]), float(de[1]))
+    b = fx * dx + fy * dy
+    c = fx * fx + fy * fy - raio * raio
+    t = (-b + math.sqrt(max(0.0, b * b - a * c))) / a
+    t = max(0.0, min(1.0, t))
+    return (round(de[0] + t * dx, 2), round(de[1] + t * dy, 2))
+
+
+def ponto_de_mira(
+    atual: tuple[int, int],
+    caminho: list[tuple[int, int]],
+    indice: int,
+) -> tuple[float, float]:
+    """Ponto da rota onde o clique de andar deve cair.
+
+    Projeta o personagem na polilinha (só nos trechos em volta de `indice`: a
+    HH volta pelo mesmo corredor, o mais próximo global erraria) e anda dela
+    para frente até a PRIMEIRA saída do círculo de `ALCANCE_DA_MIRA`, sem passar
+    do waypoint-alvo. A rota é andável por construção, e a distância ao
+    personagem nunca passa do alcance.
+
+    Devolve o próprio waypoint-alvo (a reta de antes) quando: o interruptor
+    está desligado, a "rota" é um ponto só (`goto`), o personagem está além de
+    `NA_ROTA` da polilinha (rollback/retomada trabalham sozinhos), já projetou
+    depois do alvo, ou o alvo está dentro do alcance. Rota toda num mesmo x ou y
+    (`LINHA_EXATA`): o próprio alvo e, fora da linha, o ponto dela mais próximo.
+    """
+    import math
+
+    alvo = caminho[indice]
+    if not CLIQUE_NA_ROTA or len(caminho) < 2:
+        return alvo
+    melhor = None
+    for k in range(max(0, indice - 2), min(indice + 1, len(caminho) - 2) + 1):
+        d = distancia_ao_trecho(atual, caminho[k], caminho[k + 1])
+        if melhor is None or d <= melhor[0]:
+            melhor = (d, k)
+    # Projeção do personagem no trecho vencedor (mesma conta de `distancia_ao_trecho`).
+    a, b = caminho[melhor[1]], caminho[melhor[1] + 1]
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    n = dx * dx + dy * dy
+    t = ((atual[0] - a[0]) * dx + (atual[1] - a[1]) * dy) / n if n else 0.0
+    de = (a[0] + max(0.0, min(1.0, t)) * dx, a[1] + max(0.0, min(1.0, t)) * dy)
+    if LINHA_EXATA and (len({p[0] for p in caminho}) == 1 or len({p[1] for p in caminho}) == 1):
+        return (round(de[0], 2), round(de[1], 2)) if melhor[0] >= FOLGA_DA_LINHA else alvo
+    if melhor[0] > NA_ROTA:
+        return alvo
+    # Para no waypoint-alvo, nunca depois: mirar além dele corta a quina fora da
+    # tolerância, o índice não avança e o "sem progresso" dispara (revisão de
+    # 01/11/2026, simulação: 0 -> 16-20 disparos por trajeto); e os
+    # `WAYPOINTS_EXATOS` perderiam o efeito.
+    for vertice in caminho[melhor[1] + 1:indice + 1]:
+        if math.hypot(vertice[0] - atual[0], vertice[1] - atual[1]) > ALCANCE_DA_MIRA:
+            return _saida_do_circulo(atual, de, vertice, ALCANCE_DA_MIRA)
+        de = vertice
+    return alvo
 
 
 def distancia_linear(a: tuple[int, int], b: tuple[int, int]) -> float:

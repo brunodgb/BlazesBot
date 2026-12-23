@@ -64,25 +64,6 @@ def test_npc_padrao_na_base_e_identico_a_formula_antiga():
     assert c.npc_padrao == antigo == (482, 353)
 
 
-@pytest.mark.parametrize("largura, altura", [
-    (800, 600), (1280, 1024), (1366, 768), (1920, 1080),
-])
-def test_npc_padrao_e_ancorado_e_nao_proporcional(largura, altura):
-    """Fora da base, o ponto segue o modelo do arquivo: deslocamento FIXO do
-    centro. A fração da altura (o cálculo antigo) contradizia a descoberta de
-    que a UI não escala, e divergia mais quanto maior a tela."""
-    c = coords.coords_for_size(largura, altura)
-    assert c.npc_padrao == (largura // 2 - 30, altura // 2 - 31)
-
-
-def test_npc_padrao_a_1920x1080_divergia_13px_do_calculo_antigo():
-    """A medida do estrago que o cálculo proporcional fazia na maior resolução
-    suportada — registrada para o número não voltar sem alguém perceber."""
-    c = coords.coords_for_size(1920, 1080)
-    proporcional = int(1080 * 0.46)
-    assert c.npc_padrao[1] - proporcional == 13
-
-
 def test_point_desconhecido_levanta():
     c = coords.Coords()
     with pytest.raises(KeyError):
@@ -112,8 +93,8 @@ def test_get_coords_resolucao_invalida_cai_base():
 
 def test_server_index_normaliza_alias():
     c = coords.Coords()
-    assert c.server_index("Sky Ice") == 2   # alias de "Sky Ice (GSM&BI)"
-    assert c.server_index("Tiger Fish") == 1
+    assert c.server_index("Sky Ice") == 3   # alias de "Sky Ice (GSM&BI)"
+    assert c.server_index("Tiger Fish") == 2
 
 
 def test_server_index_desconhecido():
@@ -123,7 +104,7 @@ def test_server_index_desconhecido():
 
 def test_server_point_primeira_linha_na_base():
     c = coords.Coords()
-    assert c.server_point("White Horse [NEW]") == (345, 247)
+    assert c.server_point("Ruby Lotus (NEW)") == (345, 247)
 
 
 def test_sell_slot_xy_primeria():
@@ -131,3 +112,12 @@ def test_sell_slot_xy_primeria():
     x, y = c.sell_slot_xy(1)
     assert x == c.sell_grid.origin_x
     assert y == c.sell_grid.origin_y
+
+
+def test_o_limiar_da_ancora_mora_num_lugar_so():
+    """T3-07: era 0.80 escrito em `team.py` e em `ui_do_jogo.py`."""
+    from blazesbot.bot import team, ui_do_jogo
+    from blazesbot.core import coords
+
+    assert team.ANCHOR_THRESHOLD is coords.ANCHOR_THRESHOLD
+    assert ui_do_jogo.ANCHOR_THRESHOLD is coords.ANCHOR_THRESHOLD

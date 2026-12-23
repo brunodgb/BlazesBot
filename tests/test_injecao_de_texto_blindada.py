@@ -145,7 +145,7 @@ def test_janela_que_trocou_de_dono_bloqueia(mundo):
     assert inp._janela_confiavel() is True
     mundo.dono = PID_DO_BLOCO_DE_NOTAS               # o Windows reciclou o hwnd
     assert inp._janela_confiavel() is False
-    inp.type_string_safely("blazesgamer", rotulo="login")
+    inp.type_string_safely("conta10", rotulo="login")
     assert mundo.enviadas == []
 
 
@@ -187,15 +187,40 @@ def test_texto_acima_do_teto_LEVANTA_e_nao_digita_nada(mundo):
     inp = _input_cru()
     lixo = "dcgspkjpxfeublmmumyvpcbbwjvkdrqwzz" * 30     # 1020 caracteres
     with pytest.raises(TextoRecusado) as erro:
-        inp.type_string_safely(lixo, rotulo="senha")
+        inp.type_string_safely(lixo, rotulo="login")
     assert "1020" in str(erro.value)
     assert mundo.enviadas == [], "digitou antes de recusar"
+
+
+def test_da_SENHA_nem_o_tamanho_nem_a_posicao_saem(mundo, caplog):
+    """Decisão do usuário (30/09/2026): "tudo relacionado a senha não pode
+    aparecer em log nenhum". Tamanho, posição da interrupção e código de
+    caractere já são informação sobre ela."""
+    import logging
+
+    inp = _input_cru()
+    lixo = "dcgspkjpxfeublmmumyvpcbbwjvkdrqwzz" * 30     # 1020 caracteres
+    with pytest.raises(TextoRecusado) as erro:
+        inp.type_string_safely(lixo, rotulo="senha")
+    assert "1020" not in str(erro.value)
+    with pytest.raises(TextoRecusado) as erro:
+        inp.type_string_safely("abc", rotulo="senha")
+    assert "7" not in str(erro.value)
+
+    respostas = iter([True, True, True, False])
+    inp._janela_confiavel = lambda: next(respostas, False)
+    with caplog.at_level(logging.ERROR, logger="blazes.inputs"):
+        saiu = inp.type_string_safely("segredo", rotulo="senha")
+    assert saiu < len("segredo")
+    texto = " ".join(r.getMessage() for r in caplog.records)
+    assert "interrompido" in texto
+    assert str(len("segredo")) not in texto and str(saiu + 1) not in texto
 
 
 def test_o_teto_cabe_o_caso_legitimo_com_folga():
     """O teto existe para o defeito, não para apertar o uso normal."""
     assert LIMITE_DE_CARACTERES >= 40
-    for legitimo in ("blazesgamer", "mfaustoapp069", "WizzOfBlazes4"):
+    for legitimo in ("conta10", "conta12", "WizzOfBlazes4"):
         assert len(legitimo) < LIMITE_DE_CARACTERES
 
 
@@ -210,7 +235,7 @@ def test_caractere_de_controle_e_recusado(mundo):
 def test_o_que_nao_e_texto_e_recusado(mundo):
     inp = _input_cru()
     with pytest.raises(TextoRecusado):
-        inp.type_string_safely(b"blazesgamer", rotulo="login")
+        inp.type_string_safely(b"conta10", rotulo="login")
     assert mundo.enviadas == []
 
 

@@ -53,10 +53,15 @@ class Anchor(str, Enum):
     BOTTOM_LEFT = "bottom_left"
     BOTTOM_RIGHT = "bottom_right"
     BOTTOM_CENTER = "bottom_center"
+    # Ponto do MUNDO 3D (NPC, chão): centro + deslocamento x altura/768. A
+    # interface não escala, mas a cena escala pela ALTURA da tela, a partir do
+    # centro -- medido em 13/10/2026 em prints de 0,55x a 1,21x a altura de 768
+    # (escala dos objetos e distância ao centro batem com H/768 a menos de 1%).
+    WORLD = "world"
 
 
 def _anchor_origin(anchor: Anchor, width: int, height: int) -> tuple[int, int]:
-    if anchor is Anchor.CENTER:
+    if anchor in (Anchor.CENTER, Anchor.WORLD):
         return width // 2, height // 2
     if anchor is Anchor.TOP_LEFT:
         return 0, 0
@@ -81,11 +86,20 @@ class Spot:
 
     def at(self, width: int, height: int) -> tuple[int, int]:
         ox, oy = _anchor_origin(self.anchor, width, height)
+        if self.anchor is Anchor.WORLD:
+            escala = height / BASE_H
+            return ox + round(self.dx * escala), oy + round(self.dy * escala)
         return ox + self.dx, oy + self.dy
 
 
-def _from_base(x: int, y: int, anchor: Anchor = Anchor.CENTER) -> Spot:
-    """Converte uma coordenada medida em 1024x768 em âncora + deslocamento."""
+def _from_base(x: int, y: int, anchor: Anchor) -> Spot:
+    """Converte uma coordenada medida em 1024x768 em âncora + deslocamento.
+
+    A âncora é OBRIGATÓRIA (13/10/2026): o padrão CENTER fazia um ponto novo
+    nascer preso ao centro sem ninguém decidir. Interface: o canto/borda onde o
+    elemento mora (auditado contra os prints de vários tamanhos); cena 3D:
+    `Anchor.WORLD`.
+    """
     ox, oy = _anchor_origin(anchor, BASE_W, BASE_H)
     return Spot(anchor, x - ox, y - oy)
 
@@ -168,7 +182,7 @@ _SPOTS: dict[str, Spot] = {
     # movimento em todo lugar de uma vez.
     "minimap_zoom_out": _from_base(995, 126, TR),
     "minimap_zoom_in": _from_base(995, 100, TR),
-    "mouse_park": _from_base(900, 182, TR),
+    "cursor_livre": _from_base(800, 450, TR),  # fora das bolsas; ver INVARIANTES
     # View Reset -- recentra a câmera. É apertado ANTES de qualquer tentativa de
     # entrar na cave: sem a câmera na posição padrão, os cliques posicionais no
     # NPC caem no lugar errado.
@@ -205,7 +219,7 @@ _SPOTS: dict[str, Spot] = {
     # fechar avisos comuns.
     "confirm_ok": _from_base(437, 335, C),
     "revive_ok": _from_base(515, 469, C),
-    "loot": _from_base(505, 390, C),
+    "loot": _from_base(505, 390, Anchor.WORLD),
     "pickup": _from_base(447, 479, C),
     "surroundings_input": _from_base(590, 540, C),
     "surroundings_first_link": _from_base(299, 261, C),
@@ -220,7 +234,7 @@ _SPOTS: dict[str, Spot] = {
     # AS DUAS ANDAM JUNTAS: mudar a posição de parada sem remedir o `vendor_npc`
     # põe o clique na parede. Quando o usuário mudou de (153,-492) para
     # (158,-494), o NPC saiu de (464,377) para (172,301) -- quase 300 px.
-    "vendor_npc": _from_base(284, 336, C),        # clique DIREITO no NPC
+    "vendor_npc": _from_base(284, 336, Anchor.WORLD),        # clique DIREITO no NPC
     "vendor_sell_tab": _from_base(266, 430, C),   # abre a janela de venda
     # O `Roaming Apothecary` da HH, do lado de fora da cave.
     #
@@ -237,7 +251,7 @@ _SPOTS: dict[str, Spot] = {
     # ANDA JUNTO COM `mapa_hh.PONTO_DA_VENDA`: este ponto é um clique na cena
     # 3D, então ele só vale a partir daquela coordenada. Mudar uma sem remedir a
     # outra faz o clique cair no chão -- e clique no chão faz o personagem ANDAR.
-    "hh_vendor_npc": _from_base(488, 519, C),
+    "hh_vendor_npc": _from_base(488, 519, Anchor.WORLD),
     # O `Servant Child` da HH, DENTRO da cave, no ponto de saída (529,119).
     #
     # MEDIDO pelo usuário em 03/09/2026: clique DIREITO aqui abre o diálogo,
@@ -247,7 +261,7 @@ _SPOTS: dict[str, Spot] = {
     # só vale a partir daquela coordenada. Mudar uma sem remedir a outra faz o
     # clique cair no chão -- e clique no chão faz o personagem ANDAR, saindo
     # justamente do ponto de onde o NPC é alcançável.
-    "hh_exit_npc": _from_base(626, 526, C),
+    "hh_exit_npc": _from_base(626, 526, Anchor.WORLD),
     "vendor_sell_button": _from_base(472, 717, BC),
     "vendor_purchase_tab": _from_base(282, 395, C),
     "vendor_buy_slot": _from_base(194, 327, C),
@@ -279,27 +293,30 @@ _SPOTS: dict[str, Spot] = {
     # outro lado a 800x600. Num NPC de algumas dezenas de pixels isso come a
     # margem inteira -- e come justamente na entrada da cave, que ainda aplica
     # -48 por cima.
-    "npc_padrao": _from_base(482, 353, C),
+    "npc_padrao": _from_base(482, 353, Anchor.WORLD),
 
     # -- cave ----------------------------------------------------------------
     # NPC Skull Herald da ENTRADA, em Ghost Din Woods (1395,-635).
-    "cave_enter_npc": _from_base(446, 462, C),
+    "cave_enter_npc": _from_base(446, 462, Anchor.WORLD),
     "cave_enter_confirm": _from_base(258, 364, C),
     # Altar Stone, no Secret Altar. Só acerta a partir do waypoint (218,45) --
     # é clique posicional na cena 3D, então a posição do personagem faz parte da
     # coordenada.
-    "altar_npc": _from_base(429, 437, C),         # clique DIREITO no Altar Stone
+    "altar_npc": _from_base(429, 437, Anchor.WORLD),  # clique DIREITO no Altar Stone
     "altar_enter": _from_base(276, 337, C),       # link "Secret Cemetery"
     # NPC Skull Herald da SAÍDA, dentro do covil, na posição (81,-398). Mesmo
     # nome e mesmo NPC da entrada: o jogo usa os dois para entrar e sair.
-    "cave_exit_npc": _from_base(616, 326, C),     # clique DIREITO
+    "cave_exit_npc": _from_base(616, 326, Anchor.WORLD),  # clique DIREITO
     "cave_exit_link": _from_base(250, 364, C),    # link "Leave Bewitcher Cave"
     "cave_exit": _from_base(301, 364, C),         # legado; mantido por compat
 
     # -- tela de login -------------------------------------------------------
-    "login_account": _from_base(625, 395, C),
-    "login_password": _from_base(613, 425, C),
-    "login_ok": _from_base(518, 495, C),
+    # Recalibrados em 13/10/2026 pelo ponto da IMAGEM (âncora do login + desvio
+    # de `TEMPLATE_ANCHORS["login"]`): o cálculo saía (-3, +3) dele em TODA
+    # rodada, a 1024x768 e a 1632x918 -- desvio fixo, não de escala.
+    "login_account": _from_base(628, 392, C),
+    "login_password": _from_base(616, 422, C),
+    "login_ok": _from_base(521, 492, C),
     "login_error_close": _from_base(515, 333, C),
     # Ok da caixa "Acquiring server IP address." -- o aviso que aparece quando os
     # servidores estão fora do ar.
@@ -334,10 +351,12 @@ _SPOTS: dict[str, Spot] = {
     "aviso_de_conexao": _from_base(441, 198, C),
 
     # -- seleção de personagem: fila de botões presa à base ------------------
-    "enter_game": _from_base(515, 735, BC),
-    "char_left": _from_base(398, 640, BC),
-    "char_center": _from_base(515, 640, BC),
-    "char_right": _from_base(633, 641, BC),
+    # Recalibrados em 13/10/2026 pelo Enter Game achado na imagem (512, 731) e
+    # os desvios de `TEMPLATE_ANCHORS["char"]`: o cálculo saía (+3, +4) dele.
+    "enter_game": _from_base(512, 731, BC),
+    "char_left": _from_base(395, 636, BC),
+    "char_center": _from_base(512, 636, BC),
+    "char_right": _from_base(630, 636, BC),
 }
 
 # Lista de servidores: primeira linha e passo entre linhas.
@@ -422,7 +441,8 @@ class Coords:
     height: int = BASE_H
 
     server_rows: list[str] = field(default_factory=lambda: [
-        "White Horse [NEW]",
+        "Ruby Lotus (NEW)",
+        "White Horse",
         "Tiger Fish (WW)",
         "Sky Ice (GSM&BI)",
         "All Stars",
@@ -435,8 +455,7 @@ class Coords:
         "Wild Wave(EE)": "Tiger Fish (WW)",
         "Wild Wave (EE)": "Tiger Fish (WW)",
         "Tiger Fish": "Tiger Fish (WW)",
-        "White Horse": "White Horse [NEW]",
-    })
+        "White Horse [NEW]": "White Horse",    })
     sell_grid: SellGrid = field(default_factory=SellGrid)
 
     # -- resolução de pontos ------------------------------------------------
@@ -452,6 +471,15 @@ class Coords:
         if nome in _SPOTS:
             return _SPOTS[nome].at(self.width, self.height)
         raise AttributeError(nome)
+
+    @property
+    def escala_do_mundo(self) -> float:
+        """Quanto a cena 3D cresce em relação a 1024x768 (ver `Anchor.WORLD`).
+
+        Para DISTÂNCIAS em pixels na cena (raio de anel, deslocamento a partir
+        de um NPC, tamanho de sprite) -- a interface não usa isto.
+        """
+        return self.height / BASE_H
 
     @property
     def is_validated(self) -> bool:
@@ -528,6 +556,10 @@ class Coords:
 # calcular os vizinhos a partir dele. Como a UI tem tamanho fixo, o
 # deslocamento entre dois elementos da mesma janela é constante em qualquer
 # resolução. Os valores abaixo foram medidos em 1024x768.
+#
+# O LIMIAR da âncora mora aqui, junto das âncoras, e é UM só: era 0.80 escrito
+# em `bot/team.py` e em `bot/ui_do_jogo.py` (T3-07 da auditoria, 30/09/2026).
+ANCHOR_THRESHOLD = 0.80
 TEMPLATE_ANCHORS: dict[str, tuple[str, dict[str, tuple[int, int]]]] = {
     "login": ("state_login_screen.png", {
         "login_account": (90, -72),
@@ -624,13 +656,13 @@ TEMPLATE_ANCHORS: dict[str, tuple[str, dict[str, tuple[int, int]]]] = {
     # selecionável, mesmo com o jogador longe.
     "friend_list": ("state_friend_list.png", {
         "aba_friends": (-80, 33),
-        "aba_foe": (-1, 33),
         "aba_block": (79, 33),
         "primeira_entrada": (-85, 98),
         "whisper": (-84, 409),
         "add": (85, 409),
         "team_up": (-84, 432),
     }),
+    "foe_list": ("state_foe_list.png", {"aba_block": (79, 33)}),  # mesmo centro do Block
     "block_list": ("state_block_list.png", {
         "aba_friends": (-80, 33),
         "aba_block": (79, 33),
@@ -659,11 +691,44 @@ TEMPLATE_ANCHORS: dict[str, tuple[str, dict[str, tuple[int, int]]]] = {
     # por isso são localizados por template próprio, não por deslocamento.
     "dialogue": ("state_dialogue.png", {
         "close": (-1, 453),
+        # Links dos diálogos de texto FIXO, medidos a partir da moldura nos
+        # prints de 07/10/2026 (score 0,995): reserva do link achado por texto,
+        # e acompanham a janela onde o jogador a deixar.
+        "altar_link": (-61, 134),      # "Secret Cemetery"
+        # Remedido em 13/10/2026 (print do usuário + o de 07/10): o (-58, 190)
+        # de antes saiu do recorte errado (fundo vazio do diálogo).
+        "saida_bc_link": (-60, 163),   # "Leave Bewitcher Cave"
+        # Rich Man (print 1130x635 de 07/10/2026, score 1,0).
+        "rich_purchase_link": (-69, 195),  # "Purchase Item"
+        "rich_sell_link": (-89, 229),      # "Sell Item"
+    }),
+    # Janela Buy do Rich (print de 07/10/2026): botões a partir do título "Buy".
+    # A Pedra de Retorno é achada pelo ÍCONE (`return_charm.png`), em qualquer
+    # slot -- não por posição de grade.
+    # Caixa do reviver ("4 minutes later, you will revive..."), print de
+    # 07/10/2026: o texto casa 1,0 nela e ~0,51 no resto; Ok a (+63,+135).
+    "revive": ("state_revive_box.png", {
+        "ok": (63, 135),
+    }),
+    # Caixa do JACKSTRAW ("Your jackstraw can revive you at the closest birth
+    # place without punishment"), print de morte de 13/10/2026: abre POR CIMA da
+    # do reviver e cobre o texto dela. Achada pelo TEXTO: a fileira Ok/Cancel é
+    # a mesma do convite da Fada (o template do convite casa 0,976 aqui). O
+    # texto casa 1,0 nela, 0,40 na contagem e 0,52 no convite da Fada.
+    "jackstraw": ("state_jackstraw_box.png", {
+        "ok": (-50, 137),
+    }),
+    "saddle": ("state_saddle_box.png", {"ok": (-50, 137)}),  # ver ok_da_saddle
+    "buy": ("state_buy_window.png", {
+        "titulo": (0, 0),
+        "buy_button": (-69, 493),
+        "cancel_button": (64, 493),
     }),
     "char": ("btn_enter_game.png", {
         "char_left": (-117, -95),
         "char_center": (0, -95),
         "char_right": (118, -95),
+        "enter_game": (0, 0),
     }),
 }
 
@@ -709,10 +774,11 @@ def coords_for_window(hwnd: int) -> Coords | None:
     dispensa o jogador de informar a resolução.
     """
     try:
-        import win32gui
+        from .resolucao import tamanhos
 
-        left, top, right, bottom = win32gui.GetClientRect(hwnd)
-        largura, altura = right - left, bottom - top
+        # A resolução do JOGO, não o cliente cru: numa tela pequena o cliente
+        # encolhe e o jogo estica o quadro. Ver `core/resolucao.py`.
+        _, (largura, altura) = tamanhos(hwnd)
         if largura <= 0 or altura <= 0:
             return None
         return coords_for_size(largura, altura)

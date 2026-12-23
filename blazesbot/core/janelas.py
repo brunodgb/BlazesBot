@@ -134,9 +134,9 @@ def janela_responde(hwnd: int, timeout_ms: int = TIMEOUT_DA_SONDA_MS) -> bool:
     continua existindo, e não há caixa nenhuma para fotografar -- a captura
     devolve o último quadro pintado, congelado, e o template não casa.
 
-    Pior: o bot fala com o jogo por `SendMessageW` SÍNCRONO (a regra permanente
-    "nenhuma mensagem sai para uma janela que não é o jogo" exige a conferência
-    e o envio síncrono). Mandar `SendMessageW` para uma janela travada **bloqueia
+    Pior: o bot falava com o jogo por `SendMessageW` SÍNCRONO até a migração para
+    PostMessage (clique e tecla hoje vão postados; o que ainda sai por
+    `SendMessageW` passa por aqui). Mandar `SendMessageW` para uma janela travada **bloqueia
     a thread que enviou, sem timeout, para sempre**. É exatamente por aí que a
     conta ficava presa: não é que o vigia não visse a queda, é que a thread que
     faria a conferência estava parada dentro da mesma chamada.
@@ -172,3 +172,45 @@ def janela_responde(hwnd: int, timeout_ms: int = TIMEOUT_DA_SONDA_MS) -> bool:
     except Exception:
         return True
     return bool(retorno)
+
+
+# O ARRASTO EM DEGRAUS (promovido de `bot/login_targeting.py`, 23/10/2026: a cave
+# também redimensiona, para "mexer na resolução" quando trava). Entre um degrau e
+# outro o jogo processa o WM_SIZE; não há o que perguntar ("já redesenhou?" não
+# tem leitura). Teto de cada mensagem do ciclo: janela travada não prende ninguém.
+ESPERA_ENTRE_DEGRAUS_DO_ARRASTO = 0.04
+TETO_DA_MENSAGEM_DE_ARRASTO = 1.0
+WM_ENTERSIZEMOVE = 0x0231
+WM_EXITSIZEMOVE = 0x0232
+
+
+def arrastar_o_cliente(hwnd: int, x: int, y: int, de: tuple[int, int],
+                       para: tuple[int, int], moldura: tuple[int, int], passos: int,
+                       esperar, abortar=None) -> None:
+    """Leva o CLIENTE de `de` a `para` em `passos` degraus, imitando um arrasto do
+    usuário (o ciclo WM_ENTERSIZEMOVE/WM_EXITSIZEMOVE em volta). Sem ativar, sem
+    mexer em ordem, sem cursor. `esperar(s)` entre degraus; `abortar()` antes de
+    cada um (pode levantar para parar no meio). Quem chama confere a janela.
+
+    DEPENDÊNCIA CRUZADA: `LoginTargeting._aumentar_a_janela` (o login cresce a
+    janela pequena) e `RotinaDeCave._mexer_na_resolucao` (a cave travada)."""
+    import win32con
+    import win32gui
+
+    sem_foco = (win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE
+                | win32con.SWP_NOOWNERZORDER)
+    win32gui.SendMessageTimeout(hwnd, WM_ENTERSIZEMOVE, 0, 0, win32con.SMTO_ABORTIFHUNG,
+                                int(TETO_DA_MENSAGEM_DE_ARRASTO * 1000))
+    try:
+        for passo in range(1, passos + 1):
+            if abortar is not None:
+                abortar()
+            largura = de[0] + (para[0] - de[0]) * passo // passos
+            altura = de[1] + (para[1] - de[1]) * passo // passos
+            win32gui.SetWindowPos(hwnd, 0, x, y, largura + moldura[0],
+                                  altura + moldura[1], sem_foco)
+            if passo < passos:
+                esperar(ESPERA_ENTRE_DEGRAUS_DO_ARRASTO)
+    finally:
+        win32gui.SendMessageTimeout(hwnd, WM_EXITSIZEMOVE, 0, 0, win32con.SMTO_ABORTIFHUNG,
+                                    int(TETO_DA_MENSAGEM_DE_ARRASTO * 1000))

@@ -129,6 +129,7 @@ EXCECOES_DE_PRINT = frozenset({
     "blazesbot/tools/medir_a_volta_do_pet.py",
     "blazesbot/tools/portao_de_commit.py",
     "blazesbot/tools/relatorio_da_rota.py",
+    "blazesbot/tools/importar_dados_wbot.py",  # gerador CLI: diz o que gravou
     "blazesbot/tools/medir_o_congelamento.py",
     "blazesbot/core/calibracao.py",
     "blazesbot/core/indice_de_constantes.py",
@@ -194,7 +195,7 @@ HERDADOS = {
     # `_preciso_de_alvo`, `_conseguir_o_tab`, `_garantir_alvo`,
     # `_tenho_alvo_vivo`, `_alvo_aceitavel`), que é uma responsabilidade
     # inteira e tem casa pronta em `core/target_hybrid.py`.
-    "blazesbot/bot/app/executor.py": 3326,               # ExecutorDeMacro, 47 métodos (74%)
+    "blazesbot/bot/app/executor.py": 3332,               # ExecutorDeMacro, 47 métodos (74%); 3327->3332 em 01/12/2026 (gancho do loot do chão; a lógica mora em app/loot_do_chao); 3326->3327 em 29/11/2026 (o filtro do reativo na aquisição; a lógica mora na sincronia)
     # SUBIU DE 2755 PARA 3043 EM 15/09/2026, e a margem já estava ZERADA: o
     # arquivo marcava 3030 linhas, que é o limite EXATO. Treze linhas de sinal
     # de vida do time do APP estouraram.
@@ -204,7 +205,7 @@ HERDADOS = {
     # saiu daqui uma vez -- `bot/fada_montagem.py` nasceu exatamente assim,
     # empurrado por esta catraca. A próxima linha que alguém quiser acrescentar
     # paga essa extração, não outro número aqui.
-    "blazesbot/bot/supervisor.py": 3043,                 # AccountSupervisor, 41 métodos (85%)
+    "blazesbot/bot/supervisor.py": 3045,                 # AccountSupervisor, 41 métodos (85%); 3043->3045 em 01/12/2026 (liga o loot do chão do APP)
     "blazesbot/bot/bc/routine.py": 2596,                 # BossRushRoutine, 37 métodos (84%)
     "blazesbot/core/memory.py": 2498,                    # Memory, 82 métodos (74%)
     "blazesbot/bot/navegacao.py": 2164,                  # Navigator, 32 métodos (80%)
@@ -219,9 +220,19 @@ HERDADOS = {
     # o mantém honesto não é o tamanho, é `test_a_ponte_web_expoe_tudo`:
     # `Api` só delega, nunca implementa. Lógica de tela nova vai para
     # módulo próprio, e só a delegação entra aqui.
-    "blazesbot/web_app.py": 1603,                        # _App, 45 métodos (63%)
+    # 1603 -> 1610 em 27/10/2026 (folga era de UMA linha): só as duas
+    # delegações do atualizador e o import -- a lógica foi para
+    # `core/atualizador.py`, como manda o parágrafo acima.
+    # 1610 -> 1612 em 24/11/2026 (folga era de UMA linha): duas chaves da ponte
+    # (classe e retrato em `contas`, a versão do retrato em `estado`) e o import;
+    # o recorte e a leitura foram para `core/identidade.py`.
+    "blazesbot/web_app.py": 1620,                        # _App, 45 métodos (63%); 1618->1620 em 14/12/2026 (chave `limpar_entre_bosses` da HH, ler e gravar; a lógica mora em bot/hh/manutencao.limpar_entre_bosses); 1616->1618 em 13/12/2026 (chave `pocoes_manter` da HH, ler e gravar); 1615->1616 em 01/12/2026 (a chave do histórico diario vira o uid da conta); 1612->1615 em 01/12/2026 (a função `fada_livre`: o bloco no editor, a gravação e o rótulo; a lógica mora em web_fada_livre.py)
     #  +2 em 04/09: ida e volta da tecla `revive_skill` na ponte
-    "blazesbot/bot/login.py": 1134,                      # LoginSequence, 26 métodos (84%)
+    # 1134 -> 1252 em 06/10/2026: timer reset do "Connecting" herdou o relógio
+    # velho e Cancel saía em 0 s (136 de 213 medidos); a correção exigiu o
+    # bloco de reset de _prazo_das_telas + zerar login_screen_since no
+    # CONN_INTERRUPTED. LoginRenderStale libera janela em vez de matar.
+    "blazesbot/bot/login.py": 1252,                      # LoginSequence, 26 métodos (84%)
     # SUBIU DE 1111 PARA 1233 EM 16/09/2026, e a folga que sobrava era de TRÊS
     # linhas. O que entrou foi `passar_o_mouse` -- o hover sintético, primitiva
     # nova e sem substituto: submenu de menu de contexto NÃO abre com clique.
@@ -256,7 +267,8 @@ HERDADOS = {
     #
     # O CORTE CONTINUA SENDO ESSE, e agora com o nome dele: `BotConfig`
     # vira `blazesbot/config/` com fachada no `__init__.py`.
-    "blazesbot/config.py": 2165,                         # 15 classes + 10 funções top-level
+    # 2165 -> 2166 em 28/11/2026: campo `HollowConfig.conta_fraca` (aba Hollow).
+    "blazesbot/config.py": 2197,                        # 15 classes + 10 funções top-level; 2196->2197 em 14/12/2026 (campo `limpar_entre_bosses` da HH); 2194->2196 em 13/12/2026 (campo `pocoes_manter` da HH; a lógica mora em bot/hh/vendedor._lotes_a_comprar); 2191->2194 em 12/12/2026 (campos `fairy_hybrid` e `fairy_hybrid_heal_below_hp` da Hollow; a lógica mora em bot/fada_na_cave.py); 2186->2191 em 12/12/2026 (campo `cores_apagaveis` do APP e da HH, as caixas de cor do deletador; a lógica mora em core/raridade_do_item.py);2166->2170 em 29/11/2026 (campo `posicao_perfeita` do AppConfig); 2170->2176 em 29/11/2026 (campo `so_revidar_sem_fada` e o líder do APP vencendo em `lider_do_time_do_app`; a lógica mora em bot/emprestimo.py); 2176->2177 (campo `aoe_ate_mana` da Hollow); 2177->2186 em 01/12/2026 (a função `fada_livre`: campo, leitura e exclusividade; o dataclass mora em core/opcoes_da_fada_livre.py)
     #  +7 em 04/09: campo `revive_skill` no `KeyBinds` e o resumo dele
     "blazesbot/core/calibracao.py": 1105,                # 24 funções top-level (diagnóstico)
     "blazesbot/bot/bc/amostragem_de_cliques.py": 852,    # 12 funções top-level (diagnóstico)
@@ -436,6 +448,9 @@ NAMESPACES = frozenset({
     "blazesbot/bot/bc",
     "blazesbot/bot/app",
     "blazesbot/bot/hh",
+    # O PCP é ecossistema irmão do BC e da HH (22/10/2026): reúne entrada, equipe,
+    # fada, combate, coleira, vigia... -- assuntos diferentes, como as outras duas.
+    "blazesbot/bot/pcp",
 })
 
 PISO_DE_MODULO = 120

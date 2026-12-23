@@ -4,9 +4,10 @@ Captura da janela do cliente -- PrintWindow, BitBlt, GdiPool.
 É o subdomínio de baixo nível: lê pixels da janela do jogo. Tudo o que vem
 depois (templates, marcadores, barra) consome o BGR que esta parte devolve.
 
-A captura usa PrintWindow com PW_RENDERFULLCONTENT, que funciona com janela
-em background e, na maioria dos casos, minimizada. Se voltar quadro preto,
-o cliente precisa estar visível (ver README).
+A cascata é PrintWindow (PW_RENDERFULLCONTENT) e depois BitBlt. MAS o pywin32
+do `.venv` (312, Python 3.14) NÃO expõe `win32gui.PrintWindow` (medido em
+27/09/2026): na prática TODA captura é BitBlt, e o quadro preto de cliente
+fora de primeiro plano é do BitBlt. Ver `TENTAR_PRINTWINDOW`.
 """
 from __future__ import annotations
 
@@ -16,7 +17,17 @@ import win32con
 import win32gui
 import win32ui
 
+from .. import captura_pelo_jogo
+from ..resolucao import tamanhos
+
 PW_RENDERFULLCONTENT = 0x00000002
+
+# INTERRUPTOR DO PRIMEIRO DEGRAU DA CASCATA (achado A16, 27/09/2026). Sem o
+# atributo, cada captura levantava AttributeError, o `except` o transformava em
+# "quadro indisponível" e o GdiPool trocava de modo DUAS vezes por captura
+# (37% do custo do `_capture_with_pool`, medido). Calculado do pywin32 de
+# verdade: um pywin32 que traga o PrintWindow de volta religa o degrau sozinho.
+TENTAR_PRINTWINDOW = hasattr(win32gui, "PrintWindow")
 
 # De quantos em quantos pixels o `frame_is_blank` amostra o quadro.
 #
@@ -258,7 +269,7 @@ def _capture_with_pool(
         imagem = np.frombuffer(raw, dtype=np.uint8).reshape(
             (info["bmHeight"], info["bmWidth"], 4)
         )
-        quadro = cv2.cvtColor(imagem.copy(), cv2.COLOR_BGRA2BGR)
+        quadro = cv2.cvtColor(imagem, cv2.COLOR_BGRA2BGR)  # sem cópia: ver abaixo
 
         if use_printwindow:
             dx, dy = client_offset(hwnd)
@@ -361,14 +372,12 @@ def _raw_capture(hwnd: int, use_printwindow: bool) -> np.ndarray | None:
             (info["bmHeight"], info["bmWidth"], 4)
         )
 
-        # A CÓPIA É NECESSÁRIA. `np.frombuffer` NÃO copia: o array aponta para o
-        # buffer devolvido pelo bitmap. Como o bitmap é destruído no `finally`
-        # logo abaixo, devolver uma view dele seria devolver memória liberada.
-        # Antes isso não aparecia porque a liberação vinha depois da conversão de
-        # cor -- que copia por acaso. Depender de um efeito colateral de terceiro
-        # para a memória não ser liberada cedo demais é frágil demais para ficar
-        # implícito.
-        quadro = cv2.cvtColor(imagem.copy(), cv2.COLOR_BGRA2BGR)
+        # SEM `.copy()` (S03-03 da auditoria, medido em 27/09/2026): o
+        # `GetBitmapBits(True)` devolve `bytes`, uma cópia do PYTHON -- o array
+        # aponta para ela, não para o bitmap GDI, e ela vive enquanto o array
+        # viver. E o `cvtColor` já devolve array novo. Trocar para
+        # `GetBitmapBits(False)` ou buffer compartilhado exige a cópia de volta.
+        quadro = cv2.cvtColor(imagem, cv2.COLOR_BGRA2BGR)
 
         if use_printwindow:
             dx, dy = client_offset(hwnd)
@@ -419,27 +428,55 @@ def capture_window(hwnd: int) -> np.ndarray | None:
     saturava o subsistema GDI sob carga. Se o pool falhar, cai de volta para
     _raw_capture (alocação descartável).
     """
+    if _usar_o_jogo():
+        return _na_resolucao_do_jogo(hwnd, _pelo_jogo(hwnd))
     try:
         pool = get_pool(hwnd)
     except Exception:
         pool = None
 
     if pool is not None:
-        frame = _capture_with_pool(hwnd, pool, use_printwindow=True)
-        if not frame_is_blank(frame):
-            return frame
-        frame = _capture_with_pool(hwnd, pool, use_printwindow=False)
-        if not frame_is_blank(frame):
-            return frame
-        return None
+        return _na_resolucao_do_jogo(hwnd, _cascata(
+            lambda pw: _capture_with_pool(hwnd, pool, use_printwindow=pw)))
 
     # Fallback: pool indisponível → alocação descartável tradicional
-    frame = _raw_capture(hwnd, use_printwindow=True)
-    if not frame_is_blank(frame):
+    return _na_resolucao_do_jogo(hwnd, _cascata(lambda pw: _raw_capture(hwnd, pw)))
+
+
+def _pelo_jogo(hwnd: int) -> np.ndarray | None:
+    """Tela apagada: BitBlt e PrintWindow repetem a última imagem para sempre, e ela
+    não é preta. Ou o quadro vem de dentro do jogo, ou não há imagem."""
+    frame = captura_pelo_jogo.foto_pelo_jogo(hwnd)
+    return None if frame_is_blank(frame) else frame
+
+
+def _usar_o_jogo() -> bool:
+    return captura_pelo_jogo.ATIVADO and captura_pelo_jogo.tela_apagada()
+
+
+def _na_resolucao_do_jogo(hwnd: int, frame: np.ndarray | None) -> np.ndarray | None:
+    """Amplia o quadro do cliente encolhido de volta à resolução do jogo.
+
+    Ver `core/resolucao.py`: numa tela pequena o jogo estica o quadro para
+    dentro do cliente, e todo template foi recortado na resolução do jogo.
+    """
+    if frame is None:
+        return None
+    try:
+        _, render = tamanhos(hwnd)
+    except Exception:
         return frame
-    frame = _raw_capture(hwnd, use_printwindow=False)
-    if not frame_is_blank(frame):
+    if (frame.shape[1], frame.shape[0]) == render:
         return frame
+    return cv2.resize(frame, render, interpolation=cv2.INTER_LINEAR)
+
+
+def _cascata(capturar) -> np.ndarray | None:
+    """PrintWindow (se `TENTAR_PRINTWINDOW`) e depois BitBlt; o 1º com conteúdo."""
+    for use_printwindow in ((True, False) if TENTAR_PRINTWINDOW else (False,)):
+        frame = capturar(use_printwindow)
+        if not frame_is_blank(frame):
+            return frame
     return None
 
 
@@ -469,13 +506,9 @@ def capture_window_isolado(hwnd: int) -> np.ndarray | None:
     resposta tem que ser a MESMA imagem: é o mesmo template, com o mesmo limiar
     medido, decidindo a mesma queda.
     """
-    frame = _raw_capture(hwnd, use_printwindow=True)
-    if not frame_is_blank(frame):
-        return frame
-    frame = _raw_capture(hwnd, use_printwindow=False)
-    if not frame_is_blank(frame):
-        return frame
-    return None
+    if _usar_o_jogo():
+        return _na_resolucao_do_jogo(hwnd, _pelo_jogo(hwnd))
+    return _na_resolucao_do_jogo(hwnd, _cascata(lambda pw: _raw_capture(hwnd, pw)))
 
 
 def capture_available(hwnd: int) -> bool:

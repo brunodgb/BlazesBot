@@ -15,6 +15,10 @@ funcionava no disco e no core, e não gravava pela web.
 Nenhum teste de comportamento pegaria isso, porque não há comportamento errado:
 há um campo que simplesmente não é transportado. Por isso a verificação é
 estrutural.
+
+As teclas de FUNÇÃO DO JOGO (`teclas_do_jogo.INTERFACE`) ficam de fora desde
+14/12/2026: não são cadastradas, vêm do Keys Setting do jogo. Para elas a trava
+é a inversa (`test_teclas_do_jogo_nao_vem_da_tela`).
 """
 from __future__ import annotations
 
@@ -24,9 +28,10 @@ from pathlib import Path
 import pytest
 
 from blazesbot.config import KeyBinds
+from blazesbot.core.teclas_do_jogo import INTERFACE
 
 RAIZ = Path(__file__).resolve().parent.parent
-TECLAS = [f.name for f in fields(KeyBinds)]
+TECLAS = [f.name for f in fields(KeyBinds) if f.name not in INTERFACE]
 
 
 def _ler(caminho: str) -> str:
@@ -55,10 +60,12 @@ def test_web_recebe_a_tecla_da_tela(tecla: str) -> None:
 
 @pytest.mark.parametrize("tecla", TECLAS)
 def test_frontend_mapeia_a_tecla(tecla: str) -> None:
-    """`CAMPO_TECLA` no main.js serve aos DOIS sentidos (preenche e coleta)."""
-    fonte = _ler("web/main.js")
-    assert f'"{tecla}"' in fonte, (
-        f"'{tecla}' não está em CAMPO_TECLA no web/main.js."
+    """A tabela de teclas da Vue (`GRUPOS_DE_TECLAS`, no formulário do editor)
+    serve aos DOIS sentidos: desenha o campo na aba Teclas e leva o valor ao
+    pacote. Antes da troca de 29/09/2026 era o `CAMPO_TECLA` do `main.js`."""
+    fonte = _ler("web/src-v3/editor/formulario.js")
+    assert f'campo: "{tecla}"' in fonte, (
+        f"'{tecla}' não está na tabela de teclas de web/src-v3/editor/formulario.js."
     )
 
 
@@ -68,38 +75,40 @@ def test_o_dist_COMPILADO_tem_o_campo(tecla: str) -> None:
 
     Esta é a irmã do defeito que este arquivo já pegava. Lá, o input aparecia e
     o valor não saía; aqui, o input **nem aparece**: a janela do bot abre
-    `dist/index.html`, que é o Vite compilado, e mexer no `web/index.html` sem
-    rodar `npm run build` não muda nada do que o usuário vê.
+    `dist/v3.html`, que é o Vite compilado, e mexer no fonte sem rodar
+    `npm run build` não muda nada do que o usuário vê.
 
     Foi exatamente o que aconteceu com `revive_skill`: campo no HTML, mapeado
     no main.js, transportado pela ponte nos dois sentidos, todos os testes
     verdes -- e a aba Teclas na tela continuava sem ele.
 
+    Na Vue o campo nasce da tabela de teclas, e o NOME do campo sobrevive à
+    minificação como texto: é ele que prova que o build está em dia.
+
     `dist/` é gerado e está no .gitignore, então o teste PULA quando não existe
     (clone novo, CI). Ele não cobra o build; cobra que o build feito esteja em
-    dia com o HTML.
+    dia com o fonte.
     """
-    dist = RAIZ / "dist" / "index.html"
-    if not dist.exists():
+    from tests.fonte_da_vue import bundle_do_dist
+
+    bundle = bundle_do_dist()
+    if bundle is None:
         pytest.skip("dist/ não foi compilado nesta cópia")
-    campo = f'ed-k-{tecla.replace("_skill", "").replace("_", "-")}'
-    fonte = dist.read_text(encoding="utf-8")
-    origem = _ler("web/index.html")
-    if campo not in origem:
-        pytest.skip(f"{tecla} não usa o id {campo} no web/index.html")
-    assert campo in fonte, (
-        f"'{campo}' está no web/index.html e NÃO no dist/ compilado. "
+    # Qualquer aspa: o minificador escreve as strings com crase (`campo:`x``).
+    import re
+
+    assert re.search(rf"""["'`]{tecla}["'`]""", bundle), (
+        f"'{tecla}' está na tabela de teclas e NÃO no dist/ compilado. "
         f"Rode `npm run build` -- a tela do bot lê o dist, não o web."
     )
 
 
-def test_a_tecla_da_hotbar_existe() -> None:
-    """Âncora: se este campo sumir, os testes acima passariam vazios."""
-    assert "hotbar_page_1" in TECLAS
-    assert KeyBinds().hotbar_page_1 == "", (
-        "O padrão tem que ser VAZIO: sem tecla o bot volta aos dois cliques "
-        "no botão de subir, que é o comportamento medido."
-    )
+@pytest.mark.parametrize("tecla", sorted(INTERFACE))
+def test_teclas_do_jogo_nao_vem_da_tela(tecla: str) -> None:
+    """A tela não manda estas teclas: se a ponte voltasse a gravá-las, o `""` do
+    pacote apagaria a tecla lida do jogo na chegada ao mundo."""
+    assert f"st.keys.{tecla} =" not in _ler("blazesbot/web_app.py")
+    assert f'campo: "{tecla}"' not in _ler("web/src-v3/editor/formulario.js")
 
 
 def test_padrao_nao_tem_tecla_repetida() -> None:

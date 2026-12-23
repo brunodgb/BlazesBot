@@ -6,14 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test:web": "agent-browser open http://localhost:5173",
-    "test:dist": "agent-browser open ./dist/index.html",
+    "test:web": "agent-browser open http://localhost:5173/v3.html",
+    "test:dist": "agent-browser open ./dist/v3.html",
     "test:cdp": "powershell -NoProfile -ExecutionPolicy Bypass -File test-web.ps1 -NoWait",
     "test:cdp:build": "powershell -NoProfile -ExecutionPolicy Bypass -File test-web.ps1 -Build -NoWait",
     "test:cdp:dist": "powershell -NoProfile -ExecutionPolicy Bypass -File test-web.ps1 -Dist -NoWait",
     "test:cdp:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File test-web.ps1 -Stop"
   },
   "dependencies": {
+    "@phosphor-icons/vue": "^2.2.1",
     "@tailwindcss/vite": "^4.3.3",
     "@vitejs/plugin-vue": "^6.0.9",
     "tailwindcss": "^4.3.3",

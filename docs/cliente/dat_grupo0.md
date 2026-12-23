@@ -1,0 +1,19 @@
+# DAT grupo 0: nomes de colunas
+
+Escopo: `CNpcRebirthTable` (`npc_rebirth.dat`, vtable E90524). Arquivos: `dados/tabelas/dat/npc_rebirth.csv` (original, 29 colunas já nomeadas por `colnome_rb_csv_final.py`), `npc_rebirth_nomeado.csv` (cópia com os mesmos cabeçalhos), `_nomes_npc_rebirth.tsv` (deslocamento, nome, loader, sítio do push do nome, confiança). Script: `scripts/dat_g0_rebirth.py`. Nada testado ao vivo.
+
+## npc_rebirth (5477 registros, chave `npcId`, 5450 existem em npc.csv)
+
+Significado:
+- Configura o COMPORTAMENTO do mob no mapa, em separado do `npc.dat` (que tem nível, HP, modelo, skills). É aqui que ficam alcance de visão, de controle e de movimento, coragem, patrulha, boss, respawn, escoltas e eventos de script. Esses campos NÃO existem no `npc.csv`.
+- Colunas-chave: `IsBoss` (146 linhas), `ViewRange` (raio em que o mob enxerga/agrega, 60 a 1200+), `ControlRange` (raio de leash; 800 em 3146 mobs, 80000 = praticamente sem limite em 836), `MoveRange` (0 em 3846; 100 em 1326), `Courage` (0/1/2), `Circle` (respawn em segundos: 30, 15, 60, 86400), `LifeCycle` (tempo de vida do mob invocado; 0 = permanente), `IsPatrol`/`IsDefaultPatrol`/`IsCyclicPatrol` + `PatrolPath` (nós `x,y,z,índice` separados por `;`, 508 mobs), `Underling` (`npcId:quantidade`, 76 mobs com escoltas), `SpecialEvent` (`OnCreate|OnDead|OnEnterBattle|OnLeaveBattle|OnArrive:a:b`, 1367 mobs), `AIType` (monster 2992, common 1816, plant 331, noncombatant_pet 178...).
+- Exemplos reais (casados com npc.csv): npc 6453 "Asura Reinforcements Leader" Lv70, IsBoss=1, Circle=1800, ViewRange=300, ControlRange=800, MoveRange=100, Courage=1, LifeCycle=300, Underling `6436:1`, SpecialEvent `OnCreate;OnArrive;OnEnterBattle;OnDead`, patrulha com nós a partir de (23440,27160). npc 31029 "Taoist Xindzi" Lv82, IsBoss=1, Circle=86400, ViewRange=150, ControlRange=800, SpecialEvent `OnDead:1:0`. npc 9393 "Si Ming" Lv72, IsBoss=1, ViewRange=1200, ControlRange=80000, LifeCycle=20.
+- Utilidade para o BlazesBot: `IsBoss` + `SpecialEvent OnDead` identificam bosses por npcId sem depender do nome; `ViewRange`/`ControlRange`/`MoveRange` dão a distância de agro e de leash por mob (insumo para a distância de puxada e para saber quando o mob solta o alvo); `Circle` é o respawn teórico (planejar a rodada de boss-rush); `PatrolPath` dá a rota do mob (prever onde ele estará); `Underling` mostra quais escoltas nascem com o boss. Nada disso foi provado ao vivo contra o comportamento real.
+
+## Confiança dos nomes
+
+- CONFIRMADO (nome de coluna vem das strings do loader CSV 0x56BE50, que empurra o nome antes de cada leitura; deslocamento do Serialize 0x56B340 casado por ordem e por perfil de dado): npcId, AIType, AIScript, IsPatrol, BornAlwaysDefinePos, IsCyclicPatrol, IsDefaultPatrol, IsActive, IsBoss, ViewRange, ControlRange, MoveRange, FollowDistance, EscapeDistance, Underling, SpecialEvent, PatrolPath, RelatedNpc, OnEnterView, OnLeaveView, TriggerUpdateEvent.
+- INFERIDO (o NOME existe no loader, mas o casamento nome-deslocamento é por ordem/valores, sem leitura de gravação direta): Circle, Date, Faction, Courage, LifeCycle, MinusFreeseTime, BornPoseTime. Motivo: o loader grava em temporário de pilha (`[esp+0x168..]`), não em `[reg+disp]`; `colnome_loader.py` só captura deslocamento no último bloco.
+- DESCONHECIDO: `f_0008_const` (sempre 11337728 = 0xAD0000, parece ponteiro/valor de memória, não dado).
+- Observações: `FollowDistance` vale 30 em todas as 5477 linhas, `EscapeDistance` 0, `RelatedNpc` 0, `Date` vazio: o jogo as lê, mas não variam. O loader também lê `ID`, `UnderlingFollowDistance` e `game`, que não viram coluna do CSV. `Date` e `AIScript` quase sempre vazios (`xxx.lua` em 2).
+- Limite: 4 bytes iniciais (u32 de versão) não passam pelo gancho de leitura; fechamento do arquivo provado por `scripts/dat_fix_g0.py` (FECHOU).

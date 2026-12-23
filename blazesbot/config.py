@@ -22,12 +22,19 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .core import opcoes_do_damage
+from .core.coleira_do_ponto import RAIO_DO_PERIMETRO
+from .core.opcoes_da_cwc import CwcConfig
+from .core.opcoes_da_fada_livre import FadaLivreConfig
+from .core.opcoes_da_fada_livre import normalizar as normalizar_fada_livre
+from .core.raridade_do_item import CORES_APAGAVEIS, normalizar_cores
 from .core.secrets import decrypt, encrypt
 
 # Versão 4: o caminho da cave saiu do arquivo e passou a viver em
@@ -83,6 +90,9 @@ class KeyBinds:
     # morto. O que foi medido dela (alcance, preparo, mana) está em
     # `docs/decisoes/fada.md`.
     revive_skill: str = ""
+    # "Cure Spell": cura INSTANTÂNEA de 10 s, CD 1,5 s. Usada pela Fada só com a
+    # "cura contínua" do líder ligada (`app.cura_sem_parar`, `bot/fada_sem_parar.py`).
+    cure_spell: str = ""
     buffs: list[str] = field(default_factory=list)
     # Consumíveis
     hp_potion: str = "9"
@@ -123,30 +133,20 @@ class KeyBinds:
     #
     # Serve também para a auto-cura da própria Fada.
     self_target: str = "F1"
-    # A tecla de SEGUIR o alvo selecionado (o "follow" do jogo).
+    # As teclas de FUNÇÃO DO JOGO (`sit`, `self_target`, `follow`, `next_target`,
+    # `inventory`, `friend_list`, `hotbar_page_1`, `hide_players`) NÃO são
+    # cadastradas pelo usuário desde 14/12/2026: `core/teclas_do_jogo.sincronizar`
+    # lê cada uma do Keys Setting do jogo na chegada ao mundo. Os valores daqui são
+    # só o ponto de partida (o padrão do jogo) e a última leitura gravada. Vazio =
+    # a função não tem tecla simples no jogo.
     #
-    # VAZIA POR PADRÃO, e isso é decisão: ela não tem atalho padrão no cliente,
-    # e chutar uma faria a Fada apertar uma tecla que faz outra coisa. Enquanto
-    # estiver vazia, a Fada da HH avisa no log e não tenta seguir.
-    #
-    # Quem usa: `bot/hh/fada.py`, no modo HH+Fada -- a curandeira clica no
-    # retrato do líder e aperta isto, e o JOGO caminha por ela. É o que o bot em
-    # Lua faz (`keys.follow = "p"`), e é muito melhor que a Fada refazer os
-    # waypoints da cave por conta própria: seguir não tem como sair da rota.
+    # SEGUIR: quem usa é a Fada (`bot/fada_que_segue.py`, `bot/hh/fada.py`):
+    # clica no retrato do líder e aperta isto, e o JOGO caminha por ela.
     follow: str = ""
     next_target: str = "TAB"
     inventory: str = "I"
     friend_list: str = "F"
-    # Tecla que vai DIRETO para a página 1 da barra de atalhos.
-    #
-    # VAZIO por padrão, e isso importa: sem tecla o bot continua fazendo o que
-    # sempre fez -- dois cliques no botão de subir, que sobe e PARA no 1. A
-    # tecla é um atalho, não um requisito.
-    #
-    # O jogo deixa configurar uma tecla por página; aqui só interessa a da
-    # página 1, porque é a que resolve com UM toque. E ela é melhor que o clique
-    # por ir direto ao destino: o clique precisa de dois toques justamente
-    # porque só sabe subir um degrau por vez.
+    # Página 1 da barra: vazio (SHIFT+1 no jogo) = dois cliques no botão de subir.
     hotbar_page_1: str = ""
     # Esconder os outros jogadores. Vazio = o bot não mexe nisso.
     #
@@ -182,14 +182,14 @@ class KeyBinds:
             )
         checar("Poção de HP", self.hp_potion, False)
         checar("Montaria", self.mount, True)
-        checar("Próximo alvo", self.next_target, True)
-        checar("Inventário", self.inventory, True)
+        checar("Próximo alvo", self.next_target, False)
+        checar("Inventário", self.inventory, False)
         checar("Lista de amigos", self.friend_list, False)
 
         opcionais = [
             ("AoE", self.aoe_skill), ("Super Skill", self.super_skill),
             ("Break Soul", self.break_soul), ("Cura", self.heal_skill),
-            ("Reviver", self.revive_skill),
+            ("Reviver", self.revive_skill), ("Cure Spell", self.cure_spell),
             ("HP de batalha", self.battle_hp_potion),
             ("Comida de pet", self.pet_food),
             ("Pedra de retorno", self.stone_charm),
@@ -231,7 +231,7 @@ class KeyBinds:
         for rotulo, valor in (
             ("AoE", self.aoe_skill), ("Super Skill", self.super_skill),
             ("Break Soul", self.break_soul), ("Cura", self.heal_skill),
-            ("Reviver", self.revive_skill),
+            ("Reviver", self.revive_skill), ("Cure Spell", self.cure_spell),
             ("Poção HP", self.hp_potion),
             ("Poção HP em batalha", self.battle_hp_potion),
             ("Comida Pet", self.pet_food), ("Retorno", self.stone_charm),
@@ -353,6 +353,12 @@ class PotionConfig:
     # Teto da recuperação. Não é editável: é rede de segurança contra ficar sem
     # poção na bolsa, não estratégia. Cada poção leva 15 s, então isto dá oito.
     max_heal_seconds: int = 120
+    # CUIDAR DA MANA (usuário, 16/11/2026): marcado, a conta senta até 100% de
+    # mana ao entrar na BC/HH e, entre os bosses da HH, até o mínimo abaixo.
+    # Para personagem fraco com pet ruim (a xAther zerou a mana em duas lutas,
+    # medido). Desmarcado = como antes. Regra e medição: `bot/mana_da_cave.py`.
+    cuidar_da_mana: bool = False
+    mana_entre_bosses_pct: int = 40
     # `prefer_heal_skill` SAIU em 19/08/2026. Era um segundo lugar para dizer o
     # que a tecla já diz: quem configura a tecla de cura quer usar a cura -- a
     # mesma regra que o `combat.py` já escrevia ("Sem perfil de classe: quem tem
@@ -395,88 +401,9 @@ class BCRoute:
     woods_search_text: str = "Din"
     transport_search_text: str = "Fay"
 
-    # -- caminho, vindo do código -----------------------------------------
-
-    @property
-    def cave_entrance(self) -> tuple[int, int]:
-        from .bot.bc.mapa_bc import ENTRADA_EM_GHOST_DIN
-
-        return ENTRADA_EM_GHOST_DIN
-
-    @property
-    def boss_position(self) -> tuple[int, int]:
-        from .bot.bc.mapa_bc import POSICAO_DO_BOSS
-
-        return POSICAO_DO_BOSS
-
-    @property
-    def altar_path(self) -> list[tuple[int, int]]:
-        from .bot.bc import mapa_bc
-
-        return mapa_bc.como_lista(mapa_bc.CAMINHO_ATE_O_ALTAR)
-
-    @property
-    def boss_approach(self) -> list[tuple[int, int]]:
-        from .bot.bc import mapa_bc
-
-        return mapa_bc.como_lista(mapa_bc.CAMINHO_ATE_O_BOSS)
-
-    @property
-    def tricky_waypoints(self) -> list[tuple[int, int]]:
-        from .bot.bc.mapa_bc import WAYPOINTS_PROBLEMATICOS
-
-        return list(WAYPOINTS_PROBLEMATICOS)
-
-
-# ---------------------------------------------------------------------------
-# Bolsas
-# ---------------------------------------------------------------------------
-
-# Cada bolsa do jogo tem 30 espaços. O personagem começa com uma e pode ter até
-# três (base + duas Expand Bag).
-SLOTS_POR_BOLSA = 30
-MAX_BOLSAS = 3
-
-# Espaços livres a partir dos quais já vale voltar para vender.
-#
-# Não é frescura: uma run derruba mais de um item, e chegar na cave com 3 espaços
-# livres significa PERDER drop -- item que não cabe simplesmente não entra. Seis
-# é a folga que cobre uma run inteira com margem.
-FOLGA_PADRAO_DE_SLOTS = 6
-
-
-@dataclass
-class BagConfig:
-    """Quantas bolsas o personagem tem, e quando isso obriga a ir vender.
-
-    A quantidade é informada por quem configura, e não lida do jogo, por um
-    motivo concreto: uma "Expand Bag" marcada como *Expired* continua aparecendo
-    na interface mas NÃO recebe item. Deduzir a capacidade da tela erraria
-    exatamente no caso que importa. Já quem joga sabe quantas bolsas válidas tem.
-    """
-
-    bolsas: int = 1
-    folga_minima: int = FOLGA_PADRAO_DE_SLOTS
-
-    @property
-    def capacidade(self) -> int:
-        return max(1, min(MAX_BOLSAS, self.bolsas)) * SLOTS_POR_BOLSA
-
-    def espaco_livre(self, itens: int | None) -> int | None:
-        """Espaços livres, ou None se a contagem de itens não pôde ser lida."""
-        if itens is None:
-            return None
-        return max(0, self.capacidade - itens)
-
-    def precisa_vender(self, itens: int | None) -> bool:
-        """A bolsa está apertada o bastante para valer a viagem?
-
-        Devolve False quando não deu para ler a contagem: vender sem saber
-        quantos itens existem levaria o bot a viajar sem motivo e, pior, a clicar
-        na grade de venda de uma janela que talvez esteja vazia.
-        """
-        livre = self.espaco_livre(itens)
-        return livre is not None and livre < self.folga_minima
+    # O CAMINHO não mora aqui: quem precisa lê `bot/bc/mapa_bc.py` direto. As
+    # propriedades que o espelhavam saíram em 30/09/2026 (T3-04) -- quatro sem
+    # chamador, e todas importando o mapa da BC de dentro do config.
 
 
 # ---------------------------------------------------------------------------
@@ -532,8 +459,7 @@ LIMITE_DO_NOME_DO_GRUPO = 40
 def segundos_para_ms(segundos: float) -> int:
     """Segundos guardados no `config.json` -> milissegundos da TELA.
 
-    `attack_delay` e `launch_delay` continuam `float` de segundos no arquivo e no
-    `combat.py`: a padronização em ms é de APRESENTAÇÃO. Trocar a unidade no
+    `attack_delay` continua `float` de segundos no arquivo e no `combat.py`: a padronização em ms é de APRESENTAÇÃO. Trocar a unidade no
     armazenamento obrigaria a migrar todo `config.json` existente e a mexer no
     laço de ataque, que é a parte mais medida do projeto, para ganhar nada.
     """
@@ -581,24 +507,13 @@ class AppStep:
 # conta -- são 4 seguidores, 5 janelas no total.
 MAXIMO_DE_SEGUIDORES_DO_TIME = 4
 
-# Os três modos. A diferença entre eles é O QUE fica sincronizado:
-#
-#   "copiar"      -- só a macro. Cada conta roda no seu ritmo, sem esperar
-#                    ninguém. É o time sem sincronia, para quem só quer a mesma
-#                    sequência em várias contas.
-#   "largada"     -- a macro E o começo de cada volta. Todos dão o TAB e
-#                    começam a sequência juntos; cada um bate no SEU mob. É o
-#                    padrão, e na prática costuma dar no mesmo mob: com a trava
-#                    de posição ligada os personagens ficam quase no mesmo
-#                    ponto, e o TAB deste jogo pega o mais perto.
-#   "mesmo_alvo"  -- a macro, a largada e o ALVO. O líder publica o id do mob e
-#                    os seguidores dão TAB até o próprio alvo bater.
-#
-# NÃO EXISTE TECLA DE ASSIST neste jogo -- conferido campo a campo em
-# `KeyBinds`. Por isso "mesmo_alvo" só tem um caminho possível: comparar o
-# `TARGET_ID` lido da memória de cada conta com o do líder.
-MODOS_DO_TIME = ("copiar", "largada", "mesmo_alvo")
-MODO_PADRAO_DO_TIME = "largada"
+# O modo do líder define de onde vem a sequência: da macro dele ou da macro
+# salva em cada conta seguidora. Em ambos, cada conta roda no próprio ritmo.
+MODOS_DO_TIME = ("copiar", "individual")
+
+# O padrão mantém o comportamento atual para times já configurados.
+ESCOLHER_A_SINCRONIA_DO_TIME = True
+MODO_PADRAO_DO_TIME = "copiar"
 
 
 def normalizar_modelos(bruto: object) -> list[str]:
@@ -612,6 +527,20 @@ def normalizar_modelos(bruto: object) -> list[str]:
     if not isinstance(bruto, (list, tuple, set)):
         return []
     return sorted({n for n in (str(x or "").strip() for x in bruto) if n})
+
+
+def nomes_de_loot_em_png(bruto: object) -> list[str]:
+    """Os nomes do dado do PCP como arquivo da pasta de loot: sempre `.png`.
+
+    A lista da etapa anterior era digitada à mão -- `Titanium Stone`, ou
+    `Cuff 80.bmp` (o nome no Raaski) --, e a janela de itens marca pelo nome do
+    ARQUIVO. Sem esta conversão a janela não reconheceria o que o usuário já
+    tinha, e o primeiro Salvar apagaria a escolha dele.
+    """
+    if not isinstance(bruto, (list, tuple, set)):
+        return []
+    nomes = (re.sub(r"(?i)\.(png|bmp)$", "", str(x or "").strip()) for x in bruto)
+    return normalizar_modelos([f"{n}.png" for n in nomes if n])
 
 
 def normalizar_time_logins(bruto: object) -> list[str]:
@@ -652,6 +581,50 @@ CURA_PEDIR_PCT_PADRAO = 30
 CURA_PARAR_PCT_PADRAO = 90
 
 
+# "Parar após N mortes" (16/10/2026, usuário): de 1 a 5, padrão 3. Quem lê
+# (`bot/morte.py`) e a tela (`AbaApp.vue`) usam estes dois números.
+MORTES_PARA_PARAR_PADRAO = 3
+MAXIMO_DE_MORTES_PARA_PARAR = 5
+
+
+def normalizar_mortes(bruto: object) -> int:
+    """O limite de mortes seguidas, de 1 a `MAXIMO_DE_MORTES_PARA_PARAR`."""
+    try:
+        valor = int(bruto)
+    except (TypeError, ValueError):
+        return MORTES_PARA_PARAR_PADRAO
+    return max(1, min(MAXIMO_DE_MORTES_PARA_PARAR, valor))
+
+
+# Teto do "atacar com N juntos" (26/11/2026): o time do jogo tem até 5 (tim-07).
+MAXIMO_DO_TIME = 5
+
+
+def normalizar_minimo_para_atacar(bruto: object) -> int:
+    """Quantas contas juntas para atacar ativamente, de 1 a `MAXIMO_DO_TIME`."""
+    try:
+        valor = int(bruto)
+    except (TypeError, ValueError):
+        return 1
+    return max(1, min(MAXIMO_DO_TIME, valor))
+
+
+# A LONJURA do APP (25/11/2026, usuário): o raio do perímetro, que cada spot pede
+# diferente. Padrão = o 14 de sempre (`core/coleira_do_ponto.RAIO_DO_PERIMETRO`).
+# A faixa é a da tela (`AbaApp.vue`); abaixo de 2 quem manda é a trava (tolerância 1).
+MINIMO_DO_RAIO_DO_PERIMETRO = 2
+MAXIMO_DO_RAIO_DO_PERIMETRO = 50
+
+
+def normalizar_raio(bruto: object) -> int:
+    """O raio do perímetro, de `MINIMO_DO_RAIO_...` a `MAXIMO_DO_RAIO_...`."""
+    try:
+        valor = int(bruto)
+    except (TypeError, ValueError):
+        return RAIO_DO_PERIMETRO
+    return max(MINIMO_DO_RAIO_DO_PERIMETRO, min(MAXIMO_DO_RAIO_DO_PERIMETRO, valor))
+
+
 def normalizar_pct(bruto: object, padrao: int) -> int:
     """Uma porcentagem de 1 a 100, ou o padrão. Nunca 0 e nunca acima de 100.
 
@@ -672,7 +645,12 @@ def normalizar_time_modo(bruto: object) -> str:
     JavaScript) colocaria uma string qualquer no campo, e quem lê o modo
     decidiria por comparação de igualdade -- ou seja, cairia silenciosamente no
     ramo "não é nenhum dos três" e o time não faria nada, sem erro nenhum.
+
+    Só os modos oferecidos pela interface são aceitos. Modos antigos de
+    sincronização voltam ao padrão seguro de copiar a macro do líder.
     """
+    if not ESCOLHER_A_SINCRONIA_DO_TIME:
+        return MODO_PADRAO_DO_TIME
     modo = str(bruto or "").strip()
     return modo if modo in MODOS_DO_TIME else MODO_PADRAO_DO_TIME
 
@@ -718,6 +696,8 @@ class AppConfig:
     # vale na limpeza seguinte, sem religar o bot. Porquê e medição:
     # `docs/decisoes/deletador.md`.
     apagaveis: list[str] = field(default_factory=list)
+    # Cores que esta lista apaga (0 branco, 1 verde, 2 azul): `core/raridade_do_item`.
+    cores_apagaveis: list[int] = field(default_factory=lambda: list(CORES_APAGAVEIS))
     # ==================================================================
     # A LINHA 0 DA MACRO: o TAB, e o tempo depois dele
     # ==================================================================
@@ -763,11 +743,10 @@ class AppConfig:
     # SEGUIDORA, e o time dela própria é ignorado enquanto isso. É uma regra só,
     # e ela é o que impede o nó de A liderar B enquanto B lidera A.
     #
-    # O QUE É EMPRESTADO É SÓ A MACRO -- as 20 linhas, os delays e a espera
-    # depois do TAB. Trava de posição, cura e a tecla do TAB continuam de cada
-    # conta: a posição-base é a coordenada DAQUELE personagem (copiar mandaria o
-    # seguidor andar para o mapa errado) e a tecla descreve o teclado daquele
-    # cliente, não a macro.
+    # O líder escolhe se empresta a macro (20 linhas e delays) ou se cada conta
+    # usa a sua. Trava de posição, cura e tecla de TAB continuam por conta: a
+    # posição-base é a coordenada DAQUELE personagem e as teclas descrevem o
+    # teclado daquele cliente.
     #
     # GUARDA LOGIN, não nick: é o login que identifica conta na tela do editor.
     # Login que não existe mais não trava nada -- o time roda sem ele, e nunca
@@ -792,11 +771,36 @@ class AppConfig:
     fada: bool = False
     cura_pedir_pct: int = CURA_PEDIR_PCT_PADRAO
     cura_parar_pct: int = CURA_PARAR_PCT_PADRAO
+    pocao_batalha_pct: int = 0  # em batalha, abaixo disto: `keys.battle_hp_potion`; 0 = nunca
+    # CURA CONTÍNUA (vale a do LÍDER): quem pede não para de atacar, e a Fada
+    # responde com a Cure Spell. Ver `bot/fada_sem_parar.py`.
+    cura_sem_parar: bool = False
+    # POSIÇÃO PERFEITA (vale a do LÍDER): o time todo na MESMA coordenada do
+    # ponto do líder, sem uma unidade de folga. Ver `core/volta_ao_ponto.py`.
+    posicao_perfeita: bool = False
+    # Mortes SEGUIDAS (contadas ao reviver) que param o APP desta conta, mesmo
+    # em time. Ver `bot/morte.py`, `JANELA_DAS_MORTES_SEGUIDAS`.
+    mortes_para_parar: int = MORTES_PARA_PARAR_PADRAO
+    # A lonjura: até onde o APP anda antes de o perímetro puxar de volta.
+    raio_do_perimetro: int = RAIO_DO_PERIMETRO
+    # O TIME SOZINHO (26/11/2026, vale a do LÍDER): com menos de N contas do time
+    # juntas no spot (a Fada conta), ninguém procura mob, só revida; e, ligada,
+    # quem ficar sozinho é derrubado. Ver `bot/sozinho.py`.
+    minimo_para_atacar: int = 1
+    derrubar_sozinho: bool = False
+    so_revidar_sem_fada: bool = False  # sem Fada curando no spot: só revida (bot/emprestimo.py)
     # Posição base salva (X, Y) — INTERNA, não aparece na UI.
     # Gravada automaticamente quando o APP inicia com travar_posicao ligado.
     # Usada pelo executor para devolver o personagem ao ponto original.
     _base_pos_x: int = 0
     _base_pos_y: int = 0
+    # COORDENADA FIXA (16/10/2026, pedido do usuário): escolhida na tela -- o
+    # Salvar lê a posição atual ou grava a digitada. `None` = sem coordenada
+    # fixa, e o arranque fotografa a posição como sempre. `_lugar` vazio = vale
+    # em qualquer mapa. Quem decide quando ela vale: `bot/posicao_fixa.py`.
+    _posicao_fixa_x: int | None = None
+    _posicao_fixa_y: int | None = None
+    _posicao_fixa_lugar: str = ""
 
     @property
     def passos_ativos(self) -> list[AppStep]:
@@ -813,13 +817,30 @@ class AppConfig:
         return bool(self.enabled and self.passos_ativos)
 
 
-# Cliques na venda: a grade tem 24 slots, então os valores úteis são múltiplos
-# de 6 (uma linha por vez). Passar de 24 cobre bolsas com mais itens.
-SELL_CLICK_OPTIONS = tuple(range(6, 91, 6))
-
 # Limite do jogo: a janela mostra 24 itens e só dá para marcar 24 por venda.
 # Passando disso é obrigatório apertar Sell e recomeçar.
 CLIQUES_POR_PASSADA = 24
+
+# TOTAL DE CLIQUES DA VENDA, igual em todas as caves e sem configuração (usuário,
+# 01/11/2026). Era `sell_clicks` por cave, e o valor errado foi metade da venda
+# incompleta do Bob (24 cliques com 3 bolsas). Agora a venda para sozinha quando
+# acaba (`PARAR_COM_O_SLOT_INICIAL_VAZIO`, `PARAR_NA_PASSADA_QUE_NAO_VENDEU`), então
+# o total é só um teto: 90 cobre as 3 bolsas de 30, em 4 passadas de 24.
+CLIQUES_DA_VENDA = 90
+
+# O SLOT INICIAL DA VENDA vai de 1 ao fim da janela de venda -- o mesmo 24
+# de cima. Acima disso o bot recusava iniciar; desde 06/10/2026 nem é gravado
+# (`normalizar_slot_de_venda`, na ponte web, para BC e HH).
+ULTIMO_SLOT_DE_VENDA = CLIQUES_POR_PASSADA
+
+
+def normalizar_slot_de_venda(bruto: object, padrao: int = 3) -> int:
+    """O slot inicial da venda dentro de 1..`ULTIMO_SLOT_DE_VENDA`."""
+    try:
+        valor = int(bruto)
+    except (TypeError, ValueError):
+        return padrao
+    return max(1, min(ULTIMO_SLOT_DE_VENDA, valor))
 
 
 @dataclass
@@ -835,21 +856,10 @@ class ConfiguracaoDeVenda:
     sell_start_slot: int = 3
     # GATILHO: contagem de runs. A bolsa era imprecisa e nunca disparava (§27).
     runs_before_selling: int = 5
-    # O TOTAL DE CLIQUES NÃO MORA AQUI -- é do PERSONAGEM
-    # (`AccountSettings.sell_clicks`). O que é de cave é o TETO de passadas.
-    max_sell_passes: int = 4
-
-    def passadas_para(self, cliques: int) -> int:
-        """Quantas passadas de 24 cobrem este total de cliques.
-
-        RECEBE O TOTAL em vez de lê-lo: ele passou a ser do personagem em
-        09/09/2026, e uma propriedade que fosse buscá-lo em `AccountSettings`
-        faria a configuração da cave depender da conta -- o contrário da
-        direção em que essa árvore aponta.
-        """
-        alvo = max(1, cliques)
-        return min(self.max_sell_passes,
-                   -(-alvo // CLIQUES_POR_PASSADA))   # divisão para cima
+    # OS CLIQUES DA VENDA NÃO SÃO MAIS CONFIGURAÇÃO (usuário, 01/11/2026): o total
+    # é `CLIQUES_DA_VENDA`, igual em todas as caves, porque a venda agora
+    # para sozinha quando acaba. `sell_clicks` e `max_sell_passes` de config
+    # antigo são ignorados e somem no próximo salvamento.
 
 
 @dataclass
@@ -860,14 +870,9 @@ class BCVendor(ConfiguracaoDeVenda):
     buy_quantity_clicks: int = 1
     # O antigo gatilho por espaço livre da bolsa (folga) foi REMOVIDO: a
     # leitura de itens da bolsa mostrou ser imprecisa e o bot nunca acionava a
-    # venda por esse caminho. Ver `VendorService.precisa_ir_vender`.
+    # venda por esse caminho. O número de bolsas saiu junto (01/11/2026).
     vendor_search_text: str = "Rich"
 
-    @property
-    def vendor_position(self) -> tuple[int, int]:
-        from .bot.bc.mapa_bc import POSICAO_DO_VENDEDOR
-
-        return POSICAO_DO_VENDEDOR
 
 
 # Skill de velocidade da montaria, valores do jogo. Ficam aqui e não na
@@ -904,7 +909,6 @@ NOME_DOS_GUARDAS = "Gun Witch"
 class BCConfig:
     """Tudo que é específico da Bewitcher Cave."""
 
-    boss_name: str = "Blaze Skull Marshal"
     # Intervalo entre duas teclas da rotação de ataque: uma investida a cada
     # 500 ms, medido no jogo. Não é um limite de recarga -- skill em recarga
     # simplesmente não sai, e a rotação segue para a próxima.
@@ -916,20 +920,20 @@ class BCConfig:
     #
     # A espera para a luta COMEÇAR não tem prazo nenhum -- ver `combat.SEM_PRAZO`.
     max_fight_seconds: int = 300
-    heal_before_second_phase: bool = True
     aoe_until_mana_pct: int = 30
-    # Usar a skill de velocidade da montaria dentro da cave.
-    #
-    # Só dentro: ela dura 30 s e recarrega em 6 min, então gastá-la na cidade
-    # significa não tê-la na travessia, que é onde o tempo custa vida.
-    usar_skill_de_velocidade: bool = True
-    # Matar os guardas é OBRIGATÓRIO, e por isso deixou de ser opção na janela.
-    #
-    # Não é preferência: eles atacam de qualquer forma, e a fase deles é o que
-    # coloca o personagem em combate no covil. Desligar só faria a run chegar no
-    # boss com quatro mobs somando dano por trás. O campo continua aqui para o
-    # caso de alguma ferramenta precisar pular a fase em um teste.
+    # Parar para matar os 4 Gun Witch antes do boss. VOLTOU À JANELA em
+    # 24/10/2026, INVERTIDO, como "Ir direto ao boss" (aba BC): desligado, o
+    # personagem passa montado pelos Gun Witch, eles vêm junto e morrem no AoE
+    # da luta do boss -- segundos ganhos por run para quem tem dano em área
+    # (wizard, tamer). Para quem não tem, chegar com quatro mobs somando dano é
+    # pior, e por isso o padrão continua True. É o "Standard (Straight to
+    # Boss)" do RaaskiBot. Ver `bc/routine._direto_ao_boss` e
+    # `bc/combat.fase_do_boss_direto` (a vitória exige prova de boss morto).
     matar_guardas: bool = True
+    # Gravado pela rotina, a tela nunca escreve: o dia do jogo (AAAA-MM-DD) em que a
+    # quest diária da BC já foi tentada. Na memória, cada reinício do bot custava
+    # uma parada à toa no Courage Herald (13 e 14/12/2026).
+    quest_tentada_em: str = ""
     # A CONTA DE RESET NÃO MORA AQUI -- ela é do PERSONAGEM
     # (`AccountSettings.reset_nick`). Ver a nota lá.
     route: BCRoute = field(default_factory=BCRoute)
@@ -942,13 +946,22 @@ class BCConfig:
 # permite `ctx.raise_if_stopped` conferir o interruptor CERTO.
 CAVE_BC = "bc"
 CAVE_HH = "hh"
-CAVES = (CAVE_HH, CAVE_BC)      # na ordem do despacho: a HH tem precedência
+CAVE_PCP = "pcp"
+CAVE_HOLLOW, CAVE_CWC = "hollow", "cwc"
+CAVES = (CAVE_HH, CAVE_PCP, CAVE_HOLLOW, CAVE_CWC, CAVE_BC)   # na ordem do despacho: a HH tem precedência
 
 
 # Os dois modos de reset da HH. A cave não renasce sozinha -- regra do jogo.
 MODO_SOLO_DA_HH = "solo"
 MODO_FADA_DA_HH = "fada"
 MODOS_DO_RESET_DA_HH = (MODO_SOLO_DA_HH, MODO_FADA_DA_HH)
+
+# A HH COM A FADA SAIU (06/10/2026). Pedido do usuário: *"Happiness Hall será
+# apenas sozinho, a opção com a Fada será removida"*. Desligado, todo modo
+# lido (arquivo ou tela) vira "solo" -- inclusive o que já estava gravado. O
+# código da Fada na HH continua: religar aqui (e pôr o campo "Modo" de volta
+# na aba HH) o traz de volta sem reescrever nada.
+HH_COM_A_FADA = False
 
 
 def normalizar_modo_do_reset(bruto: object) -> str:
@@ -959,8 +972,26 @@ def normalizar_modo_do_reset(bruto: object) -> str:
     modo faria a comparação falhar em silêncio -- a Fada simplesmente não
     entraria na cave, sem nada no log dizendo por quê.
     """
+    if not HH_COM_A_FADA:
+        return MODO_SOLO_DA_HH
     modo = str(bruto or "").strip().lower()
     return modo if modo in MODOS_DO_RESET_DA_HH else MODO_SOLO_DA_HH
+
+
+def normalizar_cura_entre_bosses(abaixo: object, ate: object) -> tuple[int, int]:
+    """(`cura_abaixo_pct`, `cura_ate_pct`) válidos: 0 <= abaixo < ate <= 100.
+
+    Abaixo de "abaixo" a cura dispara; "até" é onde ela para. Gatilho maior ou
+    igual ao alvo curaria para trás -- o gatilho desce para logo abaixo do alvo.
+    """
+    def _int(v: object, padrao: int) -> int:
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return padrao
+
+    ate_ok = min(100, max(1, _int(ate, 80)))
+    return min(ate_ok - 1, max(0, _int(abaixo, 30))), ate_ok
 
 
 # ---------------------------------------------------------------------------
@@ -1018,39 +1049,159 @@ class HHConfig:
     # O MODO fica aqui; O NICK NÃO. "Solo ou fada" é decisão DESTA cave -- a BC
     # não tem modo nenhum. Já QUEM reseta é a mesma conta para as duas
     # (`AccountSettings.reset_nick`), e no modo fada é ela que entra junto.
-    # JOGAR O LIXO FORA ANTES DE VENDER? Desligado por padrão.
+    # O que ESTA conta apaga na lista da HH -- mesma ideia do `AppConfig`,
+    # outra pasta (`deletar_hh/`). Vazio = não apaga nada. Ver o comentário
+    # de lá.
     #
-    # A HH dropa item que o NPC NÃO COMPRA, e ele ocupa slot da bolsa até a run
-    # seguinte transbordar. Quem liga isto autoriza o bot a APAGAR da bolsa todo
-    # item com template em `data/templates/deletar_hh/`.
-    #
-    # DESLIGADO POR PADRÃO, e o padrão é a decisão: apagar é IRREVERSÍVEL, e o
-    # usuário disse (08/09/2026) que pode não querer -- *"o usuário pode não
-    # querer jogar os itens fora, apenas vender os itens vendíveis na loja"*.
-    # Ligar é um ato explícito de quem já conferiu o que tem naquela pasta.
+    # É O ÚNICO INTERRUPTOR DO DESCARTE: a flag `deletar_lixo` ("Jogar o lixo da
+    # HH fora antes de vender") saiu em 25/10/2026, decisão do usuário -- o bot
+    # sempre joga fora o que estiver marcado; quem não quer apagar não marca
+    # nada. Chave velha no `config.json` é ignorada por `_filtra`.
     #
     # A PASTA É SÓ DA HH. A lista global (`deletar/`) serve o APP e a BC: o que
     # é lixo numa cave é mercadoria na outra, e uma lista só apagaria em todo
     # lugar. Ver `bot/deletador.PASTA_DO_LIXO_DA_HH`.
-    deletar_lixo: bool = False
-    # O que ESTA conta apaga na lista da HH -- mesma ideia do `AppConfig`,
-    # outra pasta (`deletar_hh/`). Vazio = não apaga nada. Ver o comentário
-    # de lá.
     apagaveis: list[str] = field(default_factory=list)
+    # Cores que esta lista apaga (0 branco, 1 verde, 2 azul): `core/raridade_do_item`.
+    cores_apagaveis: list[int] = field(default_factory=lambda: list(CORES_APAGAVEIS))
     # Intervalo entre duas teclas da rotação de ataque.
     attack_delay: float = 0.5
     # Rede de segurança contra a flag de combate presa em ligado.
     max_fight_seconds: int = 300
     aoe_until_mana_pct: int = 30
-    usar_skill_de_velocidade: bool = True
-    # Limpar os mobs do caminho a cada N waypoints quando NÃO está montado.
-    #
-    # Vem do bot em Lua, que limpa a cada 3 passos a pé e não limpa nada
-    # montado -- montado o personagem não para, e é isso que torna a montaria a
-    # forma normal de atravessar. `0` desliga.
-    limpar_mobs_a_cada: int = 3
+    # A CURA ENTRE OS BOSSES (usuário, 25/10/2026): depois de cada ponto, antes
+    # de montar, vida abaixo de `cura_abaixo_pct` cura até `cura_ate_pct`.
+    # `cura_abaixo_pct = 0` desliga. Só entre bosses -- a da entrada é
+    # `potions.hp_pct`. Ver `bot/hh/cura_entre_bosses.py`.
+    cura_abaixo_pct: int = 30
+    cura_ate_pct: int = 80
+    limpar_entre_bosses: bool = False   # apaga `apagaveis` entre bosses: `hh/manutencao.limpar_entre_bosses`
+    # Poções de HP usadas e ainda não repostas (`hh/vendedor.repor_pocoes`).
+    pocoes_usadas: int = 0
+    # Comprar poção de HP na HH após a venda (`hh/vendedor.repor_pocoes`).
+    repor_pocoes: bool = True
+    # Quantas poções manter na bolsa; 0 = repõe as usadas (`_lotes_a_comprar`).
+    pocoes_manter: int = 0
+    # `limpar_mobs_a_cada` SAIU (25/10/2026, decisão do usuário): a HH anda
+    # sempre montada até o boss, e montado não se para para limpar.
     route: HHRoute = field(default_factory=HHRoute)
     vendor: HHVendor = field(default_factory=HHVendor)
+
+
+# ---------------------------------------------------------------------------
+# PCP -- Purple Cloud Palace
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PCPConfig:
+    """SÓ o que é específico da Purple Cloud Palace e NÃO tem equivalente.
+
+    Decisão do usuário (15/10/2026): o PCP é um ecossistema irmão de BC e HH e
+    usa o que a conta já tem -- teclas, atalhos, poções, Fada, time, venda,
+    reviver. Por isso este bloco é curto de propósito. Cada campo abaixo existe
+    porque o Raaski tem a opção e o BlazesBot não tem onde guardá-la; os
+    números são os do Raaski (`docs/decisoes/pcp.md`), a medir.
+
+    OS NÚMEROS DE COMBATE (intervalo entre skills, mana do AoE, prazo da luta,
+    skill de velocidade) NÃO MORAM AQUI: `AccountSettings.cave("pcp")` devolve o
+    bloco do BC. Não são do PCP -- são do jogo --, e um segundo lugar para
+    editá-los é o defeito de 03/09/2026 (a tela gravava um bloco e o motor lia
+    outro) esperando para voltar.
+    """
+
+    # TETO de cada fase de limpeza, em segundos. A fase 2 começa em 80 s (6 dos
+    # 7 perfis reais do Raaski; o padrão da tela dele é 50). Dono do número:
+    # `mapa_pcp.TEMPO_LIMPEZA_*` lê DAQUI.
+    fase1_segundos: int = 90
+    fase2_segundos: int = 80
+    # Pacote de Courage e Teleport Stone (este para o correio).
+    usar_pacote_de_coragem: bool = False
+    usar_pedra_de_teleporte: bool = False
+    # O líder liga a distribuição "Golden" (dados) antes de entrar.
+    distribuicao_dourada: bool = False
+    # Os itens em que o personagem ROLA o dado: nomes de arquivo da pasta
+    # `data/templates/loot_pcp/`, marcados na janela de itens do Deletar (3ª
+    # lista, "pcp"). TODO O RESTO É ABANDONADO -- o que não está marcado e o que
+    # nem está na pasta --, então não há segunda lista: a `lista_abandono` da
+    # etapa anterior saiu (22/10/2026) e o `_filtra` a descarta ao ler. Vazia =
+    # a conta NÃO age na janela de dado (a Fada e a conta nova não abandonam
+    # tudo por engano). Dono do dado: `web_lixo.LISTAS["pcp"]`.
+    lista_dado: list[str] = field(default_factory=list)
+    # Correio (a ÚLTIMA etapa): manda para `correio_destinatario` os itens de
+    # `correio_lista` com `correio_limite` ou mais na bolsa, ou 1 após
+    # `correio_a_cada_min` min. A lista é a marcação "Correio" dos itens de Dado
+    # na janela de itens (3ª lista); só vale o que também é Dado.
+    correio_ligado: bool = False
+    correio_destinatario: str = ""
+    correio_limite: int = 4
+    correio_a_cada_min: int = 180
+    correio_lista: list[str] = field(default_factory=list)
+    # Poção de MANA em batalha: o BlazesBot não tem nenhuma. Decisão do usuário
+    # (15/10/2026): fica SÓ aqui, sem tocar BC/HH. Tecla vazia = não usa.
+    tecla_pocao_de_mana: str = ""
+    mana_em_batalha_pct: int = 30
+    # HP de batalha PRÓPRIO do PCP (como o Raaski: 30; o global 15 é do BC).
+    # Só vale com `pcp_farm`: `Account.limiar_de_hp_em_batalha`.
+    hp_batalha_pct: int = 30
+    teleport_stone_usada_em: float = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Hollow -- Hollow Demon Ghost, LW e quest de Super Skill
+# ---------------------------------------------------------------------------
+
+@dataclass
+class HollowConfig:
+    """As opções do `HollowPanel` do FaustoBot (`Shell/Caves.cs`), mais o progresso.
+
+    O time NÃO mora aqui: é `settings.app.time_logins`, a mesma tela do APP e do
+    PCP (`bot/hollow/time_hollow.py`). Os números de combate são os do BC
+    (`AccountSettings.cave("hollow")`).
+    """
+
+    hollow_run: bool = False
+    hollow_run_times: int = 1
+    lw_run: bool = False
+    super_skill_quest: bool = False
+    exchange_sb: bool = False
+    fairy_heal_only: bool = False
+    # Fada híbrida no chefe: ataca e cura quem cair abaixo da barra (em %; padrão NÃO medido).
+    fairy_hybrid: bool = False
+    fairy_hybrid_heal_below_hp: int = 70
+    weak_char: bool = False
+    conta_fraca: bool = False   # nunca vai na frente na rota (`hollow/andador.na_fila`)
+    kite_mode: bool = False
+    start_bc: bool = False
+    # Em %. O 1 é o padrão do controle do FaustoBot (`Forms.Pot`).
+    use_hp_potion: int = 1
+    use_mana_potion: int = 1
+    use_bp_hp: int = 1
+    use_bp_mana: int = 1
+    hollow_safe_hp: int = 100
+    # As poções de mana não têm tecla global. Vazio = não aperta.
+    tecla_mana: str = ""
+    tecla_mana_em_batalha: str = ""
+    # Com alguma preenchida, substitui `keys.attack_skills` inteira no Hollow.
+    ataques: list[str] = field(default_factory=lambda: [""] * 4)
+    usar_aoe: bool = True
+    aoe_ate_mana: int = 1   # % de mana abaixo da qual o AoE sai (usuário, 29/11/2026)
+    # Pega e entrega as quests (Hollow, LW, Super Skill). Desligado = a conta é
+    # AJUDANTE: faz as runs e a cave do LW com o time, sem nenhuma quest.
+    pegar_quests: bool = True
+    # O progresso, gravado pela rotina. A tela nunca escreve: `web_hollow.PROGRESSO`.
+    current_state: int = 0
+    current_run: int = 0
+    should_deliver_quest: bool = False
+    # RESERVA do dia local AAAA-MM-DD (`bot/quests_do_dia`): entregas do Hollow (3x) e o dia do LW e da Super Skill (1x).
+    quests_feitas_hoje: int = 0
+    quests_feitas_data: str = ""
+    lw_feito_data: str = ""
+    ss_feito_data: str = ""
+
+    def zerar_progresso(self) -> None:
+        """`ResetHollowFile`: a quest a entregar continua, como no FaustoBot."""
+        self.current_state = 0
+        self.current_run = 0
 
 
 # ---------------------------------------------------------------------------
@@ -1072,12 +1223,15 @@ class AccountSettings:
     keys: KeyBinds = field(default_factory=KeyBinds)
     pet: PetConfig = field(default_factory=PetConfig)
     potions: PotionConfig = field(default_factory=PotionConfig)
-    bags: BagConfig = field(default_factory=BagConfig)
     app: AppConfig = field(default_factory=AppConfig)
     bc: BCConfig = field(default_factory=BCConfig)
     hh: HHConfig = field(default_factory=HHConfig)
-    # Marque na conta que fica parada só para as outras resetarem a cave.
-    accept_team_invites: bool = False
+    pcp: PCPConfig = field(default_factory=PCPConfig)
+    hollow: HollowConfig = field(default_factory=HollowConfig)
+    cwc: CwcConfig = field(default_factory=CwcConfig)
+    # A FADA LIVRE (01/12/2026): função própria da Fairy, `core/opcoes_da_fada_livre.py`.
+    fada_livre: FadaLivreConfig = field(default_factory=FadaLivreConfig)
+    damage: opcoes_do_damage.DamageConfig = field(default_factory=opcoes_do_damage.DamageConfig)
     # A CONTA DE RESET É DO PERSONAGEM, E NÃO DA CAVE: o reseter é UM por conta
     # logada, e no modo fada da HH é ele que entra junto para curar.
     #
@@ -1089,13 +1243,6 @@ class AccountSettings:
     # Era um campo por cave, e os três estados impossíveis que isso criava estão
     # em `docs/decisoes/reset-de-time.md`, Decisão 8.
     reset_nick: str = ""
-    # QUANTOS CLIQUES A VENDA DÁ -- do PERSONAGEM, e não da cave. O bot divide
-    # este total em passadas de 24, que é o limite do jogo por venda.
-    #
-    # Era um campo por cave, e o número não é sobre a cave: é sobre QUANTA
-    # BOLSA este personagem tem para esvaziar. O que continua sendo de cave é
-    # `max_sell_passes`. Ver `docs/decisoes/venda.md`, "O total de cliques".
-    sell_clicks: int = 24
     # Catar o loot do chão na mão, para a conta cujo pet NÃO tem a skill de
     # auto pick.
     #
@@ -1143,6 +1290,8 @@ class AccountSettings:
 
         Nome desconhecido devolve a do BC -- é o comportamento de antes, e é a
         direção segura: a alternativa seria o motor rodar sem número nenhum.
+        O PCP e o Hollow caem aqui DE PROPÓSITO: usam os números de combate do
+        BC, e `PCPConfig`/`HollowConfig` só guardam o que é específico deles.
         """
         return self.hh if nome == CAVE_HH else self.bc
 
@@ -1160,14 +1309,6 @@ class AccountSettings:
             problemas.append(
                 f"Velocidade de montaria inválida: {self.mount_speed_pct}%."
             )
-        if not (1 <= self.bags.bolsas <= MAX_BOLSAS):
-            problemas.append(
-                f"Quantidade de bolsas deve estar entre 1 e {MAX_BOLSAS}."
-            )
-        if not (1 <= self.bags.folga_minima <= self.bags.capacidade):
-            problemas.append(
-                "Folga mínima de espaços deve caber na capacidade das bolsas."
-            )
         # Modo APP ligado sem tecla nenhuma não tem o que enviar: o executor
         # ficaria girando sem apertar nada.
         if self.app.enabled and not self.app.passos_ativos:
@@ -1177,9 +1318,10 @@ class AccountSettings:
             )
         # AS DUAS CAVES: a HH vende pelo slot DELA desde 09/09/2026 (§28).
         for cave, venda in (("BC", self.bc.vendor), ("HH", self.hh.vendor)):
-            if not (1 <= venda.sell_start_slot <= 24):
+            if not (1 <= venda.sell_start_slot <= ULTIMO_SLOT_DE_VENDA):
                 problemas.append(
-                    f"Slot inicial de venda da {cave} deve estar entre 1 e 24.")
+                    f"Slot inicial de venda da {cave} deve estar entre 1 e "
+                    f"{ULTIMO_SLOT_DE_VENDA}.")
             if venda.runs_before_selling < 1:
                 problemas.append(
                     f"Runs antes de vender da {cave} deve ser pelo menos 1.")
@@ -1229,6 +1371,12 @@ class Account:
     # teclado. O supervisor consulta as duas e a HH tem precedência, para a
     # escolha ser previsível em vez de depender de qual laço chegou antes.
     hh_farm: bool = False
+    # Farmar o PCP (Purple Cloud Palace) nesta conta. Quarta função, também
+    # mutuamente exclusiva (`BotConfig.definir_funcao_da_conta`).
+    pcp_farm: bool = False
+    # Farmar o Hollow nesta conta. Quinta função, também exclusiva.
+    hollow_farm: bool = False
+    cwc_farm: bool = False
     # NICK DO PERSONAGEM desta conta. É a chave de reconhecimento da janela.
     #
     # O bot batiza a janela do jogo com o nick e guarda o nick aqui, no
@@ -1239,6 +1387,9 @@ class Account:
     # Pode ser preenchido à mão na edição da conta. O bot SOBRESCREVE com o que
     # ler da memória a cada login, então trocar de personagem se corrige sozinho.
     last_char_name: str = ""
+    # A CLASSE do personagem, lida da memória a cada chegada ao mundo (0 = ainda
+    # não lida). Só mostra; quem diz se a conta cura é `fada`. `core/identidade.py`.
+    classe: int = 0
     # PINO DA JANELA desta conta (hwnd, pid) — INTERNO, não aparece em nenhuma
     # interface. É a âncora para reconhecer a MESMA janela do jogo na próxima
     # execução, inclusive no MEIO do login, quando nem nick nem título
@@ -1248,6 +1399,11 @@ class Account:
     # serial, só existe no config.json — o usuário não o vê em tela nenhuma.
     last_hwnd: int = 0
     last_pid: int = 0
+    # ONDE A JANELA DO JOGO FICA NA TELA (canto superior esquerdo, coordenada
+    # do Windows -- com dois monitores ela já diz qual). Gravada pelo botão
+    # "Salvar posições" e restaurada a cada abertura: `bot/posicao_da_janela.py`.
+    janela_x: int | None = None
+    janela_y: int | None = None
     # IDENTIDADE ESTÁVEL DESTA CONTA -- INTERNA, não aparece em interface nenhuma
     # (mesma categoria de `last_hwnd`/`last_pid`).
     #
@@ -1269,7 +1425,7 @@ class Account:
     #
     # Não representa nada para o bot: serve para ele agrupar as contas na tabela
     # como quiser. Time do APP continua sendo `AppConfig.time_logins` (por
-    # LOGIN, no líder) e party do BC continua sendo `accept_team_invites` --
+    # LOGIN, no líder) e party do BC continua sendo `reset_nick` --
     # `docs/INVARIANTES.md` proíbe derivar qualquer um dos dois da tela.
     #
     # Os grupos existentes são os valores distintos deste campo, na ordem em que
@@ -1318,22 +1474,25 @@ class Account:
         Quem quer saber de UMA cave lê `bc_farm` ou `hh_farm` direto. Travado
         por `tests/test_hh_nao_vaza_para_o_bc.py`.
         """
-        return bool(self.bc_farm or self.hh_farm)
+        return bool(self.bc_farm or self.hh_farm or self.pcp_farm or self.hollow_farm or self.cwc_farm)
 
     @property
     def cave_ligada(self) -> str:
-        """QUAL cave está ligada: `"hh"`, `"bc"` ou `""`.
+        """QUAL cave está ligada: `"hh"`, `"pcp"`, `"hollow"`, `"bc"` ou `""`.
 
         A ORDEM É A DO DESPACHO (`AccountSupervisor._operate`): marcar as duas
         roda a HH. Ter a mesma precedência escrita em dois lugares seria ter
         duas respostas possíveis para "o que vai rodar" -- então quem responde é
         esta propriedade, e o supervisor a usa.
         """
-        if self.hh_farm:
-            return CAVE_HH
-        if self.bc_farm:
-            return CAVE_BC
-        return ""
+        return next((c for c in CAVES if getattr(self, f"{c}_farm")), "")
+
+    def limiar_de_hp_em_batalha(self) -> int:
+        """Limiar da poção de batalha: o PRÓPRIO do PCP, ou o global nas demais."""
+        # `fada_do_pcp_agora`: marca de execução posta por `pcp/fada.rodar` (não é campo).
+        if self.pcp_farm or getattr(self, "fada_do_pcp_agora", False):
+            return int(self.settings.pcp.hp_batalha_pct)
+        return int(self.settings.potions.battle_hp_pct)
 
     def remember_char_name(self, nome: str) -> bool:
         """Guarda o nick visto nesta conta. Devolve True se o valor MUDOU.
@@ -1406,20 +1565,56 @@ class Account:
 # Máquina
 # ---------------------------------------------------------------------------
 
+def coordenada_ou_none(valor: Any) -> int | None:
+    """Um inteiro de coordenada, ou `None` (vazio, texto inválido)."""
+    if valor is None or str(valor).strip() == "":
+        return None
+    try:
+        return int(float(str(valor).strip()))
+    except (ValueError, OverflowError):   # "abc", "nan"; "inf", "1e999"
+        return None
+
+
+def pasta_do_jogo(caminho: str) -> str:
+    """A pasta do jogo a partir do que o usuário deu: a pasta, ou um arquivo
+    dela (o `Client.bat` da config antiga, o `client.exe`)."""
+    texto = str(caminho).strip().strip('"')
+    if not texto:
+        return ""
+    p = Path(texto)
+    return str(p.parent) if p.suffix.lower() in (".bat", ".exe") else str(p)
+
+
+def _funcoes_da_conta(conta: Account) -> tuple[tuple[str, bool], ...]:
+    """As funções exclusivas e se cada uma está ligada, na precedência LEGADA."""
+    st = conta.settings
+    return (("app", st.app.enabled), ("fada_livre", st.fada_livre.enabled),
+            ("damage", st.damage.enabled), ("hh", conta.hh_farm), ("pcp", conta.pcp_farm),
+            ("hollow", conta.hollow_farm), ("cwc", conta.cwc_farm), ("bc", conta.bc_farm))
+
+
 @dataclass
 class BotConfig:
     """Configuração da máquina. Nada aqui é específico de personagem."""
 
     version: int = CONFIG_VERSION
-    client_bat: str = r"C:\Program Files (x86)\TalismanOnline\Client.bat"
+    # A PASTA do jogo, não mais o `Client.bat` (07/10/2026): o bot abre o
+    # client.exe ele mesmo -- ver `supervisor.LANCAR_PELO_CLIENT_BAT`. Config
+    # antiga com `client_bat` migra para a pasta dele em `from_dict`.
+    pasta_do_jogo: str = r"C:\Program Files (x86)\TalismanOnline"
     # `max_clients` FOI APOSENTADO em 26/08/2026, e o campo saiu de vez em vez
     # de virar interruptor: ele não guardava um caminho de código, guardava um
     # TETO, e teto órfão num `config.json` antigo continuaria cortando contas sem
     # nenhuma tela para desfazer. Quem manda é `enabled_accounts()`: roda quantas
     # contas o usuário marcar como ativas. A chave sai da lista de `from_dict`,
     # então arquivo velho com ela é simplesmente ignorado.
-    launch_delay: float = 8.0
-    dc_confirm_seconds: int = 20
+    # `launch_delay` e `resolution` SAÍRAM em 06/10/2026 (pedido do usuário):
+    # a espera depois de abrir o cliente PERGUNTA ao título e à tela desde
+    # 13/10/2026 (`supervisor._esperar_o_jogo_carregar` e
+    # `LoginStateDetector.esperar_a_primeira_tela`), sem espera cega,
+    # e a resolução é lida do jogo a cada janela (`core/resolucao.py`). Saíram
+    # da lista de `from_dict`, então `config.json` velho com elas é ignorado.
+    dc_confirm_seconds: int = 10
     # TETO do backoff entre tentativas de sessão. A escada é 1, 2, 4, 8... até
     # aqui, e ela ZERA quando um login conclui -- só cresce em falhas
     # CONSECUTIVAS, nove delas para chegar ao teto.
@@ -1435,7 +1630,7 @@ class BotConfig:
     # O caso que motivou a conversa -- servidor fora do ar -- já não passa por
     # aqui: `ESPERA_PELO_SERVIDOR_FORA_DO_AR` renova o relógio das telas e o
     # ciclo tenta a cada 30 s, sem virar `LoginError`.
-    relogin_backoff_cap: int = 120
+    relogin_backoff_cap: int = 2
     minimize_clients: bool = False
     # Aproveitar um cliente qualquer parado na tela de login.
     #
@@ -1445,9 +1640,26 @@ class BotConfig:
     # mesmo tempo, uma podia adotar o cliente que a outra acabou de abrir, e o
     # resultado era o bot não abrir a janela que devia ou abrir várias.
     reuse_login_screen_clients: bool = False
+    # 60 fps em todos os clientes (`core/fps_do_cliente`), o "Enable 60fps on
+    # Login" do RaaskiBot. Pedido do usuário, 14/10/2026. Desligado por padrão:
+    # todo `docs/TEMPOS.md` foi medido com o cliente a ~33 fps.
+    fps_60: bool = False
+    # 60 fps também com a janela em SEGUNDO PLANO (`fps_do_cliente.aplicar_fundo`).
+    # Pedido do usuário, 14/10/2026; custo medido no módulo. Caixa própria.
+    fps_60_fundo: bool = False
+    # O horário de 30 FPS (usuário, 15/11/2026): de `fps_30_inicio` a
+    # `fps_30_fim` (HH:MM, atravessa a meia-noite) todas as janelas a 30 fps;
+    # fora, o de sempre. Quem aplica: `fps_do_cliente.iniciar_vigia`.
+    fps_30_horario: bool = False
+    fps_30_inicio: str = "22:00"
+    fps_30_fim: str = "08:00"
+    # Os 3 fixes do pet bug (`core/patch_do_cliente`), uma caixa cada, como o
+    # "Pet Fix" do RaaskiBot. 1 e 2 ligados = o que o PetBug.exe sempre fez; o 3
+    # nasce DESLIGADO (o porquê medido está no módulo, seção FIX 3).
+    pet_fix_1: bool = True
+    pet_fix_2: bool = True
+    pet_fix_3: bool = False
     accounts: list[Account] = field(default_factory=list)
-    # Mantido só para reserva: a resolução real vem da janela medida.
-    resolution: str = "1024x768"
     # Idioma da interface (não do jogo). Ver `blazesbot/core/i18n.py`.
     idioma: str = "pt-br"
 
@@ -1458,6 +1670,14 @@ class BotConfig:
         # volta no arquivo certo sem receber o caminho por parâmetro.
         self._source_path: Path | None = None
 
+    def pet_fixes(self) -> set[str]:
+        """Os sítios do pet bug ligados, para `patch_do_cliente.aplicar`."""
+        from .core.patch_do_cliente import FIX_1, FIX_2, FIX_3
+
+        return {nome for nome, ligado in ((FIX_1, self.pet_fix_1),
+                                          (FIX_2, self.pet_fix_2),
+                                          (FIX_3, self.pet_fix_3)) if ligado}
+
     def enabled_accounts(self) -> list[Account]:
         return [a for a in self.accounts if a.enabled and a.login]
 
@@ -1465,7 +1685,7 @@ class BotConfig:
         return [a for a in self.enabled_accounts() if a.farms]
 
     def reset_accounts(self) -> list[Account]:
-        """Contas habilitadas marcadas como 'aceitar convites de time'.
+        """Contas ativas que podem ser reseter: sem farm de cave e sem modo APP.
 
         É a lista que a interface oferece no seletor de reseter -- o
         campo deixou de ser texto livre justamente para que o nick escolhido
@@ -1473,7 +1693,18 @@ class BotConfig:
         observar. Ver `problema_do_reset`.
         """
         return [a for a in self.enabled_accounts()
-                if a.settings.accept_team_invites]
+                if not a.farms and not a.settings.app.enabled
+                and not a.settings.fada_livre.enabled and not a.settings.damage.enabled]
+
+    def e_conta_de_reset(self, conta: Account) -> bool:
+        """Alguma conta ativa escolheu esta como reset? Então ela aceita convites.
+
+        Era a marca `accept_team_invites`, por conta, e trocar de reseter pedia
+        marcar uma e desmarcar a outra (usuário, 01/11/2026: "posso trocar a
+        vontade a conta reset sem precisar ficar ativando uma flag"). Consultado a
+        cada volta do supervisor: vale na hora em que a escolha muda.
+        """
+        return bool(self.accounts_reset_by(conta))
 
     def reordenar_contas(self, uids: list[str]) -> bool:
         """Reordena `accounts` conforme a sequência de `uids`. `True` se mudou.
@@ -1529,9 +1760,9 @@ class BotConfig:
         return mudou
 
     def funcao_ativa_da_conta(self, conta: Account) -> str:
-        """Qual das funções está ligada nesta conta: `"bc"`, `"hh"`, `"app"` ou `""`.
+        """Qual das funções está ligada: `"bc"`, `"hh"`, `"pcp"`, `"hollow"`, `"app"`, `"fada_livre"`, `"damage"` ou `""`.
 
-        AS TRÊS SÃO MUTUAMENTE EXCLUSIVAS (06/09/2026, pedido do usuário): não
+        AS QUATRO SÃO MUTUAMENTE EXCLUSIVAS (06/09/2026, pedido do usuário): não
         existe conta rodando duas ao mesmo tempo, nem na tela nem no bot.
 
         Antes disto a exclusividade era uma PRECEDÊNCIA IMPLÍCITA no laço do
@@ -1545,12 +1776,7 @@ class BotConfig:
         continuar fazendo o que fazia. Quem NORMALIZA o arquivo é
         `normalizar_funcoes_exclusivas`, na leitura.
         """
-        for nome, ligado in (("app", conta.settings.app.enabled),
-                             ("hh", conta.hh_farm),
-                             ("bc", conta.bc_farm)):
-            if ligado:
-                return nome
-        return ""
+        return next((nome for nome, ligado in _funcoes_da_conta(conta) if ligado), "")
 
     def definir_funcao_da_conta(self, conta: Account, qual: str) -> str:
         """Liga UMA função e desliga as outras. `""` desliga todas.
@@ -1560,11 +1786,16 @@ class BotConfig:
         ativo, para quem chamou poder avisar a tela.
         """
         escolhida = str(qual or "").strip().lower()
-        if escolhida not in ("bc", "hh", "app", ""):
+        if escolhida and escolhida not in dict(_funcoes_da_conta(conta)):
             raise ValueError(f"função desconhecida: {qual!r}")
         conta.bc_farm = escolhida == "bc"
         conta.hh_farm = escolhida == "hh"
+        conta.pcp_farm = escolhida == "pcp"
+        conta.hollow_farm = escolhida == "hollow"
+        conta.cwc_farm = escolhida == "cwc"
         conta.settings.app.enabled = escolhida == "app"
+        conta.settings.fada_livre.enabled = escolhida == "fada_livre"
+        conta.settings.damage.enabled = escolhida == "damage"
         return escolhida
 
     def normalizar_funcoes_exclusivas(self) -> list[str]:
@@ -1581,9 +1812,7 @@ class BotConfig:
         """
         mudancas: list[str] = []
         for conta in self.accounts:
-            ativas = [n for n, ligado in (("app", conta.settings.app.enabled),
-                                          ("hh", conta.hh_farm),
-                                          ("bc", conta.bc_farm)) if ligado]
+            ativas = [n for n, ligado in _funcoes_da_conta(conta) if ligado]
             if len(ativas) <= 1:
                 continue
             fica = ativas[0]                      # precedência legada
@@ -1657,6 +1886,19 @@ class BotConfig:
             efetivo[seguidor] = lider
         return efetivo
 
+    def lider_do_hollow(self, conta: Account, farm: str = "hollow_farm") -> Account | None:
+        """A conta com a função Hollow (ou `farm`) que lista esta como membro, ou `None`."""
+        eu = conta.login.strip().lower()
+        for outra in self.accounts:
+            if outra is not conta and getattr(outra, farm) and eu in (
+                    str(x).strip().lower() for x in outra.settings.app.time_logins):
+                return outra
+        return None
+
+    def lider_da_cave(self, conta: Account) -> Account | None:
+        """A líder que puxa esta conta no Hollow ou na CWC: a tela mostra só "segue"."""
+        return self.lider_do_hollow(conta) or self.lider_do_hollow(conta, "cwc_farm")
+
     def lider_do_time_do_app(self, login: str, ignorar: str = "") -> str:
         """Quem já puxa esta conta como seguidora do time do APP, ou "".
 
@@ -1684,12 +1926,17 @@ class BotConfig:
         if not alvo:
             return ""
         dispensado = (ignorar or "").strip()
+        achado = ""
         for conta in self.accounts:
             if conta.login == alvo or (dispensado and conta.login == dispensado):
                 continue
             if alvo in conta.settings.app.time_logins:
-                return conta.login
-        return ""
+                # EMPRÉSTIMO (29/11/2026): emprestada está em DUAS listas, a do
+                # líder do APP e a da líder da Hollow; quem roda APP vence.
+                if conta.settings.app.enabled:
+                    return conta.login
+                achado = achado or conta.login
+        return achado
 
     def account_by_nick(self, nick: str) -> Account | None:
         """A conta cujo personagem é este nick, ou `None`.
@@ -1765,7 +2012,7 @@ class BotConfig:
 
         if not conta.settings.keys.friend_list:
             return ("o reset de time precisa da tecla da lista de amigos, e "
-                    "ela não está configurada nesta conta")
+                    "ela não tem tecla simples no jogo (System > Keys Setting)")
 
         reseter = self.account_by_nick(nick)
         if reseter is None:
@@ -1776,26 +2023,45 @@ class BotConfig:
             return f"'{nick}' é esta própria conta; ela não pode resetar a si mesma"
         if not reseter.enabled:
             return f"a conta de reset '{nick}' está desativada"
-        if not reseter.settings.accept_team_invites:
-            return (f"a conta '{nick}' não está marcada para aceitar convites "
-                    "de time, então ela não vai aceitar o convite desta conta")
         if reseter.farms:
             return (f"a conta de reset '{nick}' está com farm de cave ligado. "
                     "Reseter fica parado esperando o convite; farmando, ele "
                     "não está na porta da cave na hora")
-        if reseter.settings.app.enabled:
-            return (f"a conta de reset '{nick}' está em modo APP, e nesse modo "
-                    "ela nunca chega a aceitar convite nenhum")
+        if any(f.enabled for f in (reseter.settings.app, reseter.settings.fada_livre, reseter.settings.damage)):
+            return (f"a conta de reset '{nick}' está em modo APP, Fada ou Damage, e nesse "
+                    "modo ela nunca chega a aceitar convite nenhum")
         return None
+
+    def caminho_do_client_exe(self) -> Path:
+        return Path(self.pasta_do_jogo) / "client.exe"
 
     def validate(self) -> list[str]:
         problemas: list[str] = []
-        if not Path(self.client_bat).exists():
-            problemas.append(f"Client.bat não encontrado em: {self.client_bat}")
+        if not self.caminho_do_client_exe().exists():
+            problemas.append(f"client.exe não encontrado na pasta: {self.pasta_do_jogo}")
         if not self.enabled_accounts():
             problemas.append("Nenhuma conta ativa.")
         for conta in self.enabled_accounts():
             problemas += conta.validate()
+
+        # No modo de macro individual, os seguidores também precisam ter ao
+        # menos uma tecla configurada; a macro do líder não serve de fallback.
+        por_login = {c.login: c for c in self.accounts if c.login}
+        for lider in self.enabled_accounts():
+            app = lider.settings.app
+            if (not app.enabled or app.time_modo != "individual"
+                    or not app.time_logins
+                    or self.lider_do_time_do_app(lider.login)):
+                continue
+            for login in app.time_logins:
+                seguidor = por_login.get(login)
+                if (seguidor and seguidor.enabled
+                        and not seguidor.settings.app.passos_ativos):
+                    problemas.append(
+                        f"O time APP de '{lider.login}' usa macros individuais, "
+                        f"mas '{seguidor.login}' não tem nenhuma tecla na macro. "
+                        "Configure e salve a macro dessa conta antes de iniciar."
+                    )
 
         # Nick repetido faria DUAS contas disputarem a MESMA janela: o
         # reconhecimento é feito pelo nick, então dois iguais apontam para o
@@ -1888,21 +2154,33 @@ class BotConfig:
             # entrar nesta linha; o dataclass sozinho não basta.
             apagar_lixo_a_cada=max(0, int(dados.get("apagar_lixo_a_cada", 10) or 0)),
             apagaveis=normalizar_modelos(dados.get("apagaveis")),
+            cores_apagaveis=normalizar_cores(dados.get("cores_apagaveis")),
             espera_depois_do_tab_ms=max(
                 MINIMO_DE_ESPERA_DO_APP_MS,
                 int(dados.get("espera_depois_do_tab_ms", 1000) or 0)),
             travar_posicao=bool(dados.get("travar_posicao", True)),
-            shuffle_apos_n_voltas=max(
-                1, int(dados.get("shuffle_apos_n_voltas", 30) or 30)),
+            shuffle_apos_n_voltas=max(0, int(  # 0 = nunca; vazio = 30
+                dados.get("shuffle_apos_n_voltas") if dados.get("shuffle_apos_n_voltas") not in (None, "") else 30)),
             time_logins=normalizar_time_logins(dados.get("time_logins")),
             time_modo=normalizar_time_modo(dados.get("time_modo")),
             fada=bool(dados.get("fada", False)),
             cura_pedir_pct=normalizar_pct(
                 dados.get("cura_pedir_pct"), CURA_PEDIR_PCT_PADRAO),
-            cura_parar_pct=normalizar_pct(
-                dados.get("cura_parar_pct"), CURA_PARAR_PCT_PADRAO),
+            cura_parar_pct=normalizar_pct(dados.get("cura_parar_pct"), CURA_PARAR_PCT_PADRAO),
+            pocao_batalha_pct=max(0, min(99, int(dados.get("pocao_batalha_pct") or 0))),
+            cura_sem_parar=bool(dados.get("cura_sem_parar", False)),
+            posicao_perfeita=bool(dados.get("posicao_perfeita", False)),
+            mortes_para_parar=normalizar_mortes(dados.get("mortes_para_parar")),
+            raio_do_perimetro=normalizar_raio(dados.get("raio_do_perimetro")),
+            minimo_para_atacar=normalizar_minimo_para_atacar(
+                dados.get("minimo_para_atacar")),
+            derrubar_sozinho=bool(dados.get("derrubar_sozinho", False)),
+            so_revidar_sem_fada=bool(dados.get("so_revidar_sem_fada", False)),
             _base_pos_x=int(dados.get("_base_pos_x", 0) or 0),
             _base_pos_y=int(dados.get("_base_pos_y", 0) or 0),
+            _posicao_fixa_x=coordenada_ou_none(dados.get("_posicao_fixa_x")),
+            _posicao_fixa_y=coordenada_ou_none(dados.get("_posicao_fixa_y")),
+            _posicao_fixa_lugar=str(dados.get("_posicao_fixa_lugar") or ""),
         )
         passos: list[AppStep] = []
         for bruto in (dados.get("steps") or [])[:PASSOS_DO_APP]:
@@ -1925,8 +2203,6 @@ class BotConfig:
         st = AccountSettings()
         if "mount_speed_pct" in dados:
             st.mount_speed_pct = int(dados["mount_speed_pct"])
-        if "accept_team_invites" in dados:
-            st.accept_team_invites = bool(dados["accept_team_invites"])
         # A CONTA DE RESET, com a migração das duas chaves de cave.
         #
         # LÊ DO BRUTO, e isso é obrigatório: os blocos `bc` e `hh` passam por
@@ -1937,20 +2213,6 @@ class BotConfig:
         # O BC GANHA quando as duas estão preenchidas com nicks diferentes: era
         # dele que `problema_do_reset` lia, então é o valor que o bot de fato
         # usava para vetar o farm e para travar a entrada.
-        # O TOTAL DE CLIQUES DA VENDA, migrado das duas chaves de cave. LÊ DO
-        # BRUTO pelo mesmo motivo do `reset_nick` (o `_filtra` descartaria), e
-        # o BC ganha o empate -- na conta do usuário os dois DIVERGIAM (BC 72,
-        # HH 24) e foi o do BC que ele apontou como o certo a promover.
-        if "sell_clicks" in dados:
-            st.sell_clicks = int(dados["sell_clicks"] or 24)
-        else:
-            for bloco in ("bc", "hh"):
-                antigo = ((dados.get(bloco) or {}).get("vendor")
-                          or {}).get("sell_clicks")
-                if antigo:
-                    st.sell_clicks = int(antigo)
-                    break
-
         if "reset_nick" in dados:
             st.reset_nick = str(dados["reset_nick"] or "").strip()
         else:
@@ -1977,8 +2239,6 @@ class BotConfig:
                 st.pet.feed_every_minutes)
         if "potions" in dados:
             st.potions = PotionConfig(**cls._filtra(PotionConfig, dados["potions"]))
-        if "bags" in dados:
-            st.bags = BagConfig(**cls._filtra(BagConfig, dados["bags"]))
         if "app" in dados:
             st.app = cls._app_from_dict(dados["app"])
 
@@ -2010,11 +2270,24 @@ class BotConfig:
         bruto_hh = dados.get("hh", {})
         hh = HHConfig(**cls._filtra(HHConfig, bruto_hh))
         hh.modo_do_reset = normalizar_modo_do_reset(hh.modo_do_reset)
+        hh.cura_abaixo_pct, hh.cura_ate_pct = normalizar_cura_entre_bosses(
+            hh.cura_abaixo_pct, hh.cura_ate_pct)
         if "route" in bruto_hh:
             hh.route = HHRoute(**cls._filtra(HHRoute, bruto_hh["route"]))
         if "vendor" in bruto_hh:
             hh.vendor = HHVendor(**cls._filtra(HHVendor, bruto_hh["vendor"]))
         st.hh = hh
+
+        # --- PCP (Purple Cloud Palace) ---
+        # Mesma armadilha da HH: o que não é LIDO aqui volta ao padrão.
+        st.pcp = PCPConfig(**cls._filtra(PCPConfig, dados.get("pcp", {})))
+        st.pcp.lista_dado = nomes_de_loot_em_png(st.pcp.lista_dado)
+        st.hollow = HollowConfig(**cls._filtra(HollowConfig, dados.get("hollow", {})))
+        st.cwc = CwcConfig(**cls._filtra(CwcConfig, dados.get("cwc", {})))
+        st.fada_livre = normalizar_fada_livre(
+            FadaLivreConfig(**cls._filtra(FadaLivreConfig, dados.get("fada_livre", {}))))
+        damage = opcoes_do_damage.DamageConfig
+        st.damage = opcoes_do_damage.normalizar(damage(**cls._filtra(damage, dados.get("damage", {}))))
 
         # --- MIGRAÇÃO das versões 1 e 2 ---
         # Antes, combate/rota/venda/time viviam soltos no mesmo nível. Aqui o que
@@ -2022,9 +2295,8 @@ class BotConfig:
         antigo_combate = dados.get("combat", {})
         if antigo_combate:
             for origem, destino in (
-                ("boss_name", "boss_name"), ("attack_delay", "attack_delay"),
+                ("attack_delay", "attack_delay"),
                 ("max_fight_seconds", "max_fight_seconds"),
-                ("heal_before_second_phase", "heal_before_second_phase"),
                 ("aoe_until_mana_pct", "aoe_until_mana_pct"),
             ):
                 if origem in antigo_combate:
@@ -2056,11 +2328,6 @@ class BotConfig:
         antiga_venda = dados.get("vendor", {})
         if antiga_venda:
             v = cls._filtra(BCVendor, antiga_venda)
-            if "sell_clicks_per_pass" in antiga_venda and not st.sell_clicks:
-                # v1/v2: o total morava na venda. Vai para o personagem, que é
-                # onde o campo mora agora.
-                st.sell_clicks = int(antiga_venda["sell_clicks_per_pass"])
-            v.pop("sell_clicks", None)
             bc.vendor = BCVendor(**v)
 
         antigo_time = dados.get("team_reset", {})
@@ -2076,12 +2343,18 @@ class BotConfig:
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> BotConfig:
         cfg = cls()
-        for chave in ("version", "client_bat", "launch_delay",
+        for chave in ("version",
                       "dc_confirm_seconds", "relogin_backoff_cap",
-                      "minimize_clients", "resolution",
-                      "reuse_login_screen_clients", "idioma"):
+                      "minimize_clients",
+                      "reuse_login_screen_clients", "fps_60", "fps_60_fundo",
+                      "fps_30_horario", "fps_30_inicio", "fps_30_fim",
+                      "pet_fix_1", "pet_fix_2", "pet_fix_3", "idioma"):
             if chave in raw:
                 setattr(cfg, chave, raw[chave])
+        # Config de antes de 07/10/2026 guardava o caminho do `Client.bat`.
+        caminho = raw.get("pasta_do_jogo") or raw.get("client_bat")
+        if caminho:
+            cfg.pasta_do_jogo = pasta_do_jogo(caminho)
 
         # Config v1 tinha teclas/combate/rota/venda GLOBAIS. Nesse caso cada
         # conta herda aquilo como ponto de partida.
@@ -2125,7 +2398,6 @@ class BotConfig:
 
         # SÓ AQUI, com TODAS as contas construídas: esta migração é a única que
         # olha uma conta a partir de OUTRA.
-        cls._migrar_reset_de_time(cfg)
 
         # O objeto em memória é sempre da versão atual: acabou de passar por
         # todas as migrações. Deixar o número antigo aqui faria o arquivo gravado
@@ -2134,51 +2406,6 @@ class BotConfig:
         cfg.version = CONFIG_VERSION
         return cfg
 
-    @staticmethod
-    def _migrar_reset_de_time(cfg: BotConfig) -> None:
-        """Liga a flag de reset na conta que o `reset_nick` já apontava.
-
-        =================================================================
-        POR QUE ISTO EXISTE
-        =================================================================
-
-        O `reset_nick` era um campo de TEXTO LIVRE e virou uma lista fechada,
-        montada a partir de quem tem `accept_team_invites`. Sem esta migração,
-        todo arquivo já gravado em que o nick foi digitado à mão -- e a flag
-        ficou desmarcada, o que era perfeitamente possível -- viraria um reset
-        órfão na primeira abertura, e o usuário teria que refazer à mão uma
-        configuração que ele já tinha feito.
-
-        =================================================================
-        O QUE ELA PODE E O QUE ELA NÃO PODE FAZER
-        =================================================================
-
-        LIGAR A FLAG NÃO INVENTA INTENÇÃO. Quem escreveu aquele nick já
-        declarou que aquela conta é o reseter; a flag é a mesma declaração dita
-        de outro jeito. Não há palpite envolvido.
-
-        MEXER NUMA CONTA QUE FARMA INVENTARIA. Se o nick aponta para uma conta
-        com farm de cave ou modo APP ligado, ligar a flag seria eu decidindo
-        ela deve parar de farmar -- e essa decisão não é minha. Nesse caso a
-        migração não toca em nada e o caso cai em `problema_do_reset`, que veta
-        o BC daquela conta com a mensagem exata e deixa a escolha com quem
-        configura.
-
-        Também não inventa quando o nick não bate com conta nenhuma (reseter em
-        outra máquina, ou nick digitado errado): não há o que ligar.
-        """
-        for conta in cfg.accounts:
-            nick = conta.settings.reset_nick.strip()
-            if not nick:
-                continue
-            reseter = cfg.account_by_nick(nick)
-            if reseter is None or reseter is conta:
-                continue
-            if reseter.settings.accept_team_invites:
-                continue                       # já estava marcado
-            if reseter.farms or reseter.settings.app.enabled:
-                continue                       # conta suja: não é minha decisão
-            reseter.settings.accept_team_invites = True
 
 
 def find_config(explicit: str | None = None) -> Path:

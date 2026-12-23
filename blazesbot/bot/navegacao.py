@@ -47,18 +47,22 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-from ..core import diario
+from ..core import diario, espera, trilha
 from ..core import pet as pet_core
-from ..core.rota import distancia, houve_rollback, vizinhos_na_rota
+from ..core.coords import ANCHOR_THRESHOLD, TEMPLATE_ANCHORS
+from ..core.posicao import PosicaoSemPico
+from ..core.rota import distancia, houve_rollback, tolerancia_da_rota, vizinhos_na_rota
+from ..core.vision import capture_window, find_template
 from ..core.zones import (
     MAP_DISTANCE_THRESHOLD,
     coord_para_pixel_do_mapa,
     coord_para_pixel_do_minimapa,
     destino_do_clique,
     distancia_linear,
+    ponto_de_mira,
     zona_do_local,
 )
-from . import hotbar
+from . import caminho_do_jogo, hotbar, retorno_ao_spot, zoom_do_minimapa
 from .congelamento import VigiaDoCongelamento
 from .context import BotContext, Disconnected
 from .velocidade import SkillDeVelocidade
@@ -101,9 +105,14 @@ INTERVALO_RECLIQUE = 1.1
 # Clicar ANTES de chegar é o ponto todo: se o bot esperasse a chegada, o
 # personagem frearia entre trechos, e são 70+ trechos num caminho de cave.
 MARGEM_RECLIQUE = 2.0
-# Intervalo de leitura de posição. É o que define quanto tempo o personagem fica
-# parado depois de chegar, antes de o bot mandar ele para o próximo ponto.
-POLL_MOVIMENTO = 0.22
+# TETO da leitura; a espera vai até o próximo evento (docs/decisoes/navegacao.md, 30/10/2026)
+POLL_MOVIMENTO = 0.6
+VELOCIDADE_MAXIMA_MEDIDA = 15.0  # u/s; teto medido 30/10/2026 (BC máx 15,0, HH 13,1)
+PISO_DA_LEITURA = 0.05  # 0,75 u a 15 u/s; tolerância < 1 lê só a cada POLL (decisoes, 30/10)
+
+# TETO da pergunta pelo painel Surroundings (era 0,5 s fixos; 13/10/2026).
+TETO_DO_PAINEL_DE_ARREDORES = 1.0
+PASSO_DO_PAINEL_DE_ARREDORES = 0.1
 # Tolerância dos waypoints de rota. Waypoint de rota não é destino: é só uma
 # indicação de por onde passar, e exigir 3 unidades custava um ciclo de correção
 # inteiro em cada um. Destino de verdade (o boss) continua com tolerância curta.
@@ -162,6 +171,11 @@ SEGUNDOS_PARADO_DE_VERDADE = 1.5
 # unidade cobre o ruído do arredondamento da coordenada (o jogo guarda float e o
 # bot divide por 20), sem deixar passar movimento real.
 RUIDO_DA_POSICAO = 1.0
+
+# PAROU NA ROTA -> RE-CLICA JÁ, sem esperar o `INTERVALO_RECLIQUE` (31/10/2026). Montado,
+# o trecho mais lento medido na BC é ~8 u/s (1 u em 0,125 s); o dobro disso é parada.
+RECLICAR_AO_PARAR = True
+PARADO_PARA_RECLICAR = 0.25
 
 # Prazo para alcançar CADA candidato da manobra de destravamento.
 #
@@ -375,7 +389,7 @@ PASSO_AO_ENTRAR_NA_CAVE = 3
 # Depois de quantos ciclos sem montar o portao para de insistir MUDO e vai
 # PROCURAR A CAUSA -- e, quando a causa tem tratamento, tira ela do caminho.
 #
-# MEDIDO EM 31/08/2026 (run `db7ebdace7`, conta `creubo`): 1465 segundos, 62
+# MEDIDO EM 31/08/2026 (run `db7ebdace7`, conta `conta01`): 1465 segundos, 62
 # ciclos e 453 toques na tecla sem UMA leitura que dissesse se o personagem
 # estava em batalha, morto ou com vida. "Continuo insistindo" 62 vezes nao e
 # diagnostico -- e a mesma frase 62 vezes.
@@ -554,6 +568,9 @@ class Navigator:
         # "NAO DESTRAVEI em 60s: 9 morte(s), 8 TAB, 176 golpes".
         self.destravar_o_combate: Callable[[str], bool] | None = None
         self.matar_quando_o_trajeto_trava: Callable[[str], bool] | None = None
+        # Poção/aborto por HP no trajeto e a skill de velocidade. A HH desliga os dois
+        # na SAÍDA: 25 u a pé; a skill de lá ficava em recarga no trecho 1 seguinte.
+        self.cuidar_da_vida_no_trajeto = self.usar_velocidade = True
         # CONGELAMENTO: vigia próprio, NASCE DESLIGADO -- só a HH liga. §23/§36.
         self.congelamento = VigiaDoCongelamento(
             ctx, lambda: self.ensure_dismounted(permitir_em_batalha=True),
@@ -585,16 +602,39 @@ class Navigator:
         self._candidatos_que_falharam: set[int] = set()
         self._retrocesso_bloqueado = False
         self._indice_do_retrocesso = -1
+        self._posicao = PosicaoSemPico(lambda: self.ctx.memory.position(), lambda s: self.ctx.tick(s))
 
     # ==================================================================
     # Leitura de estado
     # ==================================================================
 
     def position(self) -> tuple[int, int] | None:
-        return self.ctx.memory.position()
+        return self._posicao.ler()
 
     def location_name(self) -> str | None:
-        return self.ctx.memory.location()
+        return caminho_do_jogo.nome_do_lugar(self.ctx)  # o da memória fica preso
+
+    def _pontos_do_painel(
+            self, reserva: bool = True) -> dict[str, tuple[int, int]] | None:
+        """Campo de busca e 1º resultado do painel Surroundings, pela janela
+        (o jogador move o painel; 13/10/2026). Sem captura: os pontos fixos
+        de antes, ou None com `reserva=False` ("está VISTO aberto?"). Com
+        captura e sem achar: None -- não clica no escuro."""
+        ctx = self.ctx
+        c = ctx.coords
+        nome, deslocamentos = TEMPLATE_ANCHORS["surroundings"]
+        template = ctx.templates.load(nome)
+        quadro = capture_window(ctx.hwnd) if template is not None else None
+        if quadro is None:
+            if not reserva:
+                return None
+            return {"search_field": c.surroundings_input,
+                    "first_result": c.surroundings_first_link}
+        base = find_template(quadro, template, threshold=ANCHOR_THRESHOLD)
+        if base is None:
+            return None
+        return {n: (base[0] + dx, base[1] + dy)
+                for n, (dx, dy) in deslocamentos.items()}
 
     def wait_until_still(self, max_seconds: float = 20.0,
                          destino: tuple[int, int] | None = None,
@@ -650,6 +690,8 @@ class Navigator:
         memória. Sem esse nome não há como converter coordenada em pixel, e a
         função recusa em vez de clicar em lugar errado.
         """
+        if (pelo_mapa_grande := retorno_ao_spot.pelo_navigator(self, alvo)) is not None:
+            return pelo_mapa_grande  # interruptor MAPA_GRANDE_NO_NAVIGATOR
         ctx = self.ctx
         local = self.location_name()
         zona = zona_do_local(local)
@@ -766,6 +808,7 @@ class Navigator:
         self,
         rota: tuple,
         tras_primeiro: bool = False,
+        apos_rollback: bool = False,
     ) -> int | None:
         """Personagem travado na cave: reentra na rota por um waypoint vizinho.
 
@@ -914,7 +957,12 @@ class Navigator:
                 atual)
             return None
 
+        # DEPOIS DO ROLLBACK NÃO É TRAVADA (S07-04 da auditoria, 30/09/2026): o
+        # rollback já gravou o evento dele, e contar "travado-na-cave" misturava
+        # as duas séries no diagnóstico (`tools/relatorio_da_rota.py`).
         ctx.log.warning(
+            "Destravando depois do rollback em %s. Vizinhos imediatos: %s%s"
+            if apos_rollback else
             "Navegação travada em %s. Vizinhos imediatos: %s%s",
             atual,
             " -> ".join(
@@ -923,11 +971,12 @@ class Navigator:
                 for i in candidatos),
             f" (sem candidato atrás: {motivo_sem_tras})" if motivo_sem_tras else "",
         )
-        diario.registrar_evento(
-            ctx.account_login, "travado-na-cave",
-            f"vizinhos {[i + 1 for i in candidatos]}",
-            atual, ctx.memory.location(),
-        )
+        if not apos_rollback:
+            diario.registrar_evento(
+                ctx.account_login, "travado-na-cave",
+                f"vizinhos {[i + 1 for i in candidatos]}",
+                atual, ctx.memory.location(),
+            )
 
         # O TETO DO USUÁRIO VALE DENTRO DA MANOBRA (27/09/2026, achado A7).
         # São até 9 candidatos x 2 passadas x 4 s, e `TETO_PRESO_NO_MESMO_PONTO`
@@ -999,7 +1048,7 @@ class Navigator:
         # UM clique só: no minimapa cada clique é uma ORDEM DE ANDAR, e a
         # rajada calcularia os seguintes de uma posição que o personagem já
         # deixou. Ver `inputs.right_click`.
-        ctx.right_click(pixel, repetir=False)
+        ctx.right_click(pixel, repetir=False, andar=True)
         fim = time.time() + SEGUNDOS_POR_CLIQUE_CIRCULO
         while time.time() < fim:
             ctx.raise_if_stopped()
@@ -1020,10 +1069,8 @@ class Navigator:
     ) -> bool:
         """Anda até uma coordenada.
 
-        Escolhe o meio de transporte pela distância: mapa-múndi para longe,
-        minimapa para perto. O trecho de minimapa usa o mesmo laço contínuo do
-        `follow_path`, com um waypoint só -- não existe motivo para o
-        deslocamento curto ser mais lento que o caminho da cave.
+        Fora da cave, primeiro pelo caminho do jogo, pela memória
+        (`caminho_do_jogo.no_goto`); reserva: mapa-múndi longe, minimapa perto.
 
         `usar_mapa=False` para DENTRO de instância: o mapa-múndi não serve ali
         (a cave não é uma região do mapa), e tentar custa abrir e fechar a tela.
@@ -1039,6 +1086,8 @@ class Navigator:
         if distancia_linear(atual, alvo) <= tolerance:
             return True
 
+        if usar_mapa and caminho_do_jogo.no_goto(self, alvo, tolerance, limite):
+            return True
         # O portão da montaria NÃO fica aqui. Ele fica dentro de `_mover_pelo_mapa`
         # e de `follow_path`, que são quem realmente clica -- assim vale para
         # qualquer chamador futuro, e não duplica a linha de log em cada trecho.
@@ -1119,14 +1168,14 @@ class Navigator:
         # A CONTA MORA NO `core` (`Memory.vida_pct`), e não aqui: "quanta vida
         # eu tenho" é pergunta sobre o JOGO, e o ecossistema APP faz a mesma.
         pct = m.vida_pct()
-        if pct is not None:
+        if pct is not None and self.cuidar_da_vida_no_trajeto:
             if pct <= p.emergency_pct:
                 return f"HP crítico ({pct:.0f}%) durante o deslocamento"
             # Usa o limiar de BATALHA, e não o normal, porque atravessar a cave
             # com o trem de mobs atrás É estar em luta. Isso é uma escolha de
             # LIMIAR (um número da configuração), não uma leitura da flag de
             # combate -- ela não existe mais em decisão nenhuma do bot.
-            if pct <= p.battle_hp_pct and agora - quando["pocao"] >= INTERVALO_PARADA_POCAO:
+            if pct <= ctx.account.limiar_de_hp_em_batalha() and agora - quando["pocao"] >= INTERVALO_PARADA_POCAO:
                 quando["pocao"] = agora
                 self._parada_para_pocao(pct)
 
@@ -1198,14 +1247,19 @@ class Navigator:
             destino que ficou para trás;
           * a skill de velocidade da montaria, acionada só aqui dentro.
         """
-        return self.follow_path(
-            [wp.pos for wp in rota],
-            max_seconds=max_seconds,
-            rota=rota,
-            dentro_da_cave=True,
-            comecar_em=comecar_em,
-            ao_chegar=ao_chegar,
-        )
+        # POR CAVE: `TOLERANCIA_DA_ROTA` do mapa injetado (bc/hh/pcp), ou a da
+        # vez no A/B; mapa sem ela fica no `TOLERANCIA_ROTA` comum.
+        tol = tolerancia_da_rota(self.mapa, TOLERANCIA_ROTA)
+        with trilha.gravando(self.ctx, self.mapa, rota, comecar_em, TRICKY_TOLERANCE, tol):
+            return self.follow_path(
+                [wp.pos for wp in rota],
+                tolerance=tol,
+                max_seconds=max_seconds,
+                rota=rota,
+                dentro_da_cave=True,
+                comecar_em=comecar_em,
+                ao_chegar=ao_chegar,
+            )
 
     def follow_path(
         self,
@@ -1231,11 +1285,8 @@ class Navigator:
         pode cruzar dois ou três waypoints numa leitura, e um ponto que exige
         parada não pode ser pulado por causa da velocidade da montaria.
 
-        O laço é único para o caminho inteiro, em vez de um `goto` por waypoint.
-        É essa diferença que dá fluidez: quando o personagem alcança um ponto, o
-        clique do ponto seguinte sai na leitura seguinte (~0,12 s) e ele nem
-        chega a frear. Antes, cada waypoint pagava ~1,5 s para confirmar "parou"
-        mais outra espera para o clique seguinte.
+        Laço único para o caminho inteiro (não um `goto` por waypoint): o clique
+        do ponto seguinte sai na leitura seguinte, calculada (`POLL_MOVIMENTO`).
 
         Waypoints marcados como problemáticos na configuração recebem tolerância
         maior: são pontos onde a geometria faz o personagem encostar e a
@@ -1306,6 +1357,7 @@ class Navigator:
         travas = 0
         alvo_anterior: tuple[int, int] | None = None
         destino_clicado: tuple[float, float] | None = None
+        destino_antigo: tuple[float, float] | None = None   # ver a espera, no fim
         ultimo_clique = 0.0
         melhor_distancia = float("inf")
         ultimo_progresso = time.time()
@@ -1322,8 +1374,9 @@ class Navigator:
         manobras_de_parado = 0
         # Desde quando estou preso no MESMO waypoint sem manobra que resolva.
         # Zerado por avanço de índice e por qualquer trabalho útil (matar mob).
-        preso_desde = 0.0
+        preso_desde, luta_recusada = 0.0, False  # recusada: só mato de novo após a flag baixar
 
+        zoom_do_minimapa.padronizar(ctx)  # ~5 trajetos por run, 0,175 s cada
         ctx.log.info("Percorrendo %s waypoints (tolerância %s, teto %.0fs)%s%s",
                      total, tolerance, max_seconds,
                      "" if montado else " | COMEÇANDO A PÉ (montaria indisponível)",
@@ -1332,7 +1385,10 @@ class Navigator:
 
         while time.time() < limite:
             ctx.raise_if_stopped()
-            atual = self.position()
+            if parou_o_jogo := self.congelamento.esperar_o_cliente():
+                limite += parou_o_jogo
+                ultimo_progresso, parado_desde, preso_desde, alvo_anterior = time.time(), 0.0, 0.0, None
+            lido_em, atual = time.time(), self.position()
             if atual is None:
                 raise Disconnected("posição ilegível durante o trajeto")
 
@@ -1349,8 +1405,10 @@ class Navigator:
             # A ÚNICA skill que funciona montado. Fica aqui, no laço de
             # deslocamento, porque é o único lugar do bot que sabe que o
             # personagem está andando -- e ela só vale a pena andando.
-            if dentro_da_cave:
-                self.velocidade.usar_se_puder(True, andando_desde)
+            # A TECLA CANCELA O MOVIMENTO (31/10/2026: 7 de 9 trechos com a skill
+            # ~1 s mais lentos): a ordem de andar sai de novo nesta mesma volta.
+            if dentro_da_cave and self.usar_velocidade and self.velocidade.usar_se_puder(True, andando_desde):
+                alvo_anterior = None
 
             # CONGELAMENTO, antes do rollback de propósito: rollback é mudar de
             # lugar, congelamento é não mudar. §23.
@@ -1368,7 +1426,7 @@ class Navigator:
                     # A leitura pode ter pego o personagem NO MEIO do "pulo" do
                     # lag -- a posição ainda se move. RECONFIRMA ANTES de avisar
                     # e de agir: até 27/09/2026 a releitura depois do tick não
-                    # decidia nada, e 410 de 505 rollbacks da creubo já não
+                    # decidia nada, e 410 de 505 rollbacks da conta01 já não
                     # existiam 0,25 s depois (1.382 s de manobra num dia, contra
                     # 74 s dos que se sustentaram). Achado A6 da auditoria.
                     ctx.tick(0.25)
@@ -1394,7 +1452,7 @@ class Navigator:
                     # o comprovadamente andável. Nos outros gatilhos a frente vem
                     # primeiro.
                     alcancado = self.destravar_pelos_vizinhos(
-                        rota, tras_primeiro=True)
+                        rota, tras_primeiro=True, apos_rollback=True)
                     if alcancado is not None:
                         indice = alcancado
                         travas = 0
@@ -1417,9 +1475,7 @@ class Navigator:
             # Só dentro da cave, e só quando existe rota: fora dela não há
             # waypoints para escolher.
             if rota is not None:
-                if (ultima_posicao is not None
-                        and distancia_linear(atual, ultima_posicao)
-                        <= RUIDO_DA_POSICAO):
+                if ultima_posicao is not None and distancia_linear(atual, ultima_posicao) <= RUIDO_DA_POSICAO:
                     if parado_desde == 0.0:
                         parado_desde = time.time()
                     elif (time.time() - parado_desde >= SEGUNDOS_PARADO_DE_VERDADE
@@ -1518,6 +1574,29 @@ class Navigator:
                     return True
 
             alvo = caminho[indice]
+
+            # EM BATALHA E A PÉ, SE MATA -- se esta cave quiser (o gancho é da
+            # HH; no BC os mobs são para ignorar). O jogo prende o personagem em
+            # combate: clicar o minimapa contra isso dá `Failed to auto-path`
+            # (log de 04/09). NÃO ESPERA FICAR SEM PROGRESSO (25/10/2026,
+            # usuário): *"caso volte a entrar em batalha e não está montado,
+            # volta a atacar, o importante é não deixar o personagem morrer"*.
+            # Matar zera o relógio de "preso". Montado corre, desmontado luta
+            # (`docs/decisoes/navegacao.md`). `in_battle() is True`: ilegível
+            # não bate; `is_mounted()` sem `is True`: "não sei" luta.
+            luta_recusada = luta_recusada and ctx.memory.in_battle() is True
+            if (self.matar_quando_o_trajeto_trava is not None and not luta_recusada
+                    and ctx.memory.in_battle() is True and not ctx.memory.is_mounted()):
+                ctx.log.info(
+                    "Indo para %s, EM BATALHA e A PÉ: matando até sair antes "
+                    "de seguir andando.", alvo)
+                resolveu = self.matar_quando_o_trajeto_trava(f"andar até {alvo}")
+                # True ainda em batalha = recusou (fora da HH): ando (eram 202 voltas em 0,25 s).
+                luta_recusada = resolveu is True and ctx.memory.in_battle() is True
+                if not luta_recusada:
+                    preso_desde, ultimo_progresso, melhor_distancia, travas = 0.0, time.time(), float("inf"), 0
+                    continue
+
             distancia = distancia_linear(atual, alvo)
             agora = time.time()
 
@@ -1531,21 +1610,24 @@ class Navigator:
             #   * o personagem está chegando no fim do trecho já clicado;
             #   * passou o intervalo de segurança sem clique nenhum (cobre o caso
             #     de o clique ter sido engolido pelo cliente).
-            fim_do_trecho = (
-                destino_clicado is not None
-                and distancia_linear(atual, destino_clicado) <= MARGEM_RECLIQUE
-            )
-            if (alvo != alvo_anterior or fim_do_trecho
+            fim_do_trecho = (destino_clicado is not None
+                             and distancia_linear(atual, destino_clicado) <= MARGEM_RECLIQUE)
+            parou = (RECLICAR_AO_PARAR and parado_desde > ultimo_clique
+                     and agora - parado_desde >= PARADO_PARA_RECLICAR)
+            if (alvo != alvo_anterior or fim_do_trecho or parou
                     or agora - ultimo_clique >= INTERVALO_RECLIQUE):
-                ponto = coord_para_pixel_do_minimapa(
-                    atual, alvo, ctx.coords.minimap_center
-                )
+                mira = ponto_de_mira(atual, caminho, indice)
+                ponto = coord_para_pixel_do_minimapa(atual, mira, ctx.coords.minimap_center)
                 # UM clique só. Este é o clique de andar da rota inteira: a
                 # rajada aqui move o destino a cada repetição, porque o ponto
                 # foi calculado a partir de `atual` e o personagem sai do lugar
                 # entre um clique e o seguinte.
-                ctx.right_click(ponto, repetir=False)
-                destino_clicado = destino_do_clique(atual, alvo)
+                ctx.right_click(ponto, repetir=False, andar=True)
+                destino_antigo = (destino_clicado if alvo_anterior is not None
+                                  and alvo != alvo_anterior else None)
+                destino_clicado = destino_do_clique(atual, mira)
+                trilha.evento(ctx, "clique", i=indice, x=atual[0], y=atual[1], alvo=alvo,
+                              parou=parou, dx=mira[0], dy=mira[1])
                 ultimo_clique = agora
                 alvo_anterior = alvo
 
@@ -1560,44 +1642,12 @@ class Navigator:
                     preso_desde = agora
                 ctx.log.debug(
                     "sem progresso indo para %s (waypoint %s/%s, distância "
-                    "%.0f) — relançando (%s)", alvo, indice + 1, total,
-                    distancia, travas,
+                    "%.0f, posição %s) — relançando (%s)", alvo, indice + 1, total,
+                    distancia, atual, travas,
                 )
 
-                # =======================================================
-                # EM BATALHA NÃO SE ANDA -- SE ESTA CAVE QUISER MATAR
-                # =======================================================
-                #
-                # O jogo prende o personagem em combate, e insistir no clique de
-                # minimapa contra isso é o que o log de 04/09 mostra: `Failed to
-                # auto-path` repetido enquanto os mobs batiam.
-                #
-                # QUEM DECIDE É O ECOSSISTEMA, e o gancho é PRÓPRIO -- não o do
-                # portão da montaria. Ver o bloco dos dois ganchos no
-                # `__init__`: na HH os mobs do caminho precisam morrer; no BC
-                # eles são para ignorar, e desmontar aqui viola a regra de nunca
-                # sair da montaria antes do waypoint dos Gun Witch.
-                #
-                # MATAR ZERA O RELÓGIO DE "PRESO": é trabalho útil, mesmo que o
-                # personagem não saia do lugar. O teto existe para insistência
-                # inútil, não para luta.
-                #
-                # MONTADO CORRE, DESMONTADO LUTA -- a montaria é escudo, e
-                # montado o jogo ignora a tecla de skill. Ver
-                # `docs/decisoes/navegacao.md`. `in_battle() is True`: ilegível
-                # não bate; `is_mounted()` sem `is True`: "não sei" luta.
-                if (self.matar_quando_o_trajeto_trava is not None
-                        and ctx.memory.in_battle() is True
-                        and not ctx.memory.is_mounted()):
-                    ctx.log.info(
-                        "Sem progresso indo para %s, EM BATALHA e A PÉ: o jogo "
-                        "prende o personagem em combate. Matando até sair, "
-                        "antes de tentar andar de novo.", alvo)
-                    self.matar_quando_o_trajeto_trava(f"andar até {alvo}")
-                    preso_desde = 0.0
-                    ultimo_progresso = time.time()
-                    travas = 0
-                    continue
+                # EM BATALHA A PÉ já foi tratado no topo da volta (mata antes
+                # de andar), então aqui é trava de verdade.
 
                 # TETO DA INSISTÊNCIA INÚTIL. Ver `TETO_PRESO_NO_MESMO_PONTO`.
                 if agora - preso_desde > TETO_PRESO_NO_MESMO_PONTO:
@@ -1617,22 +1667,9 @@ class Navigator:
                     return False
 
                 if rota is not None:
-                    # IR DIRETO para o relançar, SEM passo lateral (pedido do
-                    # usuário): o destravar antigo mexia o personagem 1-2u no
-                    # lugar -- e era exatamente isso que impedia o relançar de
-                    # disparar (o gatilho pedia posição estática, e o destravar
-                    # nunca deixava ela ficar parada): eram 190 s de destravar
-                    # em vão no Secret Altar. Agora, sem progresso é SÓ clique
-                    # nos waypoints mais próximos (a retomada de rota e o
-                    # círculo de offsets ficaram DESLIGADOS por decisão do
-                    # usuário; o código continua no repo para reuso futuro).
-                    # O deadlock que o `precisa_avancar` evitava (chegar num
-                    # waypoint de trás, a rota re-apontar para o mesmo alvo
-                    # intransponível, para sempre) agora é barrado pela TRAVA DO
-                    # RETROCESSO dentro da manobra: volta-se uma vez, e depois só
-                    # a frente é tentada até a rota avançar de verdade. Proibir o
-                    # retrocesso por completo custava caro -- de 20 chegadas
-                    # bem-sucedidas no log, 6 eram descartadas por serem de trás.
+                    # IR DIRETO para o relançar, SEM passo lateral (usuário); a
+                    # trava do retrocesso evita o deadlock. Porquê inteiro em
+                    # `docs/decisoes/navegacao.md`, "IR DIRETO para o relançar".
                     alcancado = self.destravar_pelos_vizinhos(rota)
                     if alcancado is None and USAR_CIRCULO_DE_OFFSETS:
                         from . import circulo_de_offsets
@@ -1676,21 +1713,8 @@ class Navigator:
                         )
                         return False
 
-                # NÃO zera `melhor_distancia`. Zerar aqui fazia o contador de
-                # travas NUNCA crescer, e com isso o teto nunca disparava:
-                #
-                #   `melhor_distancia = inf`  ->  próxima leitura: distancia < inf
-                #   ->  conta como progresso  ->  `travas = 0`
-                #
-                # O log mostrava o resultado: "sem progresso ... destravando 1"
-                # repetido de 5 em 5 segundos, quarenta segundos seguidos, sempre
-                # 1. O bot insistia para sempre em vez de concluir que estava
-                # travado de verdade e devolver o controle.
-                #
-                # Zerar é certo quando o ALVO muda (rollback, retomada) -- ali a
-                # distância anterior não vale mais. Aqui o alvo é o mesmo, então o
-                # que vale é a distância de agora: progresso passa a significar
-                # "ficou mais perto do que já estava".
+                # NÃO zera `melhor_distancia` (o contador de travas nunca cresceria);
+                # porquê em `docs/decisoes/navegacao.md`, "melhor_distancia".
                 melhor_distancia = distancia
                 ultimo_progresso = time.time()
                 # Força clique novo ao voltar: o relançar (ou o círculo) mexeu na
@@ -1714,7 +1738,19 @@ class Navigator:
                     parado_desde = 0.0
                     ultima_posicao = None
 
-            ctx.tick(POLL_MOVIMENTO)
+            folga = distancia - tolerancias[indice]  # ver `POLL_MOVIMENTO`
+            if destino_clicado is not None:
+                folga = min(folga, distancia_linear(atual, destino_clicado) - MARGEM_RECLIQUE)
+            # A TROCA DE WAYPOINT QUE O JOGO IGNORA (trilha, 31/10/2026) deixa o
+            # personagem parado no destino ANTIGO: ler quando ele chegaria lá, e o
+            # `parou` re-clica 0,25 s depois -- sem clique extra se a troca pegou.
+            if destino_antigo is not None:
+                folga = min(folga, distancia_linear(atual, destino_antigo) - MARGEM_RECLIQUE)
+            ctx.tick(max(PISO_DA_LEITURA if tolerancias[indice] >= 1 else POLL_MOVIMENTO, min(
+                POLL_MOVIMENTO, folga / VELOCIDADE_MAXIMA_MEDIDA - (time.time() - lido_em),
+                ultimo_clique + INTERVALO_RECLIQUE - time.time(),
+                parado_desde + PARADO_PARA_RECLICAR - time.time()
+                if RECLICAR_AO_PARAR and parado_desde > ultimo_clique else POLL_MOVIMENTO)))
 
         ctx.log.warning(
             "Tempo esgotado no trajeto: cheguei ao waypoint %s de %s em %.0fs%s",
@@ -1757,9 +1793,28 @@ class Navigator:
             ctx.raise_if_stopped()
             ctx.log.info("Surroundings: buscando %r (tentativa %s)", texto, tentativa)
 
-            ctx.click(c.surroundings_button)
-            ctx.tick(0.5)
-            ctx.click(c.surroundings_input)
+            # O botão é LIGA/DESLIGA: com o painel já aberto (a volta anterior
+            # não o achou a tempo), clicar de novo o fecharia.
+            if self._pontos_do_painel(reserva=False) is None:
+                ctx.click(c.surroundings_button)
+            # PERGUNTA até o painel aparecer, em vez dos 0,5 s fixos de antes;
+            # sem captura a pergunta responde na hora (pontos de reserva).
+            achado: dict = {}
+
+            def painel_na_tela() -> bool:
+                achado["painel"] = self._pontos_do_painel()
+                return achado["painel"] is not None
+
+            espera.ate(painel_na_tela, ctx=ctx,
+                       teto=TETO_DO_PAINEL_DE_ARREDORES,
+                       passo=PASSO_DO_PAINEL_DE_ARREDORES,
+                       o_que="painel_de_arredores")
+            painel = achado.get("painel")
+            if painel is None:
+                ctx.log.warning("Surroundings: o painel não apareceu na tela; "
+                                "não clico no escuro")
+                continue
+            ctx.click(painel["search_field"])
             ctx.tick(0.2)
             ctx.input.clear_field(16)
             ctx.tick(0.15)
@@ -1782,7 +1837,7 @@ class Navigator:
                 if expected is None:
                     expected = tuple(info["coords"])  # type: ignore[arg-type]
 
-            ctx.click(c.surroundings_first_link)
+            ctx.click(painel["first_result"])
             ctx.tick(0.5)
             ctx.click(c.surroundings_button)   # fecha o painel
             ctx.tick(0.25)
@@ -2145,7 +2200,7 @@ class Navigator:
         ctx = self.ctx
         # A COMIDA DO PET PRIMEIRO: montar dentro da janela dela cancela o item.
         pet_core.esperar_a_comida(ctx, "remontar")
-        if not ctx.settings.keys.mount:
+        if not ctx.settings.keys.mount or not self._exigir_montaria:
             return
 
         if ctx.memory.is_mounted():
@@ -2270,8 +2325,8 @@ class Navigator:
             # tecla, apertar agora DESMONTARIA o personagem em vez de montar.
             if self._pode_tocar_na_montaria():
                 self._tocar_na_montaria()
-            ctx.tick(1.0)
-            if ctx.memory.is_mounted():
+            # Pergunta a cada 0,25 s (era tick(1.0) cego; ~5 montagens/run na HH, 07/11/2026).
+            if any(ctx.tick(0.25) or ctx.memory.is_mounted() for _ in range(4)):
                 ctx.log.debug("Montaria ativa (%s%% de velocidade)",
                               ctx.settings.mount_speed_pct)
                 return True

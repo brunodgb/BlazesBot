@@ -6,7 +6,7 @@ a mesma no jogo inteiro. Aqui fica o que é DESTA rota:
     como VOLTAR para a cidade    pedra de retorno ou token de guilda
     quem é o vendedor            o Rich Man, achado pelo painel de arredores
     o que comprar                os suprimentos que a run da BC consome
-    quando ir                    `precisa_ir_vender`, pela bolsa
+    quando ir                    a cada N runs (`runs_before_selling`)
 
 A HH não precisa de nada disso: o `Roaming Apothecary` fica do lado de fora da
 cave, a poucos passos da porta.
@@ -16,31 +16,75 @@ rotina da BC e os testes já falam essa língua.
 """
 from __future__ import annotations
 
+import math
 import time
 
+import cv2
+
 from ...core import diario
+from ...core.coords import ANCHOR_THRESHOLD
+from ...core.lugares import ALCANCE_DO_RICH_MAN, POSICAO_DO_RICH_MAN
 from ...core.vision import capture_window, find_template, frame_is_blank
+from .. import caminho_do_jogo, compra_pela_memoria, dialogo_pela_memoria
 from ..context import Disconnected
+from ..quests_do_dia import hoje
+from ..retorno_a_cidade import NOME_DA_PEDRA_DE_RETORNO
+from ..soul_bell import PONTO_DO_COURAGE_HERALD
+from ..venda_pela_memoria import VendaPelaMemoria, pode_vender_pela_memoria
 from ..vendedor import (
     CICLOS_DE_VENDA,
-    ESPERA_ENTRE_TENTATIVAS_DE_RETORNO,
     LIMIAR_DO_VENDEDOR,
     RAIO_DA_BUSCA_DO_VENDEDOR,
-    RECARGA_GUILD_TOKEN,
     SEGUNDOS_POR_TENTATIVA_NO_VENDEDOR,
     TEMPLATE_VENDEDOR,
-    TENTATIVAS_DA_PEDRA,
     TENTATIVAS_DE_ENCOSTAR_NO_VENDEDOR,
-    TENTATIVAS_DO_TOKEN,
     TOLERANCIA_DA_CAMINHADA_ATE_O_VENDEDOR,
     JanelaDeVenda,
 )
 
+# A ida ao Rich pelo caminho do jogo (`bot/caminho_do_jogo.py`). PERTO O
+# BASTANTE = o que o Surroundings já entrega: ele chega a ~8,6 u do ponto
+# ("Chegou em (165, -499), esperado (158, -494)", 12 de 12 idas da conta01 em
+# 16/11/2026) e o ajuste fino abaixo fecha o resto. TETO: montado o trajeto
+# leva ~10 s; a pé, 37,6 s (Igni003, medido); folga para o pior.
+PERTO_O_BASTANTE = 10.0
+TETO_PELO_CAMINHO_DO_JOGO = 45.0
 
-class VendorBC(JanelaDeVenda):
+# A COMPRA DA PEDRA DE RETORNO, pela tela (13/10/2026 -- o jogador move as
+# janelas). Recortes do print de 07/10/2026: o link "Purchase Item" casa 1,0 no
+# Rich e no máximo 0,44 nos diálogos sem ele; o ícone da pedra 1,0 na janela Buy
+# e no máximo 0,58 nos outros prints.
+LINK_DE_COMPRAR = "link_purchase_item.png"
+ICONE_DA_PEDRA_DE_RETORNO = "return_charm.png"
+# A grade de itens da janela Buy a partir do título "Buy": (à esquerda, abaixo,
+# largura, altura). Medida no mesmo print, com folga de meia célula.
+GRADE_DA_COMPRA = (115, 45, 230, 155)
+
+# A REDE DE TENTATIVAS (pedido do usuário, 17/10/2026): ciclo de venda que
+# falha não repete igual -- no log de um amigo, 10 ciclos idênticos e o mesmo
+# erro. Ciclos pares esquecem o ponto aprendido da espiral do Rich; ímpares a
+# partir do 3º afastam o personagem do ponto antes de voltar pelo painel de
+# arredores, para a chegada vir de outro lado. ponytail: o afastamento NÃO foi
+# medido -- só precisa tirar o personagem do ponto de verdade (o painel já
+# pousou até 7 unidades fora); se o log mostrar que nunca ajuda, sai.
+AFASTAMENTO_DO_VENDEDOR = 5
+
+# A QUEST DIÁRIA DA BC (usuário, 12/12/2026; `docs/REGRAS-DO-JOGO.md`): a 2601, no
+# Courage Herald, é matar o Blaze Skull Marshal, 1 vez por dia, e dá 10 Courage
+# Badge (5 runs de BC). Sem interruptor, por decisão do usuário: rodando BC, a conta
+# faz. Quem decide é a lista de quests do jogo.
+QUEST_DA_BC = 2601
+NPC_DA_QUEST_DA_BC = "Courage Herald"
+# A conta01 pegou a quest de (229, -504), a 6,3 u do NPC (escuta, 12/12/2026).
+PERTO_DO_COURAGE_HERALD = 6.0
+
+
+class VendorBC(VendaPelaMemoria, JanelaDeVenda):
     """A janela de venda de `bot/vendedor.py` mais o Rich Man."""
 
     NOME_DO_VENDEDOR = "Rich Man"
+    # Ver o interruptor em `JanelaDeVenda` (17/10/2026).
+    VARRER_O_VENDEDOR = True
 
     def __init__(self, ctx, navigator=None) -> None:
         """O navegador nasce com o MAPA DA BEWITCHER CAVE quando não vem pronto.
@@ -64,137 +108,17 @@ class VendorBC(JanelaDeVenda):
 
         return UIService(self.ctx, self.nav)
 
-    @property
-    def guild_token_disponivel(self) -> bool:
-        if not self.ctx.settings.keys.guild_token:
-            return False
-        if not self._guild_token_usado_em:
-            return True
-        return (time.time() - self._guild_token_usado_em) >= RECARGA_GUILD_TOKEN
-
-    @property
-    def minutos_de_recarga_do_token(self) -> float:
-        if not self._guild_token_usado_em:
-            return 0.0
-        falta = RECARGA_GUILD_TOKEN - (time.time() - self._guild_token_usado_em)
-        return max(0.0, falta) / 60.0
-
-    def voltar_para_a_cidade(self) -> bool:
-        """Teleporta para Stone City. Guild Token primeiro, pedra depois.
-
-        Os dois são ITENS, e item exige estar A PÉ: montado o jogo simplesmente
-        ignora a tecla, sem avisar. Era assim que o bot "usava" a pedra e
-        continuava no mesmo lugar.
-
-        Não confundir com o teleporte por NPC (Transport Fay), que funciona montado
-        -- ali é diálogo, não item.
-        """
-        ctx = self.ctx
-        k = ctx.settings.keys
-
-        from . import mapa_bc
-
-        if not self.nav.ensure_dismounted(timeout=6.0):
-            ctx.log.warning("Não desmontei; o item de retorno seria ignorado")
-
-        if not k.guild_token and not k.stone_charm:
-            ctx.log.warning(
-                "Nenhuma tecla de retorno configurada (Guild Token nem pedra); "
-                "não há como chegar a Stone City.")
-            return False
-
-        # =================================================================
-        # O DESTINO É CONFERIDO, NÃO PRESUMIDO
-        # =================================================================
-        #
-        # A versão anterior confirmava o teleporte pelo SALTO DE POSIÇÃO e
-        # devolvia True para qualquer salto -- inclusive um que caísse em outro
-        # lugar. E o retorno era IGNORADO pelo chamador (`self.voltar_para_a_
-        # cidade()` sem `if`). Fora de Stone City o `travel_to_vendor` procurava
-        # o Rich pelo painel de arredores, não achava, e o personagem ficava
-        # andando em laço -- o sintoma relatado em 18/08/2026.
-        #
-        # Agora quem decide é `mapa_bc.esta_em_stone_city`, conferida DEPOIS DE
-        # CADA USO do item.
-        #
-        # RESSALVA REGISTRADA A PEDIDO: essa função é COORDENADA **OU** NOME, e
-        # o nome é a leitura com oito episódios de travamento registrados em
-        # `bot/bc/localizacao.py` (o cliente às vezes não reescreve o campo ao
-        # sair da instância). Reutilizá-la aqui foi decisão do usuário, e é
-        # defensável -- o teleporte é troca de mapa de verdade, que é justamente
-        # o que reescreve o campo. Mas se o laço voltar, é o PRIMEIRO lugar a
-        # olhar.
-        def chegou() -> bool:
-            pos = ctx.memory.position()
-            nome = ctx.memory.location()
-            if mapa_bc.esta_em_stone_city(pos, nome):
-                ctx.log.info("Cheguei em Stone City (posição %s, nome %r)",
-                             pos, nome)
-                return True
-            return False
-
-        if chegou():
-            return True
-
-        # Token PRIMEIRO e SEM consultar a recarga interna. Decisão do usuário:
-        # "não deve esperar pois às vezes pode ter ocorrido uma falha na
-        # contagem". Apertar na recarga não faz nada além de gastar o tempo da
-        # tentativa, e o item não é consumido -- então tentar é barato.
-        tentativas = []
-        if k.guild_token:
-            tentativas += [("Guild Token", k.guild_token)] * TENTATIVAS_DO_TOKEN
-        if k.stone_charm:
-            tentativas += [("pedra de retorno", k.stone_charm)] * TENTATIVAS_DA_PEDRA
-
-        usou_a_pedra = False
-        for numero, (nome_do_item, tecla) in enumerate(tentativas, 1):
-            ctx.raise_if_stopped()
-            if nome_do_item == "Guild Token":
-                self._guild_token_usado_em = time.time()
-            else:
-                self._pedras_gastas += 1
-                usou_a_pedra = True
-            ctx.log.info("Retorno %s/%s: usando o %s",
-                         numero, len(tentativas), nome_do_item)
-            ctx.press(tecla)
-            ctx.tick(ESPERA_ENTRE_TENTATIVAS_DE_RETORNO)
-            if chegou():
-                return True
-
-        # =================================================================
-        # A PEDRA FALHOU ⇒ É DIAGNÓSTICO, NÃO AZAR
-        # =================================================================
-        #
-        # Palavra do usuário: a pedra NÃO tem recarga e é garantida, basta ter
-        # sido comprada. Então usá-la e não chegar em Stone City só tem duas
-        # explicações -- estoque zerado ou TECLA CONFIGURADA ERRADA --, e as duas
-        # exigem intervenção. Repetir em silêncio esconderia um erro de
-        # configuração.
-        pos, nome = ctx.memory.position(), ctx.memory.location()
-        if usou_a_pedra:
-            ctx.log.error(
-                "Usei a pedra de retorno %s vez(es) e NÃO cheguei em Stone City "
-                "(posição %s, nome %r). A pedra não tem recarga: provável TECLA "
-                "DE RETORNO CONFIGURADA ERRADA, ou estoque zerado. Confira a aba "
-                "Teclas desta conta.", TENTATIVAS_DA_PEDRA, pos, nome)
-        else:
-            ctx.log.error(
-                "Esgotei as %s tentativas de retorno e não cheguei em Stone City "
-                "(posição %s, nome %r).", len(tentativas), pos, nome)
-        diario.registrar_evento(
-            ctx.account_login, "acao-sem-efeito",
-            f"retorno para Stone City falhou em {len(tentativas)} tentativas"
-            + ("; pedra usada (suspeita de tecla errada)" if usou_a_pedra else ""),
-            pos, nome,
-        )
-        return False
+    # O RETORNO À CIDADE (Guild Token, depois pedra) subiu em 21/10/2026 para
+    # `bot/retorno_a_cidade.py`, via `JanelaDeVenda.voltar_para_a_cidade`: a HH
+    # também precisa dele na largada fora da rota.
 
     # ==================================================================
     # Deslocamento até o NPC
     # ==================================================================
 
     def travel_to_vendor(self) -> bool:
-        """Vai até o NPC vendedor e para EXATAMENTE no ponto medido.
+        """Vai até o NPC vendedor. Pela memória basta o alcance da venda (21/11/2026);
+        o ponto EXATO abaixo vale para os cliques (`_encostar_no_vendedor`).
 
         Confirmar a posição por memória antes de interagir é essencial: clicar no
         NPC sem estar no lugar certo abre outra janela (ou nada), e a partir daí
@@ -228,7 +152,7 @@ class VendorBC(JanelaDeVenda):
         # A divisão de responsabilidade que isso cria: `voltar_para_a_cidade`
         # cuida de CHEGAR, e esta função de NÃO TENTAR de onde não dá.
         pos = ctx.memory.position()
-        nome = ctx.memory.location()
+        nome = caminho_do_jogo.nome_do_lugar(ctx)
         if not mapa_bc.esta_em_stone_city(pos, nome):
             ctx.log.warning(
                 "Não estou em Stone City (posição %s, nome %r); o Rich não "
@@ -237,14 +161,54 @@ class VendorBC(JanelaDeVenda):
                 pos, nome)
             return False
         st = ctx.settings.vendor
-        alvo = tuple(st.vendor_position)
+        alvo = mapa_bc.POSICAO_DO_VENDEDOR
 
         ctx.log.info("Indo ao vendedor em %s", alvo)
-        self.nav.travel_via_surroundings(
-            st.vendor_search_text, expected=alvo,
-            tolerance=TOLERANCIA_DA_CAMINHADA_ATE_O_VENDEDOR)
+        # PRIMEIRO PELO CAMINHO DO JOGO (16/11/2026): sem abrir o Surroundings
+        # nem digitar. Montado antes, como o Surroundings faz. Não chegou perto
+        # o bastante (ou nem saiu): o Surroundings de sempre é a reserva.
+        self.nav.garantir_montaria_para_andar("caminhar até o vendedor")
+        comeco = time.monotonic()
+        # Pela memória o destino é o ALCANCE do Rich: o andar para ali (21/11/2026).
+        pela_memoria = pode_vender_pela_memoria(self)
+        destino, raio = ((POSICAO_DO_RICH_MAN, ALCANCE_DO_RICH_MAN) if pela_memoria
+                         else (alvo, TOLERANCIA_DA_CAMINHADA_ATE_O_VENDEDOR))
+        desfecho = caminho_do_jogo.andar(ctx, destino, teto=TETO_PELO_CAMINHO_DO_JOGO,
+                                         perto=raio)
+        pos = ctx.memory.position()
+        perto = pos is not None and (math.dist(pos, destino) <= raio if pela_memoria
+                                     else math.dist(pos, alvo) <= PERTO_O_BASTANTE)
+        ctx.log.info("Vendedor pelo caminho do jogo: %s em %.1fs, a %s u de %s%s",
+                     desfecho, time.monotonic() - comeco,
+                     "?" if pos is None else f"{math.dist(pos, alvo):.1f}", alvo,
+                     "" if perto else " -- vou pelo Surroundings")
+        if not perto:
+            self.nav.travel_via_surroundings(
+                st.vendor_search_text, expected=alvo,
+                tolerance=TOLERANCIA_DA_CAMINHADA_ATE_O_VENDEDOR)
 
-        # Último passo, apertado. Já estando no ponto, o `goto` devolve na hora.
+        # PELA MEMÓRIA NÃO HÁ AJUSTE FINO (21/11/2026): a janela abre por
+        # comando, e o jogo só exige `ALCANCE_DO_RICH_MAN` (core/lugares, medido).
+        # Parou dentro, vende dali; a reserva por clique encosta sozinha
+        # (`_antes_dos_cliques`).
+        pos = ctx.memory.position()
+        if (pode_vender_pela_memoria(self) and pos is not None
+                and math.dist(pos, POSICAO_DO_RICH_MAN) <= ALCANCE_DO_RICH_MAN):
+            ctx.log.info("Vendedor: parei em %s, a %.1f u do Rich -- vendo daqui, "
+                         "sem ajuste fino", pos, math.dist(pos, POSICAO_DO_RICH_MAN))
+            return True
+        return self._encostar_no_vendedor()
+
+    def _antes_dos_cliques(self) -> bool:
+        """A reserva por clique precisa do ponto exato: encosta antes."""
+        return self._encostar_no_vendedor()
+
+    def _encostar_no_vendedor(self) -> bool:
+        """Último passo, apertado. Já estando no ponto, o `goto` devolve na hora."""
+        from . import mapa_bc
+
+        ctx = self.ctx
+        alvo = mapa_bc.POSICAO_DO_VENDEDOR
         precisao = mapa_bc.PRECISAO_NO_PONTO_DO_VENDEDOR
         for _ in range(TENTATIVAS_DE_ENCOSTAR_NO_VENDEDOR):
             ctx.raise_if_stopped()
@@ -275,7 +239,7 @@ class VendorBC(JanelaDeVenda):
             # Sem leitura não há o que conferir, e recusar aqui travaria a venda
             # num laço sem saída. Segue e deixa o diálogo decidir.
             return True
-        return (mapa_bc.distancia(atual, tuple(self.ctx.settings.vendor.vendor_position))
+        return (mapa_bc.distancia(atual, mapa_bc.POSICAO_DO_VENDEDOR)
                 <= mapa_bc.PRECISAO_NO_PONTO_DO_VENDEDOR)
 
     def _onde_clicar_no_vendedor(self) -> tuple[int, int]:
@@ -304,7 +268,12 @@ class VendorBC(JanelaDeVenda):
             return reserva
 
         altura, largura = quadro.shape[:2]
-        raio = RAIO_DA_BUSCA_DO_VENDEDOR
+        # O Rich é cena 3D: sprite e raio crescem com a altura da tela.
+        escala = ctx.coords.escala_do_mundo
+        if escala != 1.0:
+            template = cv2.resize(template, None, fx=escala, fy=escala,
+                                  interpolation=cv2.INTER_LINEAR)
+        raio = round(RAIO_DA_BUSCA_DO_VENDEDOR * escala)
         x0 = max(0, reserva[0] - raio)
         y0 = max(0, reserva[1] - raio)
         regiao = (x0, y0,
@@ -352,47 +321,114 @@ class VendorBC(JanelaDeVenda):
 
         quantidade = self._pedras_gastas
         ctx.log.info("Comprando %s pedra(s) de retorno (uma por uso)", quantidade)
+        if not self._encostar_no_vendedor():
+            return False
+        # Pela memória primeiro (loja por comando, conferida pelo dinheiro).
+        feito = compra_pela_memoria.comprar(
+            ctx, self.NOME_DO_VENDEDOR, NOME_DA_PEDRA_DE_RETORNO,
+            quantidade)
+        if feito is not None:
+            if feito:
+                self._pedras_gastas = 0
+            return feito
+        # A reserva por clique precisa do ponto exato e do diálogo aberto.
         if not self._open_npc():
             return False
 
-        ctx.click(ctx.coords.vendor_purchase_tab)
+        # O JOGADOR MOVE AS JANELAS (13/10/2026): link, pedra e botões saem da
+        # janela achada na tela; os pontos fixos só valem sem captura.
+        ui = self._ui_do_jogo()
+        aba = ui._link_do_dialogo(LINK_DE_COMPRAR, "rich_purchase_link",
+                                  ctx.coords.vendor_purchase_tab)
+        if aba is None:
+            ctx.log.warning("Não achei o \"Purchase Item\" no diálogo do Rich; a "
+                            "compra fica para a próxima venda")
+            ui.fechar_dialogo()
+            return False
+        ctx.click(aba)
         ctx.tick(0.4)
-        ctx.click(ctx.coords.vendor_buy_slot)
+        pontos = self._pontos_da_compra(ui)
+        if pontos is None:
+            ctx.log.warning("Janela Buy ou Pedra de Retorno não achadas na tela; "
+                            "não clico na grade -- a compra fica para a próxima")
+            ui.fechar_dialogo()
+            return False
+        pedra, botao_comprar, botao_cancelar = pontos
+        ctx.click(pedra)
         ctx.tick(0.25)
         for _ in range(quantidade * max(1, cfg.buy_quantity_clicks)):
             ctx.raise_if_stopped()
-            ctx.click(ctx.coords.vendor_buy_button)
+            ctx.click(botao_comprar)
             ctx.tick(0.3)
             self._dismiss_confirm()
 
         self._pedras_gastas = 0
-        ctx.click(ctx.coords.npc_leave)
+        ctx.click(botao_cancelar)
         ctx.tick(0.35)
+        ui.fechar_dialogo()
         return True
+
+    def _pontos_da_compra(self, ui) -> tuple | None:
+        """(pedra, Buy, Cancel) na janela Buy da tela; None se não achou.
+
+        A pedra é procurada pelo ÍCONE, e só na GRADE da janela Buy -- uma pedra
+        na bolsa aberta do jogador também casaria. Sem captura (cliente
+        minimizado): os pontos fixos medidos na disposição do usuário.
+        """
+        ctx = self.ctx
+        quadro = capture_window(ctx.hwnd)
+        if quadro is None:
+            c = ctx.coords
+            return c.vendor_buy_slot, c.vendor_buy_button, c.npc_leave
+        janela = ui._pontos("buy", quadro=quadro)
+        icone = ctx.templates.load(ICONE_DA_PEDRA_DE_RETORNO)
+        if not janela or icone is None:
+            return None
+        tx, ty = janela["titulo"]
+        grade = (max(0, tx - GRADE_DA_COMPRA[0]), ty + GRADE_DA_COMPRA[1],
+                 GRADE_DA_COMPRA[2], GRADE_DA_COMPRA[3])
+        pedra = find_template(quadro, icone, threshold=ANCHOR_THRESHOLD,
+                              region=grade)
+        if pedra is None:
+            # A janela Buy ESTÁ aberta: fecha pelo Cancel dela, senão os
+            # cliques seguintes da rotina caem nela.
+            ctx.click(janela["cancel_button"])
+            return None
+        return pedra, janela["buy_button"], janela["cancel_button"]
 
     # ==================================================================
     # Ciclo completo
     # ==================================================================
 
-    def precisa_ir_vender(self) -> str | None:
-        """Vale a viagem até a cidade? Devolve o motivo, ou None.
+    def _desligar_o_bc_farm(self) -> None:
+        """Desmarca o BC farm desta conta e salva: ela fica online, sem farmar."""
+        ctx = self.ctx
+        ctx.account.bc_farm = False
+        try:
+            ctx.config.save()
+        except Exception as exc:
+            ctx.log.warning("Não consegui salvar a configuração: %s", exc)
 
-        DESATIVADO. O gatilho original lia a quantidade de itens na bolsa
-        (`bag_count`) e comparava com a folga configurada (`BagConfig`); essa
-        leitura se mostrou IMPRECISA, então o bot nunca entrava na venda por
-        esse caminho. O gatilho atual é por contagem de runs
-        (`BCVendor.runs_before_selling`), decidido em
-        `BossRushRoutine._seguir_depois_de_sair` -- não aqui.
-        """
-        # GATILHO ANTIGO, DESATIVADO (leitura de bolsa imprecisa):
-        # ctx = self.ctx
-        # bolsas = ctx.settings.bags
-        # itens = ctx.memory.bag_count()
-        # if bolsas.precisa_vender(itens):
-        #     livre = bolsas.espaco_livre(itens)
-        #     return (f"só {livre} espaço(s) livre(s) de {bolsas.capacidade} "
-        #             f"({itens} itens) — abaixo da folga de {bolsas.folga_minima}")
-        return None
+    def _variar_a_tentativa(self, ciclo: int) -> None:
+        """O que este ciclo faz DIFERENTE do anterior. Ver `AFASTAMENTO_DO_VENDEDOR`."""
+        from .. import espiral_de_dialogo
+        from . import mapa_bc
+
+        ctx = self.ctx
+        if ciclo % 2 == 0:
+            esqueceu = espiral_de_dialogo.esquecer_o_ponto(
+                ctx.hwnd, self.NOME_DO_VENDEDOR)
+            ctx.log.info("Ciclo %s: %s; a espiral do %s recomeça da mira", ciclo,
+                         "esqueci o ponto aprendido" if esqueceu
+                         else "sem ponto aprendido", self.NOME_DO_VENDEDOR)
+        elif ciclo >= 3:
+            x, y = mapa_bc.POSICAO_DO_VENDEDOR
+            longe = (x + AFASTAMENTO_DO_VENDEDOR, y)
+            ctx.log.info("Ciclo %s: afasto até %s e volto ao vendedor por outro "
+                         "caminho", ciclo, longe)
+            self.nav.goto(longe, tolerance=TOLERANCIA_DA_CAMINHADA_ATE_O_VENDEDOR,
+                          max_seconds=SEGUNDOS_POR_TENTATIVA_NO_VENDEDOR,
+                          usar_mapa=False)
 
     def run_maintenance(self) -> bool:
         """Ida completa à cidade: teleportar, viajar, vender, comprar."""
@@ -405,13 +441,10 @@ class VendorBC(JanelaDeVenda):
         # como voltar da cave para a cidade -- e sem voltar, não há venda. Em
         # vez de insistir, para a conta: desliga o BC farm dela (a interface
         # desmarca o checkbox) e encerra a execução.
-        k = ctx.settings.keys
-        if not k.guild_token and not k.stone_charm:
-            ctx.account.bc_farm = False
-            try:
-                ctx.config.save()
-            except Exception as exc:
-                ctx.log.warning("Não consegui salvar a configuração: %s", exc)
+        from ..retorno_a_cidade import tem_como_voltar
+
+        if not tem_como_voltar(ctx):
+            self._desligar_o_bc_farm()
             ctx.log.warning(
                 "Venda cancelada: Guild Token e Pedra de Retorno sem tecla "
                 "configurada. Não dá para voltar à cidade. Desligando o BC "
@@ -433,6 +466,67 @@ class VendorBC(JanelaDeVenda):
                 "chamou decide se roda mais uma run de BC e tenta de novo.")
             return False
 
+        if not self.vender_em_ciclos(itens_antes):
+            return False
+
+        self.buy_supplies()
+
+        gold_after = ctx.memory.gold()
+        if gold_before is not None and gold_after is not None:
+            delta = gold_after - gold_before
+            ctx.log.info("Saldo após manutenção: %s (variação %+d)",
+                         gold_after, delta)
+        ctx.log.info("Bolsa: %s -> %s item(ns)", itens_antes, ctx.memory.bag_count())
+        return True
+
+    def quest_do_dia(self) -> None:
+        """Em Stone City, antes do Rich: entrega a quest da BC pronta e pega a do dia.
+
+        Com a quest na lista e o chefe ainda não morto, não faz nada. Sem a quest,
+        tenta pegar UMA vez por dia do jogo (marca gravada na config), porque não há leitura de "posso pegar":
+        `uiTaskGetCanAcceptTaskInfo` não lista a 2601 nem na conta02, e
+        `uiTaskGetTaskInfo(2601)` volta `nil` nela (12/12/2026). Se a janela da
+        quest não abre, o `quest()` não aperta nada. Nunca impede a venda.
+        """
+        ctx = self.ctx
+        tem = dialogo_pela_memoria.tem_a_quest(ctx, QUEST_DA_BC)
+        if tem is None:
+            return
+        entregar = tem and dialogo_pela_memoria.pode_entregar(ctx, QUEST_DA_BC) is True
+        pegar = not tem and ctx.settings.bc.quest_tentada_em != hoje()
+        if not (entregar or pegar):
+            return
+        ctx.log.info("Quest da BC: %s no %s antes de vender.",
+                     "entrego a quest pronta" if entregar else "tento pegar a quest do dia",
+                     NPC_DA_QUEST_DA_BC)
+        self.nav.garantir_montaria_para_andar("caminhar até o Courage Herald")
+        caminho_do_jogo.andar(ctx, PONTO_DO_COURAGE_HERALD, teto=TETO_PELO_CAMINHO_DO_JOGO,
+                              perto=PERTO_DO_COURAGE_HERALD)
+        if entregar and not dialogo_pela_memoria.quest(
+                self, NPC_DA_QUEST_DA_BC, QUEST_DA_BC, True, "Quest da BC"):
+            return
+        # Entregou a de hoje: não há outra para pegar. Só a de ontem libera a de hoje.
+        if ctx.settings.bc.quest_tentada_em == hoje():
+            return
+        ctx.settings.bc.quest_tentada_em = hoje()
+        try:
+            ctx.config.save()
+        except Exception as exc:
+            ctx.log.warning("Quest da BC: não consegui gravar a marca do dia: %s", exc)
+        dialogo_pela_memoria.quest(self, NPC_DA_QUEST_DA_BC, QUEST_DA_BC, False, "Quest da BC")
+
+    def vender_em_ciclos(self, itens_antes: int | None) -> bool:
+        """Já em Stone City: caminhar até o Rich e vender, insistindo em ciclos.
+
+        DEPENDÊNCIA CRUZADA (24/10/2026, pedido do usuário): é a MESMA venda nas
+        duas pontas -- `run_maintenance` (depois do retorno à cidade) e
+        `routine._vender_ao_iniciar_se_estiver_na_cidade` (o bot começou na
+        cidade). Antes a de início fazia UMA tentativa só e, no log de 24/10,
+        seguiu para a cave com 35 itens. Mexer aqui mexe nas duas, de propósito.
+        A quest diária da BC (`quest_do_dia`) vem antes, nas duas também.
+        """
+        ctx = self.ctx
+        self.quest_do_dia()
         # ================================================================
         # INSISTIR ATÉ VENDER
         # ================================================================
@@ -445,6 +539,7 @@ class VendorBC(JanelaDeVenda):
         vendeu = False
         for ciclo in range(1, CICLOS_DE_VENDA + 1):
             ctx.raise_if_stopped()
+            self._variar_a_tentativa(ciclo)
             if not self.travel_to_vendor():
                 ctx.log.warning("Ciclo %s/%s: não parei no ponto do vendedor",
                                 ciclo, CICLOS_DE_VENDA)
@@ -461,6 +556,30 @@ class VendorBC(JanelaDeVenda):
             if vendidos > 0 or not itens_antes:
                 vendeu = True
                 break
+            if self.sell_fora_da_tela:
+                # Nenhum ciclo nem rodada muda a altura da tela: insistir só
+                # farmaria mais runs de bolsa cheia. Desliga já, como o "sem
+                # tecla" acima, com o motivo no log (`_ponto_do_slot`).
+                self._desligar_o_bc_farm()
+                diario.registrar_evento(
+                    ctx.account_login, "venda-falhou",
+                    "botão Sell fora da tela; BC farm desligado",
+                    ctx.memory.position(), ctx.memory.location(),
+                )
+                return False
+            if self.a_janela_abriu:
+                # A JANELA ABRIU E NADA SAIU: do slot de venda em diante não há
+                # item vendável (pet sem coletar, drop invendável, a rolha). Os
+                # slots protegidos contam em `itens_antes`, e por isso isto era
+                # lido como "a janela não abriu": 10 ciclos inúteis e o BC
+                # desligado sem defeito (achado A20, 27/09/2026). Insistir não
+                # muda a grade.
+                ctx.log.warning(
+                    "A janela de venda abriu, mas nenhum item saiu da bolsa "
+                    "(%s item(ns)): do slot de venda em diante não há o que "
+                    "vender. Seguindo.", itens_antes)
+                vendeu = True
+                break
             # Bolsa tinha itens mas a venda não produziu nenhum: a janela de
             # venda provavelmente não abriu. Insiste no próximo ciclo em vez de
             # seguir para a cave com a bolsa cheia.
@@ -468,40 +587,26 @@ class VendorBC(JanelaDeVenda):
                 "Ciclo %s/%s: bolsa com %s item(ns) mas 0 foram vendidos "
                 "(janela de venda não abriu). Insistindo.",
                 ciclo, CICLOS_DE_VENDA, itens_antes)
+            # Caixa precisa aberta engoliria o ciclo seguinte (01/11/2026).
+            self._dismiss_confirm()
             ctx.tick(0.5)
 
         if not vendeu:
-            # Dez ciclos sem conseguir sequer começar a vender. DESLIGA o BC farm
-            # desta conta e salva: a conta fica online, logada, com o relogin
-            # ativo, e o checkbox desmarca na interface -- que é o sinal
-            # de que precisa de você. Não fecha o cliente, não para o bot inteiro,
-            # e não volta a tentar vender (sem o farm, a rotina não roda).
-            ctx.account.bc_farm = False
-            try:
-                ctx.config.save()
-            except Exception as exc:
-                ctx.log.warning("Não consegui salvar a configuração: %s", exc)
+            self._dismiss_confirm()  # não entrega o bot à cave com o modal aberto
+            # Dez ciclos sem conseguir sequer começar a vender. NÃO desliga
+            # aqui (17/10/2026): desligar aqui matava as rodadas 2 e 3 da
+            # rotina (`RODADAS_DE_VENDA_ANTES_DE_DESLIGAR`) -- no log de um
+            # amigo, "rodada 1 de 3" e "farm desligado" no mesmo segundo. Quem
+            # desliga, na última rodada, é a rotina.
             ctx.log.error(
-                "Não consegui vender em %s ciclos. Desligando o BC farm desta "
-                "conta -- ela fica online com o relogin ativo. Com a bolsa "
-                "cheia, seguir farmando faria perder item.", CICLOS_DE_VENDA)
+                "Não consegui vender em %s ciclos. A rotina decide se roda mais "
+                "uma run de BC e tenta de novo.", CICLOS_DE_VENDA)
             diario.registrar_evento(
                 ctx.account_login, "venda-falhou",
-                f"{CICLOS_DE_VENDA} ciclos sem vender; BC farm desligado",
+                f"{CICLOS_DE_VENDA} ciclos sem vender",
                 ctx.memory.position(), ctx.memory.location(),
             )
             return False
-
-        self.buy_supplies()
-
-        gold_after = ctx.memory.gold()
-        if gold_before is not None and gold_after is not None:
-            delta = gold_after - gold_before
-            ctx.log.info("Saldo após manutenção: %s (variação %+d)",
-                         gold_after, delta)
-        ctx.log.info("Bolsa: %s -> %s item(ns) | capacidade %s",
-                     itens_antes, ctx.memory.bag_count(),
-                     ctx.settings.bags.capacidade)
         return True
 
 

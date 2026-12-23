@@ -1,6 +1,6 @@
 # Comida do pet — o porquê medido
 
-> **Duas rodadas.** A Parte I (27/08/2026) consertou a GRADE e o APERTO. A Parte II (13/09/2026) consertou a LATÊNCIA — o defeito que sobrou, e o que quase custou o pet da conta `creubo`.
+> **Duas rodadas.** A Parte I (27/08/2026) consertou a GRADE e o APERTO. A Parte II (13/09/2026) consertou a LATÊNCIA — o defeito que sobrou, e o que quase custou o pet da conta `conta01`.
 
 > **Investigação de 27/08/2026.** Fonte de tudo aqui: `logs/dev/blazes-dev.jsonl`
 > (26/08 22:52 → 27/08 01:21) e `data/config.json`. O relato do usuário:
@@ -39,7 +39,7 @@ salvar uma conta na tela **não** apaga `proxima_comida_em`.
 
 ### A medição
 
-Conta `blazestpas` (APP, intervalo 51 min, `feed_on_start=False`,
+Conta `conta08` (APP, intervalo 51 min, `feed_on_start=False`,
 `proxima_comida_em = 0.0`). Última refeição registrada: **23:18:33**. Depois
 disso, **12 reinícios do executor em 88 minutos**:
 
@@ -86,7 +86,7 @@ Quem monta a função de gravar: `CombatEngine._gravar_grade_da_comida` (BC) e
 `SupervisorDeConta._gravar_grade_da_comida_do_app` (APP). **Mesmo campo, mesmo
 arquivo.** O `core` continua sem saber que existe `config.json`.
 
-**Reprodução travada em teste:** `tests/test_comida_do_pet.py` roda as 12 sessões
+**Reprodução travada em teste:** `test_comida_do_pet` (removido em 06/10/2026) roda as 12 sessões
 de 7 min duas vezes — sem disco dá 0 refeições (o defeito), com disco dá 1.
 
 ---
@@ -95,7 +95,7 @@ de 7 min duas vezes — sem disco dá 0 refeições (o defeito), com disco dá 1
 
 ### A medição
 
-O BC (`creubo`, 56 min) **alimentava na hora certa** — a grade dele sempre foi
+O BC (`conta01`, 56 min) **alimentava na hora certa** — a grade dele sempre foi
 persistida:
 
 ```
@@ -184,7 +184,7 @@ barra, "não sei" passa.
   `feed_pet(force=True)` a cada início. Com 12 reinícios em 88 min isso são 12
   refeições — exatamente o *"ele acabar ficando em comida X vezes ao dia"* que a
   regra do usuário proíbe. Só não acontecia porque a conta de APP está com
-  `False`; `creubo` e `mfausto2` estão com `True`. Além disso era o **único**
+  `False`; `conta01` e `conta04` estão com `True`. Além disso era o **único**
   aperto de tecla do APP antes do primeiro `antes_da_volta`, ou seja com a página
   da barra não verificada. Agora a largada é cobrada dentro do primeiro
   `feed_pet` do laço, depois da garantia da barra.
@@ -220,7 +220,7 @@ barra, "não sei" passa.
 
 # PARTE II — A LATÊNCIA (13/09/2026): o defeito que sobrou
 
-> Relato do usuário: *"O pet da conta 'creubo' quase desapareceu no ecossistema
+> Relato do usuário: *"O pet da conta 'conta01' quase desapareceu no ecossistema
 > HH. O timer estourou enquanto o bot estava fora da cave e a alimentação foi
 > ignorada/perdida."*
 
@@ -230,7 +230,7 @@ estava certa, a tecla saía, e mesmo assim o pet passou fome.
 
 ## 5. A medição
 
-`logs/dev/`, conta `creubo`, HH, intervalo de 50 min. 128 janelas de
+`logs/dev/`, conta `conta01`, HH, intervalo de 50 min. 128 janelas de
 alimentação (`preparar_dentro`) entre 12:25 e 15:30 de 13/09/2026:
 
 | percentil | intervalo entre janelas |
@@ -423,7 +423,7 @@ furar e aqui tem uma mecânica do jogo, que não se fura.
 
 ### O que o teste do usuário mostrou
 
-Conta `creubo`, HH, comida a cada 50 min, 20 horas de farm:
+Conta `conta01`, HH, comida a cada 50 min, 20 horas de farm:
 
 | | |
 |---|---|
@@ -486,8 +486,8 @@ felicidade voltar a cair depois de um dia de farm.
 
 ### Travado por
 
-`tests/test_comida_depois_da_troca_de_mapa.py` — **desde 25/09/2026**. Até ali
-esta frase citava `tests/test_comida_do_pet.py`, e ele não tinha nenhum destes
+`test_comida_depois_da_troca_de_mapa` (removido em 06/10/2026) — **desde 25/09/2026**. Até ali
+esta frase citava `test_comida_do_pet` (removido em 06/10/2026), e ele não tinha nenhum destes
 testes: a guarda foi para produção sem a trava que esta ata anunciava. O que
 ninguém pode desfazer sem o teste reprovar: a recusa logo depois da troca de
 mapa, a grade que não avança nessa recusa, e a chamada no ponto do boss.
@@ -522,4 +522,13 @@ grava uma linha com os trechos. `python -m blazesbot.tools.medir_a_volta_do_pet`
 julga: se o sinal some e volta de forma consistente (80% de 30 trocas), os 30 s
 fixos viram uma espera por ele, com teto na cauda medida — e a comida pode voltar
 para a entrada. Se fica `True` o tempo todo, a leitura não enxerga a recriação do
-pet e os 30 s ficam. Travado por `tests/test_medicao_da_volta_do_pet.py`.
+pet e os 30 s ficam. Travado por `test_medicao_da_volta_do_pet` (removido em 06/10/2026).
+
+## A Fada também alimenta — 29/11/2026
+
+Antes a Fada (`fada_montagem.cuidar_do_pet`) só invocava o pet; pet sem comida
+desaparece. Agora, com a tecla de pet **e** a de comida cadastradas, ela usa o
+mesmo `PetFeeder` e a mesma grade gravada (`proxima_comida_em`) do APP: pet de pé,
+fila vazia e fora de batalha (o `posso_cuidar` da cadência de cuidados), aperta a
+tecla e espera `SEGUNDOS_PARA_A_COMIDA_SER_USADA`. Sem tecla de pet, nada disso
+existe (regra de 01/09/2026). Ao vivo: ainda não medido.

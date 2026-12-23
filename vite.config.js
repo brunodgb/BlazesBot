@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
@@ -14,5 +15,13 @@ export default defineConfig({
   build: {
     outDir: "../dist",
     emptyOutDir: true,
+    // UMA PÁGINA: a versão 3 (`v3.html`), a que o app abre. A v1 e a v2
+    // saíram em 13/10/2026 (pedido do usuário). Vite 8 = Rolldown: é
+    // `rolldownOptions`, e com `root` customizada o caminho inclui a pasta.
+    rolldownOptions: {
+      input: {
+        v3: resolve(import.meta.dirname, "web/v3.html"),
+      },
+    },
   },
 });

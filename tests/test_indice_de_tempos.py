@@ -28,7 +28,7 @@ def test_o_catalogo_esta_atualizado():
     atual = ARQUIVO.read_text(encoding="utf-8")
     assert atual == gerar_markdown(), (
         "docs/TEMPOS.md está desatualizado. Regenere com "
-        "`./.venv/Scripts/python.exe -m blazesbot.core.indice_de_tempos`"
+        "`./.venv-py315/Scripts/python.exe -m blazesbot.core.indice_de_tempos`"
     )
 
 

@@ -29,6 +29,11 @@ RAIZ = pathlib.Path(__file__).resolve().parent.parent / "blazesbot"
 BC = RAIZ / "bot" / "bc"
 APP = RAIZ / "bot" / "app"
 HH = RAIZ / "bot" / "hh"
+PCP = RAIZ / "bot" / "pcp"
+HOLLOW = RAIZ / "bot" / "hollow"
+FADA_LIVRE = RAIZ / "bot" / "fada_livre"
+DAMAGE = RAIZ / "bot" / "damage"
+CWC = RAIZ / "bot" / "cwc"
 CORE = RAIZ / "core"
 
 
@@ -63,7 +68,8 @@ def _arquivos(pasta: pathlib.Path) -> list[pathlib.Path]:
 # Os ecossistemas, por nome de pasta. A matriz abaixo cruza TODOS os pares, então
 # um quarto ecossistema entra aqui e ganha as verificações de graça -- em vez de
 # alguém precisar lembrar de escrever mais dois testes por pasta nova.
-ECOSSISTEMAS = {"bc": BC, "app": APP, "hh": HH}
+ECOSSISTEMAS = {"bc": BC, "app": APP, "hh": HH, "pcp": PCP, "hollow": HOLLOW,
+                "fada_livre": FADA_LIVRE, "damage": DAMAGE, "cwc": CWC}
 
 
 def _pares():
@@ -131,6 +137,32 @@ def test_o_supervisor_e_a_unica_excecao():
             conhecem.append(arquivo.name)
     assert conhecem == ["supervisor.py"], (
         f"quem conhece ecossistema em bot/: {conhecem}")
+
+
+# IMPORTAR O SUPERVISOR É IMPORTAR OS TRÊS ECOSSISTEMAS de uma vez (medido em
+# subprocesso limpo, 29/09/2026, T3-03 da auditoria). A trava acima olha o NOME
+# do import (`bot.<eco>`), e `from ..supervisor import ...` não cita ecossistema
+# nenhum. Estas cinco são as ferramentas TEMPORÁRIAS que reusam
+# `AccountSupervisor._adotar_janela_existente()` (docs/decisoes/
+# ferramentas-temporarias.md) -- módulos FOLHA, que nada do bot importa. Um
+# sexto nome aqui é decisão consciente, não passagem.
+QUEM_PODE_IMPORTAR_O_SUPERVISOR = {
+    "app/afericao.py", "app/afericao_do_aliado.py",
+    "bc/amostragem_de_cliques.py", "bc/teste_venda.py",
+    # O GERENTE de todas as contas (06/10/2026): era o fim do próprio
+    # supervisor.py e saiu por responsabilidade -- ele sobe um supervisor
+    # por conta, então importá-lo é o trabalho dele, não passagem.
+    "gerente.py",
+}
+
+
+def test_so_as_ferramentas_temporarias_importam_o_supervisor():
+    bot = RAIZ / "bot"
+    importam = {p.relative_to(bot).as_posix() for p in bot.rglob("*.py")
+                if p.name != "supervisor.py"
+                and "blazesbot.bot.supervisor" in _modulos_importados(p)}
+    assert importam == QUEM_PODE_IMPORTAR_O_SUPERVISOR, (
+        f"quem importa o supervisor (e com ele os três ecossistemas): {importam}")
 
 
 # ===========================================================================
@@ -269,13 +301,18 @@ def test_todo_import_relativo_aponta_para_algo_que_existe(arquivo):
     )
 
 
-@pytest.mark.parametrize("arquivo", _arquivos(CORE), ids=lambda p: p.name)
+# RECURSIVO de propósito (S14-10 da auditoria, 29/09/2026): `core/vision/` tinha
+# 5 arquivos fora desta trava. O `_arquivos` não pode virar recursivo -- o teste
+# de `bot/` passaria a varrer bc/, app/ e hh/, que importam a si mesmos.
+@pytest.mark.parametrize("arquivo", sorted(CORE.rglob("*.py")),
+                         ids=lambda p: p.relative_to(CORE).as_posix())
 def test_o_core_nao_conhece_ecossistema_nenhum(arquivo):
     """`core/` é a camada de baixo: se ela importar de `bot/`, a dependência
     inverte e o `core` deixa de ser reusável fora do bot."""
     proibidos = [m for m in _modulos_importados(arquivo)
                  if m.startswith("blazesbot.bot") or ".bot." in m]
-    assert not proibidos, f"core/{arquivo.name} importa de bot/: {proibidos}"
+    assert not proibidos, (
+        f"core/{arquivo.relative_to(CORE).as_posix()} importa de bot/: {proibidos}")
 
 
 def test_toda_pasta_de_ecossistema_existe_e_tem_dono():
@@ -403,6 +440,9 @@ def test_o_minimapa_clica_UMA_vez_so():
 
         def _click(self, *a):
             self.n += 1
+
+        def passar_o_mouse(self, *a):  # o hover pós-andar não é clique
+            return True
 
     i = _Contador()
     i.right_click(10, 20, repetir=False)

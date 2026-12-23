@@ -4,7 +4,7 @@
 O PROBLEMA, E POR QUE UM ENDEREÇO SOLTO NÃO RESOLVE
 =========================================================================
 
-O usuário achou `0x2DC83FDC` no cliente da `creubo` em 16/09/2026, com a
+O usuário achou `0x2DC83FDC` no cliente da `conta01` em 16/09/2026, com a
 felicidade do pet (98). O próprio relato já traz o diagnóstico: *"não parece ser
 um ponteiro fixo e confiável"*. E não é mesmo -- `0x2DC8xxxx` é HEAP: endereço
 que o alocador escolhe na hora, diferente a cada login e a cada pet invocado.
@@ -35,7 +35,7 @@ Felicidade é um número de 0 a 100 -- varrer por "98" acha milhares de lugares.
 O que separa o campo certo do acaso é **validar a MESMA cadeia em contas
 diferentes com valores diferentes**. Em 16/09/2026 o usuário mediu três:
 
-    BlazesOfGamer (creubo) ... 98
+    conta11 (conta01) ... 98
     WizzOfBlazes5 ............ 87
     BlazesAPP1 ............... 89
 
@@ -51,7 +51,7 @@ escrita, não sabe escrever, e pode rodar com o bot farmando.
 
 Uso (COMO ADMINISTRADOR -- ver `20-ACHAR-HAPPY-DO-PET.bat`):
 
-    python -m blazesbot.tools.achar_happy_do_pet BlazesOfGamer=98 WizzOfBlazes5=87
+    python -m blazesbot.tools.achar_happy_do_pet conta11=98 WizzOfBlazes5=87
 """
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ MAXIMO_DE_CANDIDATOS = 4000
 PASTA = Path("logs") / "memoria"
 ARQUIVO = PASTA / "happy-do-pet.json"
 
-# O endereço que o usuário achou em 16/09/2026, na conta `creubo`. É ÂNCORA DE
+# O endereço que o usuário achou em 16/09/2026, na conta `conta01`. É ÂNCORA DE
 # DEPURAÇÃO, não resposta: serve para a busca provar que está olhando o lugar
 # onde o campo comprovadamente esteve. Vira `None` no dia em que o cliente
 # reiniciar -- e é isso mesmo que ele prova.
@@ -95,7 +95,7 @@ ANCORA_CONHECIDA: int | None = 0x2DC83FDC
 
 # A DISTÂNCIA DO NOME ATÉ A FELICIDADE, dentro do objeto.
 #
-# MEDIDA na conta âncora em 16/09/2026: o nome "BlazesOfGamer" está em
+# MEDIDA na conta âncora em 16/09/2026: o nome "conta11" está em
 # 0x2DC83FC5 e o campo em 0x2DC83FDC -- exatamente 0x17 bytes adiante. É
 # propriedade da ESTRUTURA, e por isso vale em qualquer endereço que o alocador
 # sorteie; o endereço, não.

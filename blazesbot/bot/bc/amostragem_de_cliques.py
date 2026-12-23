@@ -81,7 +81,8 @@ este módulo e os blocos marcados TEMPORÁRIO que o citam:
     blazesbot/web_app.py         -- `_App.amostrar_cliques`,
                                     `_App.cancelar_amostragem` e os dois
                                     métodos correspondentes na `Api`
-    web/main.js / web/index.html -- o botão `#btn-amostrar-cliques`
+    web/src (TabDiagnostico.vue + `amostrarCliques` no useBot.js) -- o
+                                    cartão "Amostrar cliques" da aba Diagnóstico
 """
 from __future__ import annotations
 
@@ -218,7 +219,7 @@ PONTOS: tuple[PontoDeAmostragem, ...] = (
     PontoDeAmostragem(
         chave="vendedor",
         rotulo="Rich Man (vendedor, Stone City)",
-        posicao=lambda ctx: tuple(ctx.settings.vendor.vendor_position),
+        posicao=lambda _ctx: mapa_bc.POSICAO_DO_VENDEDOR,
         # O único ponto com precisão EXATA, e não por escolha desta ferramenta:
         # é o mesmo número que `travel_to_vendor` e `_open_npc` já leem, e as
         # coordenadas de tela do NPC foram medidas com o personagem nele.
@@ -229,7 +230,7 @@ PONTOS: tuple[PontoDeAmostragem, ...] = (
     PontoDeAmostragem(
         chave="fay",
         rotulo="Transport Fay (transporte, Stone City)",
-        posicao=lambda ctx: mapa_bc.POSICAO_DA_FAY,
+        posicao=lambda ctx: mapa_bc.PONTO_DE_FALAR_COM_A_FAY,
         precisao=ANCORA_PADRAO,
         # O bot não usa coordenada fixa aqui: calcula o ponto a partir do
         # tamanho da janela (`falar_com_npc` sem argumento). A amostragem tem
@@ -455,7 +456,7 @@ def _ponto_da_posicao(pos: tuple[int, int] | None) -> PontoDeAmostragem | None:
         return None
     fixas = {
         "vendedor": mapa_bc.POSICAO_DO_VENDEDOR,
-        "fay": mapa_bc.POSICAO_DA_FAY,
+        "fay": mapa_bc.PONTO_DE_FALAR_COM_A_FAY,
         "entrada_da_cave": mapa_bc.ENTRADA_EM_GHOST_DIN,
         "saida_da_cave": mapa_bc.POSICAO_DA_SAIDA,
     }

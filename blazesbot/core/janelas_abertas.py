@@ -88,6 +88,12 @@ from .vision import find_all_templates
 # Templates. Medidos e recortados em 26/08/2026 -- ver o cabeçalho.
 TEMPLATE_DO_X = "janela_fechar.png"
 TEMPLATE_DA_MOLDURA = "janela_moldura.png"
+# O mesmo X, APAGADO (acinzentado): recortado da Pet Attribute do Zé, 01/11/2026.
+# O vivo marca só 0.445 contra ele: a moldura via a janela, o X não, e o guarda
+# desistia ("não sei fechar"); a conta ficou 2 h clicando no NPC atrás dela.
+# Mesmo `LIMIAR_DO_X`: 0.997 a 1.0 nos 3 quadros do incidente (uma janela só) e
+# 0.537 no pior dos outros 198. Porquê: `docs/decisoes/janela-na-frente.md`.
+TEMPLATE_DO_X_APAGADO = "janela_fechar_apagado.png"
 
 # Limiar do X. É o 0.80 que o projeto inteiro já usa (`INVITE_THRESHOLD`,
 # `ANCHOR_THRESHOLD`), e ele cabe aqui com folga MEDIDA dos dois lados: 0.098
@@ -154,14 +160,16 @@ def ler(quadro, templates) -> Leitura:
         # dizer "está limpo" sem ter olhado.
         return Leitura(None, None)
 
-    alvo_x = templates.load_color(TEMPLATE_DO_X)
+    alvos_x = _templates_do_x(templates)
     moldura = templates.load_color(TEMPLATE_DA_MOLDURA)
-    if alvo_x is None and moldura is None:
-        # Sem os dois templates em disco não há como olhar. "Não sei" -- e quem
+    if not alvos_x and moldura is None:
+        # Sem os templates em disco não há como olhar. "Não sei" -- e quem
         # chama não pode transformar isso em "está limpo".
         return Leitura(None, None)
 
-    if alvo_x is not None:
+    # O vivo primeiro: é o caso comum, e a janela de X vivo estava por cima da
+    # de X apagado no único quadro medido com as duas.
+    for alvo_x in alvos_x:
         achados = find_all_templates(
             quadro, alvo_x, threshold=LIMIAR_DO_X, colorido=True)
         if achados:
@@ -172,24 +180,30 @@ def ler(quadro, templates) -> Leitura:
         if find_all_templates(quadro, moldura,
                               threshold=LIMIAR_DA_MOLDURA, colorido=True):
             # Janela SEM X: existe (bolsas, chat), e não há clique de fechar
-            # seguro para ela. Quem chama decide -- e a regra do projeto é que
-            # "não sei fechar" libera o clique em vez de travar a run.
+            # seguro para ela. Quem chama decide -- `desobstruir` tenta o ESC, e
+            # a regra do projeto é que "não sei fechar" libera o clique em vez
+            # de travar a run.
             return Leitura(True, None)
-        if alvo_x is not None:
+        if templates.load_color(TEMPLATE_DO_X) is not None:
             return Leitura(False, None)     # os dois olharam e não acharam
 
     return Leitura(None, None)
+
+
+def _templates_do_x(templates) -> list:
+    """Os templates do X que existem em disco: o vivo e o apagado."""
+    carregados = (templates.load_color(TEMPLATE_DO_X),
+                  templates.load_color(TEMPLATE_DO_X_APAGADO))
+    return [t for t in carregados if t is not None]
 
 
 def pontos_de_fechar(quadro, templates) -> list[tuple[int, int]]:
     """TODOS os X visíveis. Só para diagnóstico -- o laço fecha um por vez."""
     if quadro is None or getattr(quadro, "ndim", 0) != 3:
         return []
-    alvo_x = templates.load_color(TEMPLATE_DO_X)
-    if alvo_x is None:
-        return []
-    return find_all_templates(quadro, alvo_x,
-                              threshold=LIMIAR_DO_X, colorido=True)
+    return [ponto for alvo_x in _templates_do_x(templates)
+            for ponto in find_all_templates(quadro, alvo_x,
+                                            threshold=LIMIAR_DO_X, colorido=True)]
 
 
 def desobstruir(
@@ -197,6 +211,8 @@ def desobstruir(
     templates,
     clicar: Callable[[tuple[int, int]], None],
     esperar: Callable[[float], None],
+    apertar_esc: Callable[[], object],
+    painel_aberto: Callable[[], bool],
     log=None,
     passo: float = 0.25,
     teto: int = MAXIMO_DE_JANELAS,
@@ -204,8 +220,15 @@ def desobstruir(
     """Tira janelas da frente e CONFIRMA. Devolve o veredito TRI-ESTADO.
 
         True  -> a tela está limpa (conferido por imagem)
-        False -> ainda tem janela e eu não sei fechá-la
+        False -> ainda tem janela e não consegui tirá-la
         None  -> não sei (sem captura, ou sem templates)
+
+    SEM X À VISTA, O ESC (usuário, 01/11/2026). O ESC ALTERNA: com a tela limpa
+    ele abre o menu do sistema, então só sai com a imagem vendo janela, e depois
+    de cada um se pergunta de novo (`docs/INVARIANTES.md`, "Fechar painel dentro
+    do jogo"). Moldura falsa: o 1º abre o menu, a memória acusa, o 2º fecha. Se o
+    ESC só largou a mira, a memória diz `False` e a janela fica para a próxima
+    chamada: `False` não prova tela limpa, mas é o sinal de parar de apertar.
 
     RECEBE PEÇAS, NÃO `BotContext` -- mesma decisão de `watchdog.avaliar_saude`.
     É o que permite o ecossistema APP usar este guarda sem passar a depender do
@@ -218,6 +241,7 @@ def desobstruir(
     clique obsoleto cai na cena 3D e MANDA O PERSONAGEM ANDAR, que é exatamente
     o estrago que este guarda existe para impedir.
     """
+    apertou_esc = False
     for _ in range(teto):
         leitura = ler(capturar(), templates)
 
@@ -226,14 +250,21 @@ def desobstruir(
         if leitura.tem_janela is False:
             return True                      # limpo, e conferido
         if not leitura.sei_fechar:
-            # Tem janela e não tem X. Fechar às cegas seria clicar num
+            # Tem janela e não tem X. Clicar às cegas seria apertar um
             # interruptor sem ver o estado -- o erro que já produziu o
-            # pisca-pisca do painel de arredores.
+            # pisca-pisca do painel de arredores. O ESC não depende de posição.
+            if apertou_esc and not painel_aberto():
+                if log is not None:
+                    log.warning(
+                        "Apertei ESC, a memória não acusa painel e a imagem "
+                        "ainda vê janela. Não aperto de novo.")
+                return False
             if log is not None:
-                log.warning(
-                    "Tem janela na frente e ela não tem botão de fechar "
-                    "reconhecível. Não vou clicar às cegas.")
-            return False
+                log.info("Janela na frente do clique, sem X à vista; apertando ESC")
+            apertar_esc()
+            apertou_esc = True
+            esperar(passo)
+            continue
 
         if log is not None:
             log.info("Janela na frente do clique; fechando em %s",

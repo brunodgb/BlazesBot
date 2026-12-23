@@ -66,7 +66,11 @@ RAIZ = Path(__file__).resolve().parent.parent
 
 
 def _claude() -> str:
-    return (RAIZ / "CLAUDE.md").read_text(encoding="utf-8")
+    # O CLAUDE.md só importa o AGENTS.md (`@AGENTS.md`); o que entra em toda
+    # sessão é a soma dos dois. Medir só o CLAUDE.md (332 caracteres) deixava o
+    # teto e a trava de ÁREA sem efeito desde a migração (achado de 06/11/2026).
+    return "\n".join((RAIZ / nome).read_text(encoding="utf-8")
+                     for nome in ("CLAUDE.md", "AGENTS.md"))
 
 
 def test_o_claude_md_cabe_no_teto():
@@ -95,29 +99,19 @@ def test_o_claude_md_avisa_antes_de_encostar_no_teto():
     assert True
 
 
-def test_a_regra_de_governanca_esta_ESCRITA_no_proprio_arquivo():
-    """A regra tem que viver onde ela é aplicada.
-
-    Foi exigência explícita do usuário em 27/08/2026: *"escreva essa regra de
-    organização dentro do próprio CLAUDE.md (…) para que o sistema saiba, nas
-    próximas interações, o que é permitido adicionar nele e o que deve ser
-    enviado para fora"*.
-
-    E é ela, não o teto, que impede a reincidência. Um teto sozinho só diz QUANTO
-    cabe; quem lê continua sem saber O QUE cabe, e a resposta natural a "está
-    cheio" vira comprimir o texto em vez de mover o conteúdo -- que é exatamente
-    o que aconteceu nas três sessões anteriores à separação.
-    """
-    texto = _claude()
+def test_a_regra_de_governanca_esta_na_fonte_compartilhada():
+    """A governança fica em AGENTS.md; CLAUDE.md só a importa."""
+    texto = (RAIZ / "AGENTS.md").read_text(encoding="utf-8")
     assert re.search(r"(?im)^##\s+Governança deste arquivo", texto), (
-        "a seção 'Governança deste arquivo' sumiu do CLAUDE.md; sem ela o teto "
-        "vira um número sem critério")
+        "a seção 'Governança deste arquivo' sumiu do AGENTS.md")
 
     for destino in ("docs/INVARIANTES.md", "docs/REGRAS.md",
                     "docs/decisoes/", "docs/SKILLS.md"):
         assert destino in texto, (
             f"a governança deixou de apontar o destino `{destino}`; regra sem "
             "destino é regra perdida")
+    assert "@AGENTS.md" in _claude(), (
+        "CLAUDE.md deve importar a fonte compartilhada de instruções")
 
 
 def test_o_claude_md_nao_guarda_regra_de_AREA():

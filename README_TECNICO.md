@@ -77,8 +77,8 @@ python main.py
 
 Preencha, na ordem das abas:
 
-**Geral** — caminho do `Client.bat`, nível da montaria (+7 a +12), contas
-simultâneas.
+**Geral** — pasta do Talisman Online (a do `client.exe`), nível da montaria
+(+7 a +12), contas simultâneas.
 
 **Contas** — login, senha, posição do personagem na tela de seleção
 (Left/Center/Right) e servidor. Senhas são cifradas com DPAPI do Windows.
@@ -203,8 +203,8 @@ item seria interpretado como queda de servidor.
 Durante a luta o sinal de freeze é suspenso — parado atacando o boss é normal.
 
 Ao confirmar a queda: mata o cliente, espera com backoff exponencial (1, 2, 4,
-8… até 5 min), relança o `Client.bat`, descobre o novo PID por diferença,
-reloga, **reativa o pet** e retoma o ciclo.
+8… até 5 min), relança o `client.exe` (sem o `Client.bat`), pega o PID na criação do
+processo, reloga, **reativa o pet** e retoma o ciclo.
 
 ---
 

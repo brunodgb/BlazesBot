@@ -43,7 +43,7 @@ def main() -> int:
         print("Bibliotecas faltando:", ", ".join(unique))
         print()
         print("Tente instalar manualmente, dentro desta pasta:")
-        print(f"  .venv\\Scripts\\python.exe -m pip install {' '.join(unique)}")
+        print(f"  .venv-py315\\Scripts\\python.exe -m pip install {' '.join(unique)}")
         return 1
 
     # Confere também que o próprio BlazesBot importa

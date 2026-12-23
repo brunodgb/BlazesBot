@@ -1,6 +1,6 @@
 """RELATÓRIO DA ROTA -- onde, par a par de waypoints, a navegação perde tempo.
 
-    ./.venv/Scripts/python.exe -m blazesbot.tools.relatorio_da_rota [pasta] [--desde AAAA-MM-DD]
+    ./.venv-py315/Scripts/python.exe -m blazesbot.tools.relatorio_da_rota [pasta] [--desde AAAA-MM-DD]
 
 AS DUAS CAVES (HH e BC). Decisão Q11 do grilling (25/09/2026): o relatório SÓ
 APONTA; quem valida é o usuário, no jogo. Nada aqui muda rota, tolerância ou
@@ -175,22 +175,30 @@ def tempo_perdido(par: dict) -> collections.Counter:
     return perdido
 
 
-def ler_registros(pasta: Path, desde: datetime | None = None):
-    """Os registros do log de dev que interessam, em ordem de arquivo."""
+def registros_do_log(pasta: Path, desde: datetime | None = None, pistas=None):
+    """Registros COMPLETOS do log de dev (inclusive `arquivo/` e `.gz`), em ordem
+    de arquivo, com `ts` já convertido. `pistas` filtra a linha crua antes do
+    `json.loads` (o caro). Dependência cruzada: `verificar_rodada` usa este
+    leitor -- mexer no formato aqui mexe nos dois."""
     for arquivo in sorted(pasta.rglob("*.jsonl*")):
         abrir = gzip.open if arquivo.suffix == ".gz" else open
         with abrir(arquivo, "rt", encoding="utf-8", errors="replace") as f:
             for linha in f:
-                if not any(p in linha for p in PISTAS):
+                if pistas and not any(p in linha for p in pistas):
                     continue
                 try:
                     r = json.loads(linha)
-                    ts = datetime.strptime(r["ts"], "%Y-%m-%d %H:%M:%S.%f")
+                    r["ts"] = datetime.strptime(r["ts"], "%Y-%m-%d %H:%M:%S.%f")
                 except (ValueError, KeyError, TypeError):
                     continue
-                if desde is None or ts >= desde:
-                    yield {"ts": ts, "conta": r.get("conta") or "",
-                           "msg": r.get("msg", "")}
+                if desde is None or r["ts"] >= desde:
+                    yield r
+
+
+def ler_registros(pasta: Path, desde: datetime | None = None):
+    """Os registros do log de dev que interessam, em ordem de arquivo."""
+    for r in registros_do_log(pasta, desde, PISTAS):
+        yield {"ts": r["ts"], "conta": r.get("conta") or "", "msg": r.get("msg", "")}
 
 
 def _cave_da_area(local: str) -> str | None:

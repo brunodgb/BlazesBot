@@ -18,9 +18,29 @@ data/
 # dist/ = `npm run build` (Vite);  graphify-out/ = `graphify update .`
 dist/
 graphify-out/
+# .agents/skills/ = `npx skills add ...` (vercel-labs/agent-skills) -- o que
+# fica versionado é skills-lock.json (fonte + hash); reinstala com
+# `npx skills experimental_install`.
+.agents/skills/*
+# Skills próprias do projeto: conteúdo-fonte versionado; as demais continuam
+# sendo instaladas a partir de skills-lock.json.
+!.agents/skills/plan-feature/
+!.agents/skills/plan-feature/SKILL.md
+!.agents/skills/verify-feature/
+!.agents/skills/verify-feature/SKILL.md
+!.agents/skills/fix-bug/
+!.agents/skills/fix-bug/SKILL.md
+!.agents/skills/simplify-code/
+!.agents/skills/simplify-code/SKILL.md
+!.agents/skills/review-code/
+!.agents/skills/review-code/SKILL.md
+!.agents/skills/implement-feature/
+!.agents/skills/implement-feature/SKILL.md
 logs/
+BlazesBot-logs.zip
 node_modules/
 .venv/
+.venv-py315/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -49,3 +69,22 @@ entrega/
 
 # Scripts de inicializacao locais
 *.bat
+
+# As 4 skills de interface em .claude/skills/ sao JUNCTIONS para .agents/skills/
+# (ja ignorado acima; reinstala com `npx skills experimental_install`).
+.claude/skills/design-motion-principles
+.claude/skills/design-taste-frontend
+.claude/skills/full-output-enforcement
+.claude/skills/redesign-existing-projects
+
+# Gerado por ferramenta (13/10/2026): copias do banco do ruflo e o grafo do
+# understand-anything (reconstruivel, como o graphify-out/).
+.swarm/backups/
+blazesbot/.ua/
+# Estado vivo do ruflo (26/10/2026): o banco vetorial e os arquivos de WAL do
+# SQLite mudam a cada sessão e não são código.
+ruvector.db
+.swarm/memory.db-shm
+.swarm/memory.db-wal
+# Cache de ferramenta espalhado quando o hook roda fora da raiz.
+**/.claude-flow/

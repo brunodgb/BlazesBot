@@ -303,3 +303,20 @@ def e_dentro_da_cave(nome: str | None) -> bool:
     if not nome:
         return False
     return nome in AREAS_BC
+
+
+# ---------------------------------------------------------------------------
+# Rich Man de Stone City
+# ---------------------------------------------------------------------------
+#
+# A janela da loja abre por comando, e o jogo só exige distância do NPC: não há
+# ponto exato a encostar (usuário, 21/11/2026). Medido com
+# `uiBusinessCheckSaleDistance` na conta01, andando até o Rich (lista de
+# entidades: Rich Man em (153,-493)): sim a 5,0-8,5 u, não a 10,0 e 12,5 u (a
+# 12,5 o `npc_shop:sale` foi aceito e a janela não abriu). 8 = abaixo do último
+# "sim". Medido na VENDA; a compra do Hollow passa pelo diálogo, a conferir.
+#
+# DEPENDÊNCIA CRUZADA: BC (`bc/vendor.py`, a venda) e Hollow (`hollow/conversa.py`,
+# a compra do Return Charm). Mexer aqui mexe nos dois.
+POSICAO_DO_RICH_MAN = (153, -493)
+ALCANCE_DO_RICH_MAN = 8.0

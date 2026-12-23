@@ -71,22 +71,36 @@ from ...core import (
     calibracao,
     catador,
     diario,
+    espera,
     logmodo,
-    stats_diarias,
-    vision,
 )
+from ...core.bolsa_pela_memoria import avisar_se_a_venda_nao_liberou, poucas_vagas
+from ...core.caixas_do_reviver import ok_da_caixa_de_reviver
+from ...core.client_gate import reset_success_log_for_run
+from ...core.loot_do_boss import catar_os_cadaveres
 from ...core.lugares import LUGAR_FORA_DA_CAVE
-from ...core.vision import capture_window, find_template, frame_is_blank
-from .. import hotbar
+from ...core.rota import em_rodizio
+from ...core.vision import capture_window, frame_is_blank
+from .. import (
+    caminho_do_jogo,
+    hotbar,
+    mana_da_cave,
+    pedido_de_entrada,
+    prova_de_travamento,
+    zoom_do_minimapa,
+)
 from ..context import BotContext, Disconnected, FarmDesligado, StopRequested
+from ..destravar_pelo_chao import destravar_pelo_chao
 from ..esconder import EsconderOsJogadores
 from ..espera_do_reseter import esperar_o_reseter
 from ..navegacao import Navigator
-from ..rotina_de_cave import RotinaDeCave
+from ..pacote_de_coragem import usar_os_pacotes_de_coragem
+from ..rotina_de_cave import FALHAS_EM_SEQUENCIA, UMA_HORA_SEM_FECHAR_RUN, RotinaDeCave
 from ..team import TeamService
 from ..watchdog import DcReason, Watchdog
-from . import mapa_bc
+from . import mapa_bc, mob_encostado, rota_da_fay, runs_desde_a_venda, sonda_da_entrada
 from .combat import CombatEngine
+from .identidade_do_boss import NOME_DO_BOSS
 from .localizacao import RastreadorDeLocal
 from .ui_service import TOLERANCIA_DO_NPC_DA_ENTRADA, UIService
 from .vendor import VendorService
@@ -108,10 +122,32 @@ LOCAL_DA_ENTRADA = LUGAR_FORA_DA_CAVE
 # Os dois números abaixo dividem esses 0,607 s, e a soma deles é o que não pode
 # passar de 0,60. Não é preferência, é a aritmética da meta.
 #
-# JANELA: por quanto tempo perguntar "entrei?" depois de mandar o pedido. Meio
-# segundo cobre a ida e volta do servidor com folga, e o pedido foi explícito:
-# reconhecer em menos de 500 ms.
-JANELA_DE_RECONHECIMENTO = 0.25
+# JANELA: por quanto tempo perguntar "entrei?" depois de mandar o pedido.
+#
+# 0,25 -> 0,12 em 13/10/2026 (pedido do usuário: mais tentativas por segundo),
+# o mesmo corte que a HH fez (`hh/entrada.TETO_DA_ENTRADA`). Medido nos logs de
+# 11-13/10, 67 entradas confirmadas: p50 1 ms, 17 (25%) acima de 120 ms, máximo
+# 264 ms. A janela inteira era paga nas ~17.600 tentativas que NÃO entram (263 ms
+# cada, metade do custo da volta). A entrada lenta não se perde: o topo da volta
+# seguinte lê "Já estou dentro da cave", e a trava `ui_service._ainda_estou_fora`
+# impede o clique no link se ela chegar no meio dos dois cliques.
+#
+# 0,12 -> 0,001 em 12/11/2026 (usuário), com a entrada por ClientGate: a pergunta
+# vai uma vez e a próxima tentativa sai na hora (~4,3 -> ~8,3 por segundo). Ganho
+# NÃO medido: a disputa durou o mesmo em n=6 x 7, como no A/B abaixo. O orçamento
+# acima descreve o clique legado. Ver `docs/decisoes/cliques-e-resolucao.md`.
+JANELA_DE_RECONHECIMENTO = 0.001
+
+# A/B AO VIVO da janela acima (auditoria de 01/11/2026; usuário: entrar "é pura
+# sorte", a vaga é de quem pede na hora certa). Em 155 mil tentativas, 99,7%
+# dormem os 0,12 s inteiros sem entrar; com 0 a pergunta vai UMA vez e a próxima
+# tentativa sai na hora (~3 -> ~5 por segundo). Troca a cada 10 min do relógio
+# (`core.rota.em_rodizio`); a linha "DENTRO da cave" diz qual valeu. Métrica:
+# tentativas e segundos de disputa por entrada. Vazio volta à constante.
+# Resultado (01/11/2026, 3,3 h): 0,12 -> n=16, 67 s de disputa, 218 tentativas;
+# 0 -> n=15, 79 s, 345 tentativas. 35% mais tentativas por segundo e nenhum
+# ganho: não é sorteio por clique. Ficou o 0,12 até 12/11/2026 (nota acima).
+JANELAS_EM_TESTE: tuple[float, ...] = ()
 
 # PASSO: de quanto em quanto tempo perguntar, dentro da janela. A pergunta é uma
 # leitura de memória (posição e nome do lugar), custa microssegundos -- por isso
@@ -126,7 +162,10 @@ PASSO_DO_RECONHECIMENTO = 0.04
 # Era 0,35 s, somados a outros 0,35 s dormidos dentro da tentativa depois do
 # clique no link. Os dois eram cegos: entrar em 50 ms só era percebido 700 ms
 # depois.
-ESPERA_ENTRE_TENTATIVAS = 0.025
+#
+# 13/11/2026: o número mora em `bot/pedido_de_entrada` -- um só para todas as
+# caves (era 0,025 aqui e 0,02 na HH).
+ESPERA_ENTRE_TENTATIVAS = pedido_de_entrada.ENTRE_PEDIDOS
 
 # Teto de tempo insistindo na entrada. Duas horas é muito de propósito: o caminho
 # de volta até a porta custa teleporte, caminhada e moedas, então abandonar é
@@ -134,9 +173,22 @@ ESPERA_ENTRE_TENTATIVAS = 0.025
 # conexão ou o personagem sair do lugar.
 MAX_SEGUNDOS_ENTRADA = 1 * 60 * 60.0
 
-# A cada quantas tentativas o log conta como vai a disputa. Uma linha por
-# tentativa a cada segundo afogaria o resto do log.
-TENTATIVAS_POR_LINHA_DE_LOG = 15
+# De quanto em quanto tempo o log conta como vai a disputa. Era a cada 15
+# tentativas; com um pedido por quadro seriam 4 linhas por segundo. O intervalo
+# é o mesmo de todas as caves (`pedido_de_entrada`).
+
+# QUANDO TIRAR A PROVA DA PORTA (`prova_de_travamento.guardar`). Era na 15ª
+# tentativa de toda abertura do bot, e a varredura do heap PARA o laço:
+# medido 24/10/2026, 10 a 17 s sem nenhum clique, 5 vezes no dia -- era o
+# "para de tentar por uns segundos" que o usuário viu. A prova só serve para
+# porta TRAVADA de verdade; 900 tentativas são ~5 min a 0,33 s por tentativa
+# (medido no mesmo dia), contra ~100 s de disputa média.
+#
+# POR TEMPO desde 14/11/2026: com o pedido pela memória a disputa faz ~22
+# tentativas/s, e as 900 chegavam aos 41 s de TODA disputa -- o laço parava
+# ~10 s com a porta funcionando (medido: uma janela de 10 s a 3,1 pedidos/s,
+# contra 22/s nas vizinhas). Os 300 s são os "~5 min" que as 900 queriam dizer.
+TETO_DE_DISPUTA_SEM_PROVA = 300.0
 
 # Quantas tentativas de clique no Altar Stone por CICLO, antes do vai-e-volta.
 #
@@ -162,7 +214,20 @@ TENTATIVAS_ANTES_DE_DESENCALHAR = 6
 # era orçamento para um trajeto que não existe. O teto novo é 18 s com 50% mais
 # chances, e cada falha volta ao laço mais rápido.
 TENTATIVAS_DE_ENCOSTAR_NO_ALTAR = 6
-SEGUNDOS_POR_TENTATIVA_NO_ALTAR = 1.5
+# 1,5 -> 2,5 em 01/11/2026: com o teto valendo de verdade, 9 de 41 ajustes
+# estouraram e só 3 eram rollback; o ajuste bom leva até 2,0 s (bloco abaixo).
+SEGUNDOS_POR_TENTATIVA_NO_ALTAR = 2.5
+
+# O 1,5 s acima NUNCA valeu: `Navigator.goto` faz `max(5.0, ...)` no teto, e o
+# log mostrava "teto 5s". Medido em 31/10-01/11/2026 (conta01, ~120 ajustes): o
+# ajuste que dá certo leva 0,5 a 2,0 s (mediana 1,2 s); o que falha (~14%) é
+# ROLLBACK do servidor logo na chegada -- o personagem sai de (224,44) para
+# (193..204, 33..43) e fica PARADO ali (o log repete "sem progresso ... distância
+# 18" três vezes com o mesmo número), e o laço gastava 5 s + a espera até o
+# `Rollback no ajuste fino` agir. Não é o clique: a mesma posição de partida e o
+# mesmo clique dão certo nos outros 86%. `True` = chama `follow_path` direto, que
+# respeita o teto de verdade; `False` = o `goto` de sempre (piso de 5 s).
+AJUSTE_FINO_RESPEITA_O_TETO = True
 
 # Quão perto do ponto do boss conta como "estou no waypoint".
 #
@@ -174,36 +239,45 @@ SEGUNDOS_POR_TENTATIVA_NO_ALTAR = 1.5
 TOLERANCIA_DO_PONTO_DO_BOSS = 15
 
 # ===========================================================================
+# VENDA DE DENTRO: O RETORNO SÓ FUNCIONA FORA DE BATALHA
+# ===========================================================================
+#
+# Regra do usuário (13/11/2026): boss morto, Gun Witch encostado => sai pela
+# porta; nada encostado => a flag baixa sozinha e o retorno funciona. Medido
+# no log do Bob: ~220 retornos de dentro fora de batalha, todos chegaram; o
+# único EM batalha falhou 3/3 e virou laço de 2 h (`docs/decisoes/venda.md`).
+#
+# Raio do "encostado": `bc/mob_encostado.RAIO` (um número, um lugar).
+# Quanto esperar a flag baixar sem mob encostado. A queda depois do boss morto
+# é bimodal, ~9,9 s na maioria e ~1,85 s no resto (481 runs,
+# `docs/REGRAS-DO-JOGO.md`); 20 s é o dobro da moda lenta. Estourou: porta.
+TETO_PARA_SAIR_DE_BATALHA_ANTES_DO_RETORNO = 20.0
+
+# ===========================================================================
 # USO DO PACKAGE_COURAGE (pós-boss, ANTES de ativar a montaria e sair)
 # ===========================================================================
 #
-# O boss sempre dropa esse item ao morrer. Este passo, que roda só no ramo de
-# VITÓRIA do `_do_boss`, abre o inventário com a tecla JÁ configurada do usuário
-# (`keys.inventory`), acha TODOS os `package_courage` na tela por template
-# matching e clica com o BOTÃO DIREITO no centro de cada um -- o jogo usa o item
-# e ele some da bolsa. É um COMPLEMENTO do fluxo, nunca derruba a run.
-#
-# Nome do template (o arquivo em `data/templates/`). Foi renomeado de
-# `packege_courage` (grafia errada) para `package_courage` a pedido do usuário.
-TEMPLATE_PACKAGE_COURAGE = "package_courage.png"
+# O gesto (abrir a bolsa, achar os `package_courage` em cor e clicar com o
+# botão DIREITO em cada um) subiu para `bot/pacote_de_coragem.py` em
+# 22/10/2026, porque o PCP usa o MESMO gesto (e só se o usuário marcar a caixa).
+# Os números medidos (limiar, rodadas, tempos) moram lá. O BC chama sem condição.
+
 
 # Carinha amarela no fim da barra de digitação do chat. Ela SÓ existe com o chat
 # aberto, e é por isso que o template é ela e não a barra inteira: ao lado do
 # `say:` fica o texto digitado, que muda -- um template com texto variável
 # envelhece na primeira mensagem. Ver `core/esconder_jogadores.py`.
 
-# Botão "Pick up all" da janela de loot. É ELE que autoriza o clique esquerdo do
-# catador, e é o SUMIÇO dele que diz "pegou tudo" -- palavras do usuário. Achar
-# por imagem em vez de coordenada fixa é o que torna o clique seguro por
-# construção: sem botão na tela, não há clique.
-TEMPLATE_PICK_UP_ALL = "btn_pick_up_all.png"
+# O botão "Pick up all" (template, limiar, busca) subiu para `core/catador.py`
+# em 30/09/2026 (T3-05): é do jogo, não da cave. É o SUMIÇO dele que diz "pegou
+# tudo" -- palavras do usuário.
 
 # ===========================================================================
 # CANDIDATOS DO `ADDR_LOOT_WINDOW`, para a calibração
 # ===========================================================================
 #
-# O endereço em uso é herdado do GhostBot na versão **6139** do cliente e nunca
-# foi confirmado nesta (6400) -- é por isso que `loot_window_open()` não decide
+# O endereço em uso é herdado do GhostBot na versão antiga do cliente e nunca
+# foi confirmado nesta versão -- é por isso que `loot_window_open()` não decide
 # nada e vai só para o log.
 #
 # O candidato `+0x60` é o deslocamento MEDIDO entre as duas versões
@@ -213,115 +287,11 @@ TEMPLATE_PICK_UP_ALL = "btn_pick_up_all.png"
 # O gabarito é o botão "Pick up all" na tela, que é o único lugar do bot onde a
 # resposta certa está desenhada. Ver `_provar_a_janela_de_loot`.
 CANDIDATOS_DA_JANELA_DE_LOOT = (0x0105B958, 0x0105B9B8)
-# Limiar do botão. 0.85 e não 0.90: é um botão de UI com texto, e o fundo atrás
-# dele muda com a cena. Falso NEGATIVO aqui só faz o catador desistir; falso
-# POSITIVO faria um clique esquerdo cair na cena 3D, então na dúvida o limiar
-# fica do lado que erra para menos.
-LIMIAR_DO_PICK_UP_ALL = 0.85
 # Limiar do casamento da carinha. Alto porque ela é um ícone pequeno e fixo: no
 # quadro real ela casou a 1.00 e não casou em NENHUM outro lugar da tela, mesmo
 # a 0.95. Um limiar frouxo aqui é pior que um apertado -- falso positivo faria o
 # bot achar que o chat está aberto e apertar Enter, ABRINDO o que estava fechado.
 
-# Rodadas de "procurar -> clicar em todos -> reconferir".
-#
-# O CLIQUE EM LOTE É SEGURO, e isso é uma propriedade do jogo que vale registrar
-# porque é fácil supor o contrário: NO INVENTÁRIO OS SLOTS NÃO SE MEXEM. Cada
-# item fica onde está, e usar um não faz os outros subirem. Quem reorganiza é o
-# usuário, à mão.
-#
-# O deslocamento de slot existe, mas na GRADE DE VENDA do NPC -- é lá que tirar
-# um item faz os seguintes subirem, e é por isso que o `vendor` clica sempre na
-# mesma posição. Importar aquela mecânica para cá levaria a clicar um item por
-# captura, que é três vezes mais lento sem ganho nenhum.
-#
-# Então: uma captura, todos os cliques. Se numa rodada não achar mais nenhum
-# item, para antes.
-RODADAS_DE_USO_DO_PACKAGE = 5
-
-# Se a captura do inventário vier preta/None por estas vezes seguidas, NÃO é
-# "sumiu" -- é "não consegui ver". Abandona sem confirmar e segue o fluxo
-# normal (Q7 do grilling).
-CAPTURAS_INVALIDAS_PACKAGE = 3
-
-# Limiar do casamento EM COR do ícone do item.
-#
-# Não é o limiar geral da visão (0.87), e a diferença tem medição por trás.
-# Remedido com o template atual (`package_courage.png`, 27x33, recortado à mão
-# pelo usuário e SEM PERDA -- antes era um .jpeg):
-#
-#   item VERDADEIRO com ruído e variação de brilho ..... 0.971 a 0.999
-#   item de MESMA FORMA e cor diferente (matiz girado) . 0.583 a 0.878
-#
-# Sobra um vão limpo entre 0.88 e 0.97, e 0.92 fica no meio dele.
-#
-# A TROCA PARA PNG ALARGOU ESSE VÃO. O template antigo era JPEG, e o dano da
-# compressão já vinha gravado nele -- o pior caso do item verdadeiro caía para
-# 0.934. Com PNG no template e a captura por BitBlt (também sem perda), não há
-# mais compressão em lugar nenhum do caminho, e o pior caso sobe para 0.971.
-#
-# EM CINZA ESSE VÃO NÃO EXISTE: os mesmos distratores marcam 0.932 a 0.989, ou
-# seja, passam por qualquer limiar que ainda aceite o item verdadeiro. É por isso
-# que este passo usa `load_color` + `colorido=True`.
-LIMIAR_DO_PACKAGE_EM_COR = 0.92
-
-# Quanto esperar a bolsa CONFIRMAR que abriu, lendo a memória.
-#
-# `bag_open()` é uma leitura de ponteiro, não de imagem: ela diz se a janela da
-# bolsa está aberta sem depender de captura de tela. É a trava mais forte que
-# existe aqui, porque impede o clique ANTES dele acontecer -- diferente da trava
-# de posição, que só percebe o erro depois do personagem já ter dado um passo.
-#
-# ERA 2.0, E OS DOIS SEGUNDOS ERAM GASTOS INTEIROS, TODA RUN. Medido no log de
-# dev: o aviso "não consegui confirmar pela memória que a bolsa abriu" apareceu
-# em 5 de 5 runs -- `bag_open()` nunca responde True neste cliente. A trava
-# continua aqui porque vale de graça SE a leitura voltar a funcionar (outro
-# cliente, outra build), mas não se paga esperar por ela: as travas 2 (posição a
-# cada clique) e 3 (progresso por rodada) é que seguram o passo, e nenhuma delas
-# depende da memória.
-SEGUNDOS_ESPERANDO_A_BOLSA = 0.2
-
-# ===========================================================================
-# OS TEMPOS DESTE PASSO -- por que são pequenos, e o que os mantém seguros
-# ===========================================================================
-#
-# O passo estava levando 3 a 4 s por run (medido em 6 runs do log de dev), e
-# quase tudo era espera fixa: a busca em si custa 33 ms. Medido:
-#
-#   find_all_templates EM COR, janela inteira 1024x768, template 27x33
-#       ................................................. 33 ms
-#   find_all_templates em cinza (para comparar) ......... 12 ms
-#
-# Ou seja: o reconhecimento nunca foi o custo, e por isso NADA nele foi tocado --
-# continua em cor, no mesmo limiar medido, varrendo a janela inteira. O que
-# encolheu foram as esperas, e cada uma delas tem agora um motivo próprio em vez
-# de uma folga genérica.
-#
-# A REGRA QUE TORNA ISSO SEGURO: onde havia espera fixa "para dar tempo", agora
-# se PERGUNTA. A bolsa não é esperada por um tempo arbitrário -- ela é
-# consultada na memória até responder que abriu. Perguntar rápido é barato
-# (`bag_open` é leitura de ponteiro); esperar às cegas é que era caro.
-
-# De quanto em quanto tempo perguntar se a bolsa já abriu. Era 0,15 s, o que
-# atrasava a descoberta em até 0,15 s por nada: a leitura custa microssegundos.
-PASSO_DA_ESPERA_DA_BOLSA = 0.050
-
-# Depois que a MEMÓRIA confirma a bolsa aberta, o quanto esperar o DESENHO dela.
-# São coisas diferentes: o estado muda antes de a janela estar pintada, e capturar
-# no meio da pintura faz o template não casar. Também é a espera antes de cada
-# reconferência -- ali ela cobre o item SUMINDO da bolsa depois do uso.
-ASSENTAMENTO_DA_BOLSA = 0.140
-
-# Entre um clique direito e o seguinte. Curto porque o clique deste bot é
-# SÍNCRONO (`SendMessageW`): quando a chamada volta, o cliente já processou a
-# mensagem. Esta pausa não existe para "dar tempo do clique chegar" -- existe
-# para não emendar dois cliques no mesmo milissegundo.
-ENTRE_CLIQUES_NO_PACKAGE = 0.050
-
-# Depois de fechar o inventário. Nada depende deste tempo -- o passo seguinte é
-# montar e sair da cave --, então é só o mínimo para a tecla não emendar na
-# próxima ação.
-DEPOIS_DE_FECHAR_A_BOLSA = 0.050
 
 
 # DUAS PERGUNTAS DIFERENTES sobre a mesma coordenada, e por isso dois números.
@@ -340,6 +310,35 @@ TOLERANCIA_DA_ENTRADA = 12
 #    valores para a mesma pergunta divergiriam em silêncio, e o sintoma seria o bot
 #    achando que pode clicar enquanto a outra metade do código sabe que não.
 LIMITE_PARA_VOLTAR = TOLERANCIA_DO_NPC_DA_ENTRADA
+
+# DESVIO NA PORTA NÃO REFAZ O PREPARO (30/10/2026, padronizado com a HH). Ligado,
+# cada desvio fazia View Reset + desobstruir (cliques ESQUERDOS de UI, que andam
+# se errarem) e apagava o ponto do NPC e do link, forçando a redescoberta por
+# imagem (~0,8 s) -- 962 desvios só na conta01 de 27 a 30/10. Voltar à coordenada
+# exata devolve a mesma câmera, então os pontos aprendidos continuam valendo; a
+# redescoberta segue existindo depois de `FALHAS_ANTES_DE_REDESCOBRIR` falhas.
+REPREPARAR_A_ENTRADA_NO_DESVIO = False
+
+# Os ~8 u do boss ao Skull Herald da saída vão A PÉ (31/10/2026, pedido do
+# usuário). Montar custava 1,3-2,3 s para um trecho de 1-2 s; o boss já está
+# morto, então a regra "nunca a pé na cave" (que é para CHEGAR no boss) não
+# se aplica. False volta a montar.
+#
+# DESLIGADO na prova ao vivo do mesmo dia: a espiral do Skull Herald MONTA antes
+# de clicar (regra do usuário de 13/10/2026, `espiral_de_dialogo`: clique direito
+# em monstro ataca, montado é ignorado). A montaria só mudou de lugar e saiu
+# mais cara: boss -> fora da cave 6,8 s a pé contra 5,3 s montado.
+#
+# RELIGADO (07/11/2026, ideia do usuário, conta medida ao vivo): o "Leave" deixa em
+# (1395,-629), a 6 u da entrada (ATE_A_ENTRADA levou 0,0 s, conta01 21:56:03) --
+# os 220 u da trilha eram o caminho da FAY, não o da saída. Montado, a run paga a
+# montaria no boss (1,3-2,3 s), monta de novo FORA para 1 waypoint de 6 u
+# ("montando antes de percorrer 1 waypoint(s)", 21:56:06) e desmonta ao entrar
+# para curar (~1 s). A pé paga só ~0,55 s a mais nos ~8 u até o Skull Herald.
+# Agora a montaria deixa de ser exigida do SAIR até entrar de novo (a espiral
+# também vai a pé; clique direito em NPC só abre o diálogo -- REGRAS-DO-JOGO); a
+# venda (viagem à cidade), o SITUAR e o preparo de dentro religam.
+SAIDA_A_PE = True
 
 # As RODADAS DE LIMPEZA DOS GUARDAS saíram junto com a contagem de mortes.
 #
@@ -392,6 +391,17 @@ PASSO_FORA_DA_CAVE = 0.15
 # bot achar que não está em Stone City. Ver `bot/bc/localizacao.py`.
 RODADAS_DE_VENDA_ANTES_DE_DESLIGAR = 3
 
+# FREIO DA TRAVESSIA (01/11/2026). `_falhar(SITUAR)` seguido de `_succeed(ATE_O_ALTAR)`
+# zera `consecutive_failures`, então "Falhei na travessia" nunca escalava: nos logs
+# do Bob foram 3297, 1490 e 38 falhas seguidas sem chegar ao covil (76 e 164 min
+# vai-e-volta wp9<->wp11, HP caindo até morrer, 3 mortes); na conta01, 107 (a
+# parede de 31/10) e 11. As 11 que se resolveram sozinhas ficam abaixo do teto.
+# Contador PRÓPRIO, zerado só pela chegada ao covil (travessia com sucesso) ou
+# pelo próprio freio. Estourou: volta à cidade (Guild Token/Return Charm) e a
+# run recomeça. Interruptor: False = comportamento de antes.
+FREIO_DA_TRAVESSIA = True
+FALHAS_DE_TRAVESSIA_ATE_SAIR = 15   # TETO: cada falha custa de 1 a 198 s medidos
+
 
 class BossRushRoutine(RotinaDeCave):
     """Executa ciclos de boss-rush até parada ou desconexão.
@@ -403,12 +413,14 @@ class BossRushRoutine(RotinaDeCave):
 
     NOME = "BC"
     CAVE = CAVE_BC
+    TETO_SEM_FECHAR_RUN = UMA_HORA_SEM_FECHAR_RUN
     LARGADA = "largada do BC"
     PASSO_DENTRO = PASSO_DENTRO_DA_CAVE
     PASSO_FORA = PASSO_FORA_DA_CAVE
     ESTADO_INICIAL = State.SITUAR
     ESTADO_DE_RECUPERAR = State.RECUPERAR
     ESTADOS_DENTRO_DA_CAVE = ESTADOS_DENTRO_DA_CAVE
+    ESTADOS_DE_BOSS = frozenset({State.GUARDAS, State.BOSS})
 
     def __init__(self, ctx: BotContext) -> None:
         self.ctx = ctx
@@ -421,6 +433,9 @@ class BossRushRoutine(RotinaDeCave):
         # no topo de `combat.py`). A rotina e quem pode fazer esta ligacao:
         # `combat` ja importa `navigation`, e o contrario faria ciclo.
         self.nav.destravar_o_combate = self.combat.limpar_o_combate
+        # CONGELAMENTO também na BC (usuário, 23/11/2026): a conta01 congelou 12
+        # min em Stone City. Era só da HH. Ver `bot/congelamento.py`.
+        self.nav.congelamento.ligado = True
         self.vendor = VendorService(ctx, self.nav)
         # O TRUQUE DO F12 subiu para `bot/esconder.py` em 10/09/2026, quando a
         # HH passou a precisar do mesmo. Ver a documentação de transição lá.
@@ -444,6 +459,8 @@ class BossRushRoutine(RotinaDeCave):
         # o bot descobre que o personagem já está no meio da cave -- refazer o
         # trajeto do começo seria andar de ré por meia cave.
         self._retomar_altar_em = 0
+        # Falhas de travessia sem chegar ao covil; ver `FREIO_DA_TRAVESSIA`.
+        self._falhas_de_travessia = 0
 
         # A SEQUÊNCIA DO BOSS SE COMPLETOU NESTA RUN?
         #
@@ -455,10 +472,9 @@ class BossRushRoutine(RotinaDeCave):
         #
         # Zerado ao entrar na cave: cada instância tem a sua própria sequência.
         #
-        # LIMITAÇÃO HONESTA: começa em False quando o bot é ligado. Se o processo
-        # for reiniciado com o personagem já dentro do covil e o boss JÁ MORTO, o
-        # bot vai ao waypoint do boss e espera -- sem prazo, porque foi assim que
-        # a espera foi pedida. O aviso periódico no log é o que torna isso visível.
+        # Começa em False quando o bot é ligado. Se o processo for reiniciado com
+        # o personagem já dentro do covil e o boss JÁ MORTO, o bot vai ao waypoint
+        # do boss, a luta forçada não começa e o bot sai (`_covil_sem_boss`).
         self._boss_derrotado = False
 
         # Tentativas de abrir o portal do Altar Stone nesta ida. A partir da
@@ -473,10 +489,12 @@ class BossRushRoutine(RotinaDeCave):
         # Contagem de runs do gatilho de venda ("vender a cada N runs"). Guarda
         # em que run a última venda aconteceu; a diferença para `ctx.stats.runs`
         # é o que `_seguir_depois_de_sair` compara com `runs_before_selling`.
-        # **Why 0**: o `_antes_do_laco` repete a base para `ctx.stats.runs` no começo
-        # de cada execução, então a contagem só conta dali pra frente e volta a
-        # zero quando a execução do bot BC termina (uma nova `run()` recomeça).
+        # O `_antes_do_laco` refaz a base no começo de cada execução a partir do
+        # que está gravado em disco (`bc/runs_desde_a_venda.py`, 24/11/2026).
         self._runs_na_ultima_venda = 0
+        # A última venda terminou com a bolsa ainda quase cheia (invendável):
+        # a antecipação pela bolsa se cala até a próxima, senão venderia toda run.
+        self._venda_nao_liberou = False
         # Rodadas de "não vendeu ⇒ mais uma run de BC ⇒ tenta de novo".
         # POR EXECUÇÃO DO BOT, como a contagem de runs do gatilho ao lado, e
         # zerada quando uma venda dá certo (ver `_do_manutencao`).
@@ -497,9 +515,10 @@ class BossRushRoutine(RotinaDeCave):
             self.ctx.log.warning("Personagem morto detectado")
             self.state = State.RECUPERAR
 
-    def _falhar(self, message: str, next_state: State = State.RECUPERAR) -> None:
+    def _falhar(self, message: str, *args: object, next_state: State = State.RECUPERAR) -> None:
         self.consecutive_failures += 1
-        self.ctx.log.warning("%s (falha %s)", message, self.consecutive_failures)
+        self._falhou = True   # a bolinha amarela: `RotinaDeCave._apurar_o_problema`
+        self.ctx.log.warning(message + " (falha %s)", *args, self.consecutive_failures)
         self.state = next_state
 
     def _succeed(self, next_state: State) -> None:
@@ -530,6 +549,11 @@ class BossRushRoutine(RotinaDeCave):
         falhou nos logs e o nome já falhou duas vezes.
         """
         ctx = self.ctx
+        # Quem chegou aqui vindo do SAIR (falha na entrada -> RECUPERAR -> SITUAR)
+        # está a pé (`SAIDA_A_PE`). Na porta, continua a pé; o arranque já
+        # chega montado (`_anunciar_a_largada`).
+        estava = self.nav._exigir_montaria
+        self.nav._exigir_montaria = True  # relogin/RECUPERAR: viagem pode ser longa
         s = self._situacao("situando")
 
         if not s.confiavel:
@@ -554,6 +578,10 @@ class BossRushRoutine(RotinaDeCave):
                 "arredores nem caminhar até o NPC. Vou direto tentar entrar.",
                 mapa_bc.ENTRADA_EM_GHOST_DIN,
             )
+            # Na porta não há viagem: os ~6 u até o Skull Herald seguem como
+            # estavam. Medido 28/11/2026 (conta01): falha de time -> SITUAR
+            # religava e montava 1,6 s para andar 0,7 s.
+            self.nav._exigir_montaria = estava
             self._succeed(State.ENTRAR)
             return
 
@@ -583,9 +611,17 @@ class BossRushRoutine(RotinaDeCave):
             # Quem responde agora é o registro do que ACONTECEU nesta run, não a
             # coordenada: a sequência waypoint -> entrar em batalha -> sair de
             # batalha.
-            if (self._boss_derrotado
-                    and mapa_bc.distancia(pos, mapa_bc.POSICAO_DA_SAIDA) <= 8):
-                ctx.log.info("Estou no NPC de saída e o boss já caiu; saindo")
+            #
+            # O PONTO DO BOSS TAMBÉM VALE, com o boss caído: (80,-406) fica a
+            # 8,06 do NPC e o raio 8 sozinho mandava para "retomando a luta"
+            # com o boss morto -- laço de 2 h e BC desligado (Bob, 13/11/2026,
+            # retorno de dentro falhou e a MANUTENÇÃO devolveu ao SITUAR). O
+            # SAIR já faz o ajuste fino até o NPC.
+            if self._boss_derrotado and (
+                    mapa_bc.distancia(pos, mapa_bc.POSICAO_DA_SAIDA) <= 8
+                    or mapa_bc.distancia(pos, mapa_bc.POSICAO_DO_BOSS)
+                    <= TOLERANCIA_DO_PONTO_DO_BOSS):
+                ctx.log.info("Estou no covil e o boss já caiu nesta run; saindo")
                 self._succeed(State.SAIR)
                 return
             if (mapa_bc.distancia(pos, mapa_bc.POSICAO_DO_BOSS)
@@ -746,7 +782,13 @@ class BossRushRoutine(RotinaDeCave):
                 # A POSIÇÃO responde a pergunta que a falha do clique não
                 # responde. Estando na cidade, a recuperação certa é tentar de
                 # novo -- e o `_encostar_na_fay` agora resolve a causa.
-                if mapa_bc.esta_em_stone_city(s.posicao, s.local):
+                # SEM TETO, ISTO PRENDEU A conta01 12 MIN (23/11/2026): congelada
+                # em Stone City, 16 voltas aqui. Cada falha clica no chão (o que
+                # destravou); a cada quarta seguida cai no item de retorno abaixo,
+                # cujo teleporte também tira o personagem do lugar.
+                quarta = (self.consecutive_failures + 1) % FALHAS_EM_SEQUENCIA == 0
+                if mapa_bc.esta_em_stone_city(s.posicao, s.local) and not quarta:
+                    destravar_pelo_chao(ctx)
                     ctx.log.warning(
                         "Não abri o transporte, mas ESTOU em Stone City "
                         "(posição %s). Não gasto item de retorno para ir aonde "
@@ -756,8 +798,8 @@ class BossRushRoutine(RotinaDeCave):
                     return
 
                 ctx.log.warning(
-                    "Não achei o transporte e a posição não é Stone City "
-                    "(estou em %r, %s). Voltando para a cidade primeiro.",
+                    "Não achei o transporte (estou em %r, %s, fora de Stone City "
+                    "ou preso nela). Usando o item de retorno.",
                     s.local or "lugar desconhecido", s.posicao,
                 )
                 diario.registrar_evento(
@@ -775,7 +817,8 @@ class BossRushRoutine(RotinaDeCave):
             ctx.log.info("Já estou em %s", LOCAL_DA_ENTRADA)
 
         self.nav.garantir_montaria_para_andar("ir até o NPC da entrada")
-        if not self.ui.ir_ate_o_npc_da_cave():
+        # Da chegada da Fay, o menor caminho; senão (ou se não completou), o de sempre.
+        if not (rota_da_fay.andar(ctx, self.nav) or self.ui.ir_ate_o_npc_da_cave()):
             self._falhar("Não cheguei no NPC da entrada da cave")
             return
 
@@ -837,7 +880,8 @@ class BossRushRoutine(RotinaDeCave):
         # O painel manda caminhar até o NPC, não até um par de números, e pousa no
         # ponto certo -- é assim que o personagem chega ali na primeira vez.
         ok = self.ui.garantir_coordenada_da_entrada()
-        self.ui.preparar_entrada()
+        if REPREPARAR_A_ENTRADA_NO_DESVIO:
+            self.ui.preparar_entrada()
         return ok
 
     def _reconhecer_entrada(self, posicao_antes) -> bool:
@@ -869,7 +913,8 @@ class BossRushRoutine(RotinaDeCave):
             return self.local.chegou_na_cave(posicao_antes)
 
         return self.ui.esperar_a_chegada(
-            entrou, teto=JANELA_DE_RECONHECIMENTO, passo=PASSO_DO_RECONHECIMENTO,
+            entrou, teto=em_rodizio(JANELAS_EM_TESTE, JANELA_DE_RECONHECIMENTO),
+            passo=PASSO_DO_RECONHECIMENTO,
             o_que="Entrada na BC", em_disputa=True)
 
     def _do_entrar(self) -> None:
@@ -925,70 +970,110 @@ class BossRushRoutine(RotinaDeCave):
         # NÃO ENTRAR É O DESFECHO CERTO: a volta seguinte do laço refaz o
         # convite com o personagem parado na porta, que é onde ele já está.
         # Entrar sem time gasta a instância e a run.
+        #
+        # E A RECUSA CONTA COMO FALHA (MÉDIO 3 da revisão, 29/09/2026): era um
+        # `return` que nem andava `consecutive_failures` -- uma causa
+        # persistente (reseter recusando convite) girava na porta para sempre,
+        # calada. Pelo `_falhar`, entra na escalada que o BC já tem: RECUPERAR
+        # e, a cada 4 seguidas, "falhas-em-sequencia" no diário.
         if not self.team.montar_time():
-            ctx.log.warning(
+            self._falhar(
                 "Não montei time com o reseter; NÃO vou entrar na cave -- sem "
                 "time novo a instância não reseta e a run seria num covil já "
-                "limpo. Tento de novo na volta seguinte.")
+                "limpo. Tento de novo na volta seguinte")
             return
 
         # View Reset e esquecimento das coordenadas da run anterior.
+        reset_success_log_for_run(ctx)
         self.ui.preparar_entrada()
 
         antes = ctx.memory.position()
         limite = time.time() + MAX_SEGUNDOS_ENTRADA
         tentativa = 0
+        proxima_linha = (time.time()
+                         + pedido_de_entrada.SEGUNDOS_ENTRE_LINHAS_DA_DISPUTA)
+        hora_da_prova: float | None = time.time() + TETO_DE_DISPUTA_SEM_PROVA
+        # Onde o personagem estava na última volta COMPLETA que mandou o pedido
+        # pela memória. Enquanto ele não sair dali, a volta é a enxuta (abaixo).
+        pos_conferida = None
 
         while time.time() < limite:
             ctx.raise_if_stopped()
-            tentativa += 1
+            tentativa += self.ui.pedido.ultimos or 1   # pedidos, não voltas (Rajada)
 
-            # ANTES de clicar: continuo onde a cave pode ser aberta?
-            s = self._situacao()
-            if s.dentro_da_cave:
-                # Entrou numa tentativa anterior e o bot só descobriu agora.
-                ctx.log.info("Já estou dentro da cave (%s)", s.resumo())
-                break
-            if s.posicao is not None:
-                distancia = mapa_bc.distancia(s.posicao,
-                                              mapa_bc.ENTRADA_EM_GHOST_DIN)
-                if distancia > LIMITE_PARA_VOLTAR:
-                    self._voltar_para_a_entrada()
-                    continue
+            # VOLTA ENXUTA (14/11/2026). Medido: a volta completa custa 45 ms,
+            # 22 do pedido e 23 de reconferir tudo (situação, tecla presa,
+            # coordenada, janela de reconhecimento). Entrar na cave MUDA a
+            # posição em centenas de unidades; enquanto ela for a mesma da
+            # última volta completa, nada mudou e só o pedido precisa sair.
+            pos = ctx.memory.position()
+            if self.ui.pedido.enviou and pos is not None and pos == pos_conferida:
+                self.ui.repetir_o_pedido()
+            else:
+                # ANTES de clicar: continuo onde a cave pode ser aberta?
+                #
+                # `chegou_na_cave`, e não só `dentro_da_cave` (19/10/2026, PC lento
+                # do amigo): o teleporte terminou DEPOIS da janela de
+                # `_reconhecer_entrada`, e a memória ficou com o nome de FORA
+                # ('Ghost Din Woods') em (423, 53) -- a chegada exata. Pelo nome,
+                # "fora"; o bot achou que tinha saído da porta, voltou para ela e
+                # nunca saiu do time. A chegada conta pela coordenada.
+                s = self._situacao()
+                if s.dentro_da_cave or self.local.chegou_na_cave(antes):
+                    # Entrou numa tentativa anterior e o bot só descobriu agora.
+                    ctx.log.info("Já estou dentro da cave (%s)", s.resumo())
+                    break
+                if s.posicao is not None:
+                    distancia = mapa_bc.distancia(s.posicao,
+                                                  mapa_bc.ENTRADA_EM_GHOST_DIN)
+                    if distancia > LIMITE_PARA_VOLTAR:
+                        self._voltar_para_a_entrada()
+                        continue
 
-            # `False` = a MECÂNICA falhou (o diálogo não abriu, o clique não
-            # pegou). `True` = os dois cliques saíram e o pedido foi feito.
-            cliques_sairam = self.ui.tentar_entrar_na_cave()
+                # `False` = a MECÂNICA falhou (o diálogo não abriu, o clique não
+                # pegou). `True` = os dois cliques saíram e o pedido foi feito.
+                cliques_sairam = self.ui.tentar_entrar_na_cave()
 
-            if self._reconhecer_entrada(antes):
-                s = self.local.situacao
-                ctx.log.info(
-                    "DENTRO da cave na tentativa %s (%.0fs de disputa) | %s",
-                    tentativa, time.time() - (limite - MAX_SEGUNDOS_ENTRADA),
-                    s.resumo(),
-                )
-                self.local.atualizar("entrei na cave")
-                break
+                if self._reconhecer_entrada(antes):
+                    s = self.local.situacao
+                    ctx.log.info(
+                        "DENTRO da cave na tentativa %s (%.0fs de disputa, janela "
+                        "%.2f) | %s", tentativa, time.time() - (limite - MAX_SEGUNDOS_ENTRADA),
+                        em_rodizio(JANELAS_EM_TESTE, JANELA_DE_RECONHECIMENTO),
+                        s.resumo(),
+                    )
+                    self.local.atualizar("entrei na cave")
+                    break
 
-            # SÓ A FALHA MECÂNICA CONTA para a redescoberta. Instância cheia é a
-            # razão normal de não entrar, e redescobrir por causa dela custava 5 a
-            # 10 s no meio da disputa -- ver `ui_service.registrar_falha_de_entrada`.
-            if not cliques_sairam:
-                self.ui.registrar_falha_de_entrada()
+                # SÓ A FALHA MECÂNICA CONTA para a redescoberta. Instância cheia é a
+                # razão normal de não entrar, e redescobrir por causa dela custava 5 a
+                # 10 s no meio da disputa -- ver `ui_service.registrar_falha_de_entrada`.
+                if not cliques_sairam:
+                    self.ui.registrar_falha_de_entrada()
+                pos_conferida = pos if self.ui.pedido.enviou else None
 
-            if tentativa % TENTATIVAS_POR_LINHA_DE_LOG == 0:
+            if time.time() >= proxima_linha:
+                proxima_linha = (time.time()
+                                 + pedido_de_entrada.SEGUNDOS_ENTRE_LINHAS_DA_DISPUTA)
                 ctx.log.info(
                     "Ainda do lado de fora depois de %s tentativas (%s).",
                     tentativa, self.local.situacao.resumo(),
                 )
-            ctx.tick(ESPERA_ENTRE_TENTATIVAS)
+            if hora_da_prova is not None and time.time() >= hora_da_prova:
+                hora_da_prova = None
+                prova_de_travamento.guardar(ctx, "porta-da-bc")
+            self.ui.pedido.pausar()   # `ESPERA_ENTRE_TENTATIVAS`, ver lá
         else:
             self._falhar(
-                f"Não entrei na cave em {MAX_SEGUNDOS_ENTRADA / 60:.0f} min "
-                f"({tentativa} tentativas)",
+                "Não entrei na cave em %.0f min (%s tentativas)",
+                MAX_SEGUNDOS_ENTRADA / 60, tentativa,
                 next_state=State.ATE_A_ENTRADA,
             )
             return
+
+        # O CRONÔMETRO DO PREPARO começa aqui, na entrada confirmada, e congela
+        # no `begin_run` do `_do_preparar_dentro`.
+        ctx.stats.begin_preparo()
 
         # A instância nova já existe: o reset está consumado e o time pode (e
         # deve) ser desfeito. Só agora -- e é por isso que sair do time é o
@@ -1028,7 +1113,7 @@ class BossRushRoutine(RotinaDeCave):
         # Zoom do minimapa no PADRÃO. A navegação converte coordenada em pixel
         # por uma escala medida NAQUELE zoom; se o usuário mexeu, todo clique de
         # movimento passa do alvo sem dar erro nenhum. Custa 7 cliques por run.
-        self.ui.padronizar_zoom_do_minimapa()
+        zoom_do_minimapa.padronizar(self.ctx)
         # A memória do retrocesso é POR RUN, e este é o único lugar que a zera.
         # Zerá-la a cada `follow_path` (como era) anulava a trava: a própria
         # manobra chama `follow_path` por candidato, e cada volta SITUAR ->
@@ -1059,12 +1144,13 @@ class BossRushRoutine(RotinaDeCave):
 
         A ORDEM importa e é esta:
 
-            1. CURAR    -- primeiro, porque buff em personagem que vai morrer é
-                           buff desperdiçado
-            2. BUFFS    -- com a vida já cheia
-            3. PET      -- invocar não depende dos outros dois
-            4. COMIDA   -- por último, porque o cronômetro dela começa a valer
-                           daqui (ver `PetFeeder`)
+            1. PET      -- primeiro (ordem do usuário, 21/11/2026)
+            2. COMIDA   -- o cronômetro dela começa a valer daqui (ver `PetFeeder`)
+            3. CURAR    -- antes dos buffs, porque buff em personagem que vai
+                           morrer é buff desperdiçado
+            4. BUFFS    -- com a vida já cheia
+            4b. MANA    -- conta marcada senta até 100%, por último: o preparo
+                           acima gasta mana (`bot/mana_da_cave.py`)
             5. MONTAR   -- e é AQUI que os cronômetros da run começam
 
         A BARRA DE ATALHOS já foi garantida na página 1 logo depois da entrada
@@ -1077,6 +1163,7 @@ class BossRushRoutine(RotinaDeCave):
         Curar antes gastaria poção que a espera ia devolver.
         """
         ctx = self.ctx
+        self.nav._exigir_montaria = True  # dentro: a travessia é montada (ver SAIDA_A_PE)
         self._situacao("preparo de entrada (a pé)")
 
         # 0. DESTRAVAR ANTES DE TUDO. Regra do usuário, 16/09/2026: o bug de
@@ -1085,21 +1172,25 @@ class BossRushRoutine(RotinaDeCave):
         #    `Navigator.destravar_ao_entrar`.
         self.nav.destravar_ao_entrar("entrada no covil")
 
-        # 1 e 2. VIDA E BUFFS.
-        self.combat.curar_ao_entrar()
-        self.combat.apply_buffs()
-
-        # 3. PET, se a conta pedir e ele não estiver ativo. `ensure_pet` já
+        # 1. PET, se a conta pedir e ele não estiver ativo. `ensure_pet` já
         #    confere antes de invocar.
         if ctx.settings.pet.summon_on_login:
             self.combat.ensure_pet()
 
-        # 4. COMIDA DO PET. Aqui, e não antes de entrar: alimentar exige estar a
+        # 2. COMIDA DO PET. Aqui, e não antes de entrar: alimentar exige estar a
         #    pé, e a pé fora da cave é exatamente o que a regra nova proíbe. Se a
         #    hora da comida passou lá fora, ela é dada agora -- e a cadência não
         #    escorrega, porque o `PetFeeder` ancora no vencimento e não no
         #    instante em que conseguiu alimentar.
         self.combat.feed_pet()
+
+        # 3 e 4. VIDA E BUFFS.
+        self.combat.curar_ao_entrar()
+        self.combat.apply_buffs()
+
+        # 4b. MANA (conta marcada): a ÚLTIMA coisa a pé, logo antes de montar --
+        #     sentar depois de todo o preparo, que gasta mana (`bot/mana_da_cave.py`).
+        mana_da_cave.na_largada(ctx, self.NOME)
 
         # 5. MONTARIA, e o começo da contagem. O portão INSISTE até confirmar
         #    (ver `Navigator.garantir_montaria_para_andar`): dentro da cave não
@@ -1162,11 +1253,40 @@ class BossRushRoutine(RotinaDeCave):
 
         if self.nav.seguir_rota(rota, comecar_em=self._retomar_altar_em):
             self._retomar_altar_em = 0
+            self._falhas_de_travessia = 0
             self._succeed(State.ENTRAR_NO_COVIL)
         else:
             # Não desiste da run: reavalia onde está e tenta retomar. Sair da
             # instância aqui jogaria fora a travessia já feita e o reset do boss.
             self._falhar("Falhei na travessia até o altar", next_state=State.SITUAR)
+            self._frear_a_travessia()
+
+    def _frear_a_travessia(self) -> None:
+        """Falhas de travessia não zeradas por `_succeed`: na 12ª, a prova (a prova
+        vale uma vez por execução, e 11 ainda se resolvem sozinhas); na
+        `FALHAS_DE_TRAVESSIA_ATE_SAIR`-ésima, volta à cidade e recomeça a run."""
+        if not FREIO_DA_TRAVESSIA:
+            return
+        ctx = self.ctx
+        self._falhas_de_travessia += 1
+        if self._falhas_de_travessia == 12:
+            prova_de_travamento.guardar(ctx, "travessia-presa")   # parede ou enxame?
+        if self._falhas_de_travessia < FALHAS_DE_TRAVESSIA_ATE_SAIR:
+            return
+        s = self._situacao("freio da travessia")
+        ctx.log.warning(
+            "FREIO DA TRAVESSIA: %s falhas sem chegar ao covil. Volto à cidade "
+            "e recomeço a run em vez de insistir. | %s",
+            self._falhas_de_travessia, s.resumo())
+        diario.registrar_evento(
+            ctx.account_login, "travessia-presa",
+            f"{self._falhas_de_travessia} falhas seguidas na travessia; "
+            "voltando à cidade para recomeçar a run", s.posicao, s.local)
+        self._falhas_de_travessia = 0
+        self._retomar_altar_em = 0
+        if not self.vendor.voltar_para_a_cidade():
+            ctx.log.warning("FREIO DA TRAVESSIA: não voltei à cidade (sem item, em "
+                            "recarga ou interrompido); sigo tentando a travessia.")
 
     # ==================================================================
     # ENTRAR_NO_COVIL
@@ -1343,11 +1463,28 @@ class BossRushRoutine(RotinaDeCave):
         )
         for _ in range(TENTATIVAS_DE_ENCOSTAR_NO_ALTAR):
             ctx.raise_if_stopped()
-            if self.nav.goto(alvo, tolerance=precisao,
-                             max_seconds=SEGUNDOS_POR_TENTATIVA_NO_ALTAR,
-                             usar_mapa=False):
-                if encostado():
-                    return True
+            # ROLLBACK NO MEIO DO AJUSTE (31/10/2026, ao vivo): o servidor jogou a
+            # conta01 de (225,44) para (197,44) e as 6 tentativas seguiram mirando a
+            # reta pela pirâmide -- 38 s parada na escada. Fora da rota, devolve na
+            # hora: quem chama reentra pelos waypoints (`_voltar_ao_altar_pela_rota`).
+            p = ctx.memory.position()
+            if p is not None and mapa_bc.distancia(p, alvo) > mapa_bc.NA_ROTA:
+                ctx.log.warning(
+                    "Rollback no ajuste fino: estou em %s, a %.0f unidades de %s "
+                    "(limite %s). Volto pela rota em vez de insistir na reta.",
+                    p, mapa_bc.distancia(p, alvo), alvo, mapa_bc.NA_ROTA)
+                return False
+            if AJUSTE_FINO_RESPEITA_O_TETO:
+                chegou = self.nav.follow_path(
+                    [alvo], tolerance=precisao,
+                    max_seconds=SEGUNDOS_POR_TENTATIVA_NO_ALTAR)
+            else:
+                chegou = self.nav.goto(
+                    alvo, tolerance=precisao,
+                    max_seconds=SEGUNDOS_POR_TENTATIVA_NO_ALTAR,
+                    usar_mapa=False)
+            if chegou and encostado():
+                return True
 
             # O personagem pode estar ainda desacelerando -- e ele PASSA DO
             # PONTO: medido no log, o ajuste terminava em (217,45) e (216,45),
@@ -1415,6 +1552,19 @@ class BossRushRoutine(RotinaDeCave):
             "Ajuste fino da saída: a %.0f unidades de %s. Encostando de vez.",
             mapa_bc.distancia(atual, alvo), alvo,
         )
+        # O MESMO navegador (um só por conta: a recarga da skill de velocidade
+        # mora nele), só sem exigir montaria neste trecho.
+        exigia = self.nav._exigir_montaria
+        # Em batalha o jogo recusa a montaria: aí vai a pé (usuário, 03/11/2026).
+        self.nav._exigir_montaria = (exigia and not SAIDA_A_PE
+                                     and ctx.memory.in_battle() is not True)
+        try:
+            return self._encostar_na_saida(alvo, precisao, encostado)
+        finally:
+            self.nav._exigir_montaria = exigia
+
+    def _encostar_na_saida(self, alvo, precisao, encostado) -> bool:
+        ctx = self.ctx
         for _ in range(mapa_bc.TENTATIVAS_DE_ENCOSTAR_NA_SAIDA):
             ctx.raise_if_stopped()
             if self.nav.goto(alvo, tolerance=precisao,
@@ -1533,13 +1683,39 @@ class BossRushRoutine(RotinaDeCave):
     # ==================================================================
 
     def _do_ate_os_guardas(self) -> None:
+        sonda_da_entrada.iniciar(self.ctx)
+        if not self.ctx.settings.bc.matar_guardas:
+            self._direto_ao_boss()
+            return
         self._situacao("indo até os guardas")
         self.nav.garantir_montaria_para_andar("ir até os guardas")
-        if self.nav.seguir_rota(mapa_bc.CAMINHO_ATE_O_BOSS):
+        if self.nav.seguir_rota(mapa_bc.CAMINHO_ATE_O_BOSS, comecar_em=mapa_bc.comecar_na_linha(
+                mapa_bc.CAMINHO_ATE_O_BOSS, self.nav.position())):
             self._succeed(State.GUARDAS)
         else:
             self._falhar("Não cheguei na posição dos guardas",
                        next_state=State.SITUAR)
+
+    def _direto_ao_boss(self) -> None:
+        """"IR DIRETO AO BOSS": UM trajeto montado até o boss, sem parar nos
+        Gun Witch -- eles vêm junto e morrem no AoE da luta do boss
+        (`combat.fase_do_boss_direto`).
+
+        Sem `curar_antes_do_boss` nem `largar_a_mira` (os dois são da parada
+        que este modo pula): quem cura é a poção da própria luta, e a mira é
+        posta no boss pelo TAB lá dentro. O ganho de segundos por run é isso.
+        """
+        self._situacao("indo direto ao boss")
+        self.nav.garantir_montaria_para_andar("ir direto ao boss")
+        if not self.nav.seguir_rota(mapa_bc.CAMINHO_DIRETO_AO_BOSS, comecar_em=mapa_bc.comecar_na_linha(
+                mapa_bc.CAMINHO_DIRETO_AO_BOSS, self.nav.position())):
+            self._falhar("Não cheguei no boss pelo caminho direto",
+                         next_state=State.SITUAR)
+            return
+        self.ctx.stats.marcar_chegada_ao_boss()
+        self.ctx.log.info("Na posição do boss (direto): %s",
+                          self.ctx.memory.position())
+        self._succeed(State.BOSS)
 
     def _do_guardas(self) -> None:
         """FASE 1 -- os quatro mobs que atacam na chegada, pela flag de combate.
@@ -1649,15 +1825,13 @@ class BossRushRoutine(RotinaDeCave):
         clique que move o personagem neste jogo. Sem botão visto, sem clique.
         """
         ctx = self.ctx
-        template = ctx.templates.load(TEMPLATE_PICK_UP_ALL)
-        if template is None:
-            ctx.log.warning("Template %s não encontrado", TEMPLATE_PICK_UP_ALL)
+        if ctx.templates.load(catador.TEMPLATE_PICK_UP_ALL) is None:
+            ctx.log.warning("Template %s não encontrado", catador.TEMPLATE_PICK_UP_ALL)
             return None
         quadro = capture_window(ctx.hwnd)
         if quadro is None or frame_is_blank(quadro):
             return None
-        ponto = find_template(quadro, template,
-                              threshold=LIMIAR_DO_PICK_UP_ALL)
+        ponto = catador.achar_pick_up_all(ctx.templates, quadro)
 
         # ==============================================================
         # A PROVA DO `ADDR_LOOT_WINDOW` PEGA CARONA AQUI
@@ -1666,7 +1840,7 @@ class BossRushRoutine(RotinaDeCave):
         # Este é o único lugar do bot onde existe GABARITO DE TELA para "a janela
         # de loot está aberta": o botão "Pick up all" na tela **é** a janela
         # aberta. E `ADDR_LOOT_WINDOW` é um endereço herdado do GhostBot na versão
-        # 6139 que nunca foi confirmado nesta -- `loot_window_open()` vai só no
+        # antiga, e nunca foi confirmado nesta -- `loot_window_open()` vai só no
         # log justamente porque ninguém sabe se ele responde.
         #
         # A carona é de graça: a captura e o casamento já aconteceram acima, e a
@@ -1701,7 +1875,7 @@ class BossRushRoutine(RotinaDeCave):
                 pass
 
     def _catar_o_loot(self) -> None:
-        """Recolhe o loot do chão, para a conta cujo pet não tem auto pick.
+        """Recolhe o drop do boss, para a conta cujo pet não tem auto pick.
 
         COMPLEMENTO: nunca derruba a run. Falhar em catar custa itens; levantar
         aqui custaria a run inteira, com o boss já morto e a instância gasta.
@@ -1713,242 +1887,55 @@ class BossRushRoutine(RotinaDeCave):
         if not ctx.settings.usar_catador:
             return
         try:
-            resultado = catador.catar(
-                ponto_do_loot=ctx.coords.loot,
-                localizar_botao=self._onde_esta_o_pick_up_all,
-                clicar_direito=ctx.right_click,
-                clicar_esquerdo=ctx.click,
-                esperar=ctx.tick,
-                log=ctx.log,
-            )
-            # O ponteiro NÃO decide nada -- vai junto no log só para descobrir,
-            # ao longo das primeiras noites, se `ADDR_LOOT_WINDOW` responde neste
-            # cliente. Ele é mais um endereço herdado do GhostBot na versão 6139
-            # e nunca confirmado aqui.
-            ctx.log.info("Catador: %s (loot_window_open=%s)",
-                         resultado, ctx.memory.loot_window_open())
+            # Como na HH: pela memória, e os cliques no cadáver de reserva.
+            catar_os_cadaveres(ctx, self.nav, (NOME_DO_BOSS,), True,
+                               self._onde_esta_o_pick_up_all, None, "BC")
         except StopRequested:
             raise
         except Exception as exc:
             ctx.log.warning("Catador falhou (segue a run): %s", exc)
 
     def _usar_package_courage(self) -> None:
-        """Pós-boss: abre o inventário e usa TODOS os `package_courage`.
+        """Pós-boss, a pé: usa TODOS os `package_courage` (ver
+        `bot/pacote_de_coragem.py`). COMPLEMENTO -- nunca derruba a run.
 
         Roda SÓ no ramo de vitória do `_do_boss`, com o personagem ainda no
-        waypoint do boss e A PÉ (a montaria ainda não foi ativada). O boss
-        sempre dropa este item; o clique com botão DIREITO no centro dele usa o
-        item e ele some da bolsa.
-
-        É um COMPLEMENTO do fluxo -- nunca derruba a run.
-
-        =================================================================
-        UMA CAPTURA, TODOS OS CLIQUES
-        =================================================================
-
-        NO INVENTÁRIO OS SLOTS NÃO SE MEXEM: usar um item não faz os outros
-        subirem, então as coordenadas colhidas numa captura continuam válidas
-        durante a rajada inteira de cliques. Quem desloca slot é a GRADE DE
-        VENDA do NPC, que é outra coisa -- ver o comentário em
-        `RODADAS_DE_USO_DO_PACKAGE`.
-
-        Por isso o laço é: captura, clica em todos, reconfere capturando de
-        novo. Ainda achou (item empilhado, clique que não pegou), repete; não
-        achou, acabou.
-
-        =================================================================
-        O CASAMENTO É EM COR, E ISSO É O QUE MAIS IMPORTA AQUI
-        =================================================================
-
-        O ícone é pequeno (27x33 px), e a bolsa está cheia de ícones de MESMA
-        FORMA em cores diferentes: poções, pergaminhos, livros. Em cinza -- que
-        é o padrão da visão deste bot -- eles marcam até 0.99 contra este
-        template, ou seja, passam por qualquer limiar que ainda aceite o item
-        verdadeiro. Em cor ficam em 0.88 ou menos, e o item real fica em 0.97
-        para cima.
-
-        Daí `load_color` + `colorido=True` + `LIMIAR_DO_PACKAGE_EM_COR`, que tem
-        os números medidos no comentário.
-
-        =================================================================
-        TRÊS TRAVAS, DA MAIS FORTE PARA A MAIS FRACA
-        =================================================================
-
-        A busca varre a janela INTEIRA -- não há região restrita, porque a
-        janela da bolsa pode ser arrastada para qualquer canto. Então um falso
-        positivo é possível fora dela, e fora dela o clique direito cai na cena
-        3D, que neste jogo FAZ O PERSONAGEM ANDAR. Aqui isso é caro: ele está no
-        waypoint do boss, e sair dali atrapalha a saída da cave.
-
-          1. BOLSA ABERTA, por MEMÓRIA (`bag_open`). É a mais forte porque age
-             ANTES do clique: se a tecla de inventário não pegou, a tela é a
-             cena 3D e todo match é falso. Não depende de captura de imagem.
-             Quando a leitura não responde neste cliente, o passo segue -- mas
-             avisando que segue sem confirmação.
-          2. POSIÇÃO, entre um clique e o seguinte. Uma leitura de memória custa
-             microssegundos, então dá para conferir a CADA clique sem pesar na
-             rajada. Mudou de lugar = caiu no chão: para na hora, antes que os
-             cliques restantes afastem o personagem mais ainda.
-          3. PROGRESSO, por rodada. Se a contagem de matches não cai depois de
-             uma rajada, aquela rajada não usou nada. Duas dessas e a função
-             desiste, em vez de martelar as mesmas coordenadas até o teto.
-
-        Nenhuma delas depende de saber onde a bolsa está na tela.
-
-        O personagem está a pé neste ponto, então as teclas funcionam -- não
-        precisa de `_preparar_para_agir`. Se o usuário não configurou tecla de
-        inventário, o passo é pulado.
+        waypoint do boss e A PÉ (a montaria ainda não foi ativada). O boss sempre
+        dropa este item. Dependência cruzada: o PCP usa a mesma função.
         """
+        usar_os_pacotes_de_coragem(self.ctx)
+
+    def _covil_sem_boss(self, fim) -> bool:
+        """Covil sem boss: a luta forçada não começou e a memória não o lista vivo.
+
+        Pedido do usuário (21/11/2026). A cave que não resetou, ou o bot reaberto
+        com o boss já morto, repetia o BOSS para sempre: sem boss não há combate,
+        a luta "não fecha" e o estado se repete. Duas provas independentes
+        autorizam sair: TAB + `LIMITE_PARA_A_LUTA_COMECAR` (10 s) de rotação sem
+        entrar em combate, E a lista de entidades sem o boss vivo. A lista nunca
+        foi medida como sinal de presença do boss, por isso ela só VETA: listar o
+        boss vivo mantém a repetição. Lista ilegível (`None`) não veta -- a prova
+        da luta basta, e manter a repetição seria o "para sempre" do defeito.
+        """
+        if fim.motivo != "a luta forçada não começou":
+            return False
         ctx = self.ctx
-        tecla = ctx.settings.keys.inventory
-        if not tecla:
-            ctx.log.warning(
-                "Sem tecla de inventário configurada; pulando o uso do "
-                "package_courage")
-            return
-
-        # EM COR. `load` devolveria cinza, e cinza não distingue ícone de item.
-        template = ctx.templates.load_color(TEMPLATE_PACKAGE_COURAGE)
-        if template is None:
-            ctx.log.warning(
-                "Template %s não encontrado; pulando o uso do package_courage",
-                TEMPLATE_PACKAGE_COURAGE)
-            return
-
-        # Verifica se o inventário JÁ está aberto ANTES de apertar a tecla.
-        # Se já estiver aberto: não reabre (evita fechar sem querer), mas SEMPRE fecha no fim.
-        ja_estava_aberto = ctx.memory.bag_open()
-        if ja_estava_aberto:
-            ctx.log.info("Inventário já está aberto; usando package_courage sem reabrir")
-        else:
-            ctx.log.info("Abrindo o inventário para usar o(s) package_courage")
-            ctx.press(tecla)
-
-            # -- trava 1: a bolsa abriu mesmo? --------------------------------
-            #
-            # `bag_open` distingue mal "fechada" de "não consegui ler" (as duas dão
-            # False), então a espera é o que separa as duas na prática: se em dois
-            # segundos ela nunca disser True, ou a tecla não pegou ou a leitura não
-            # vale neste cliente. Nos dois casos o passo segue -- é complemento, não
-            # pode derrubar a run --, mas o log diz que segue às cegas, e as travas
-            # 2 e 3 continuam valendo.
-            #
-            # NÃO HÁ MAIS ESPERA FIXA ANTES DESTE LAÇO. Havia um `tick(0.4)` logo
-            # depois da tecla, e ele era puro desperdício: este laço já trata o caso
-            # de a bolsa ainda não ter aberto, e trata melhor -- ele PERGUNTA, em vez
-            # de supor um tempo. Quando a bolsa abre rápido, sai na primeira volta.
-            limite = time.time() + SEGUNDOS_ESPERANDO_A_BOLSA
-            bolsa_confirmada = False
-            while time.time() < limite:
-                ctx.raise_if_stopped()
-                if ctx.memory.bag_open():
-                    bolsa_confirmada = True
-                    break
-                ctx.tick(PASSO_DA_ESPERA_DA_BOLSA)
-
-            if not bolsa_confirmada:
-                ctx.log.warning(
-                    "Não consegui confirmar pela memória que a bolsa abriu em "
-                    "%.0fs. Sigo, mas sem essa garantia: se a tecla de inventário "
-                    "não pegou, o que está na tela é a cena 3D e qualquer match é "
-                    "falso.", SEGUNDOS_ESPERANDO_A_BOLSA)
-
-        # Posição de referência da trava 2. `None` desliga a trava em vez de
-        # bloquear o passo: sem leitura de memória não dá para conferir, e o
-        # item continua valendo a tentativa.
-        posicao_inicial = ctx.memory.position()
-
-        cliques = 0
-        vistos_antes = None
-        capturas_invalidas = 0
-        rodadas_sem_progresso = 0
-        rodada = 0
-        motivo_final = "não achei mais nenhum"
-
-        for rodada in range(1, RODADAS_DE_USO_DO_PACKAGE + 1):
-            ctx.raise_if_stopped()
-            # Assenta o DESENHO antes de olhar. Na primeira rodada é a janela da
-            # bolsa terminando de pintar (a memória já confirmou que ela abriu, e
-            # as duas coisas não acontecem no mesmo instante); nas seguintes é o
-            # item SUMINDO depois do uso -- capturar cedo demais mostraria o item
-            # que já foi usado e custaria uma rodada a mais.
-            ctx.tick(ASSENTAMENTO_DA_BOLSA)
-            quadro = vision.capture_window(ctx.hwnd)
-            if vision.frame_is_blank(quadro):
-                # Captura preta/vazia NÃO é "item não está mais lá": é "não
-                # consegui ver". Só decreta sumiço com frame válido.
-                capturas_invalidas += 1
-                if capturas_invalidas >= CAPTURAS_INVALIDAS_PACKAGE:
-                    motivo_final = (
-                        f"{capturas_invalidas} capturas inválidas seguidas -- "
-                        "seguindo SEM confirmar")
-                    break
-                continue
-
-            capturas_invalidas = 0
-            centros = vision.find_all_templates(
-                quadro, template,
-                threshold=LIMIAR_DO_PACKAGE_EM_COR, colorido=True)
-            if not centros:
-                # Frame válido e nenhum item: acabaram (ou o boss não dropou).
-                break
-
-            # -- trava 3: a rodada anterior teve efeito? -------------------
-            if vistos_antes is not None and len(centros) >= vistos_antes:
-                rodadas_sem_progresso += 1
-                ctx.log.warning(
-                    "Cliquei em %s package_courage e ainda vejo %s; rodada sem "
-                    "efeito %s de 2", vistos_antes, len(centros),
-                    rodadas_sem_progresso)
-                if rodadas_sem_progresso >= 2:
-                    motivo_final = (
-                        "duas rodadas seguidas sem a contagem cair -- provável "
-                        "falso positivo do template")
-                    break
-            else:
-                rodadas_sem_progresso = 0
-            vistos_antes = len(centros)
-
-            ctx.log.info("Usando %s package_courage (rodada %s/%s)",
-                         len(centros), rodada, RODADAS_DE_USO_DO_PACKAGE)
-
-            saiu_do_lugar = False
-            for alvo in centros:
-                ctx.right_click(alvo)
-                cliques += 1
-                ctx.tick(ENTRE_CLIQUES_NO_PACKAGE)
-
-                # -- trava 2: o personagem saiu do lugar? -------------------
-                #
-                # A leitura de posição custa microssegundos, então cabe entre
-                # dois cliques sem pesar. Conferir AQUI, e não só no fim da
-                # rajada, é o que impede os cliques restantes de empurrarem o
-                # personagem mais para longe depois do primeiro erro.
-                agora = ctx.memory.position()
-                if (posicao_inicial is not None and agora is not None
-                        and agora != posicao_inicial):
-                    saiu_do_lugar = True
-                    motivo_final = (
-                        f"o clique em {alvo} moveu o personagem de "
-                        f"{posicao_inicial} para {agora} -- caiu no CHÃO, não "
-                        "num item")
-                    ctx.log.error("PARANDO o uso do package_courage: %s",
-                                  motivo_final)
-                    diario.registrar_evento(
-                        ctx.account_login, "package-clique-no-chao",
-                        motivo_final, agora, ctx.memory.location())
-                    break
-
-            if saiu_do_lugar:
-                break
-        else:
-            motivo_final = f"teto de {RODADAS_DE_USO_DO_PACKAGE} rodadas"
-
-        ctx.log.info(
-            "package_courage: %s clique(s) em %s rodada(s) (%s). Fechando o "
-            "inventário.", cliques, rodada, motivo_final)
-        ctx.press(tecla)
-        ctx.tick(DEPOIS_DE_FECHAR_A_BOLSA)
+        if self.combat._vivos_de(NOME_DO_BOSS):
+            return False
+        ctx.log.warning(
+            "Covil sem boss: TAB e rotação não entraram em combate e a memória "
+            "não lista o %s vivo (cave não resetou ou o bot reabriu com ele "
+            "morto). Saindo da cave.", NOME_DO_BOSS)
+        diario.registrar_evento(
+            ctx.account_login, "covil-sem-boss", fim.resumo(),
+            ctx.memory.position(), ctx.memory.location())
+        # Reaberto dentro da cave não há run aberta: não conta falha fantasma.
+        if ctx.stats.run_started_at:
+            ctx.fechar_run(False)
+        # Nada mais a fazer nesta instância: libera a trava do `_do_sair`.
+        self._boss_derrotado = True
+        self._succeed(State.SAIR)
+        return True
 
     def _do_boss(self) -> None:
         """FASE 2 -- o boss, e a saída de combate valendo como vitória.
@@ -1964,7 +1951,8 @@ class BossRushRoutine(RotinaDeCave):
         =================================================================
 
         A sequência é: estar no waypoint do boss -> ENTRAR em batalha -> SAIR de
-        batalha. Sem os três passos o bot não tenta sair da cave.
+        batalha. Sem os três passos o bot não tenta sair da cave. ÚNICA EXCEÇÃO:
+        covil sem boss (`_covil_sem_boss`), onde não há sequência a completar.
 
         Antes ele saía de qualquer forma, com o raciocínio de que "dentro da
         instância com o boss vivo não há nada a ganhar". O raciocínio está errado
@@ -1996,17 +1984,19 @@ class BossRushRoutine(RotinaDeCave):
             self._succeed(State.ATE_O_BOSS)
             return
 
-        fim = self.combat.fase_do_boss_por_combate()
+        # "Ir direto ao boss" (`matar_guardas` desligado): mira no boss pelo TAB
+        # e só dá vitória com prova -- ver `CombateBC.fase_do_boss_direto`.
+        if ctx.settings.bc.matar_guardas:
+            fim = self.combat.fase_do_boss_por_combate()
+        else:
+            fim = self.combat.fase_do_boss_direto()
         venceu = fim.saiu_de_combate
 
         if venceu:
             # A SEQUÊNCIA SE COMPLETOU. É esta linha, e só ela, que autoriza a
             # saída da cave -- de qualquer estado, inclusive pelo SITUAR.
             self._boss_derrotado = True
-            ctx.stats.end_run(True)
-            stats_diarias.registrar_run(
-                ctx.account_login, True, ctx.stats.last_run_seconds,
-                ctx.stats.boss_time_seconds)
+            ctx.fechar_run(True)
             ctx.stats.gold_now = ctx.memory.gold()
             ctx.runs_completed += 1
             lucro = ctx.stats.profit
@@ -2022,7 +2012,25 @@ class BossRushRoutine(RotinaDeCave):
             # abre o inventário -- e o que está no chão precisa entrar na bolsa
             # antes disso. Foi o próprio usuário que apontou a ordem.
             self._catar_o_loot()
-            self._usar_package_courage()
+            if not self.combat.coragem_ja_usada:
+                self._usar_package_courage()
+            if self._hora_de_vender():
+                # VENDA DIRETO DAQUI DE DENTRO (pedido do usuário, 27/10/2026):
+                # o Guild Token / Return Charm funciona dentro da cave, então ir
+                # a pé até o Skull Herald da saída só gastava segundos. A PÉ e
+                # sem montar -- item exige estar a pé (`retorno_a_cidade.voltar`
+                # desmonta se for preciso). A comida do pet fica para a cidade:
+                # o teleporte logo depois a queimaria. Falhou o retorno? A
+                # MANUTENÇÃO manda ao SITUAR, que daqui sai pela porta, como antes.
+                if self._fora_de_batalha_para_o_retorno():
+                    ctx.log.info("Hora de vender: vou à cidade pelo item de retorno "
+                                 "daqui mesmo, sem sair pela porta da cave.")
+                    self._succeed(State.MANUTENCAO)
+                    return
+                # Pela porta: fora da cave `_seguir_depois_de_sair` vende.
+                self.combat.feed_pet()
+                self._succeed(State.SAIR)
+                return
             # A 2ª CHANCE DA COMIDA, como na HH: mapa com minutos de vida, pet de
             # volta. POR ÚLTIMO e ANTES DE MONTAR -- regra do usuário, *"faça a
             # ação antes de ativar a montaria"*; o portão da montaria da saída
@@ -2043,13 +2051,13 @@ class BossRushRoutine(RotinaDeCave):
             ctx.memory.position(), ctx.memory.location(),
         )
 
+        if self._covil_sem_boss(fim):
+            return
+
         if fim.motivo.startswith("morri") or fim.motivo == "personagem morreu":
             # Morto não há o que insistir: reviver vem primeiro, e quem revive
             # recomeça pelo SITUAR.
-            ctx.stats.end_run(False)
-            stats_diarias.registrar_run(
-                ctx.account_login, False, ctx.stats.last_run_seconds,
-                ctx.stats.boss_time_seconds)
+            ctx.fechar_run(False)
             self._falhar("Morri na luta do boss", next_state=State.RECUPERAR)
             return
 
@@ -2070,6 +2078,8 @@ class BossRushRoutine(RotinaDeCave):
         entrada leva tempo e regenera vida de graça.
         """
         ctx = self.ctx
+        # A PÉ DAQUI ATÉ ENTRAR DE NOVO (`SAIDA_A_PE`): saída, espiral e porta.
+        self.nav._exigir_montaria = not SAIDA_A_PE
         s = self._situacao("saindo da cave")
 
         # JÁ ESTOU FORA -- pergunta antes de agir.
@@ -2112,17 +2122,16 @@ class BossRushRoutine(RotinaDeCave):
         # detalhe -- o waypoint do boss fica a 8,06 unidades daqui, então os 8
         # passavam raspando e a saída virava cara ou coroa. Agora os dois lados
         # leem a MESMA constante por construção.
-        if not self._encostar_exato_na_saida():
-            self._falhar("Não encostei no ponto da saída", next_state=State.SAIR)
-            return
-
-        antes = ctx.memory.position()
-        self.ui.sair_da_cave()
+        # PELA MEMÓRIA PRIMEIRO (13/11/2026): o comando tira da cave de onde o
+        # personagem estiver; o ponto exato só importa para a reserva pelo NPC.
+        if not self.ui.sair_pela_memoria():
+            if not self._encostar_exato_na_saida():
+                self._falhar("Não encostei no ponto da saída", next_state=State.SAIR)
+                return
+            self.ui.sair_da_cave()
         depois = self._situacao("depois de sair")
 
-        saiu = not depois.dentro_da_cave
-        if not saiu and antes and depois.posicao:
-            saiu = mapa_bc.distancia(antes, depois.posicao) > 200
+        saiu = mapa_bc.posicao_esta_fora_da_cave(depois.posicao)
         if not saiu:
             ctx.log.warning("A saída pelo NPC não confirmou; tentando de novo")
             self._falhar("Não saí da cave", next_state=State.SAIR)
@@ -2140,20 +2149,47 @@ class BossRushRoutine(RotinaDeCave):
 
         GATILHO de venda é a contagem de runs desde a última venda
         (`runs_before_selling`). O gatilho antigo lia a quantidade de itens na
-        bolsa e mostrou-se impreciso; por isso ele foi desativado
-        (`VendorService.precisa_ir_vender`) e a venda virou por contagem.
+        bolsa e mostrou-se impreciso; por isso ele saiu e a venda virou por
+        contagem.
         """
-        ctx = self.ctx
-        alvo = max(1, ctx.settings.vendor.runs_before_selling)
-        runs = ctx.stats.runs - self._runs_na_ultima_venda
-        if runs >= alvo:
-            ctx.log.info(
-                "Hora de vender: %s run(s) desde a última venda (meta %s). "
-                "Indo para a cidade.", runs, alvo,
-            )
+        if self._hora_de_vender():
+            self.nav._exigir_montaria = True  # a viagem da venda é longa
             self._succeed(State.MANUTENCAO)
         else:
             self._succeed(State.ATE_A_ENTRADA)
+
+    def _fora_de_batalha_para_o_retorno(self) -> bool:
+        """Dá para usar o retorno daqui? Mob encostado ou flag presa: não (porta)."""
+        ctx = self.ctx
+        if mob_encostado.ha(ctx, "Hora de vender, em batalha o retorno não "
+                                 "funciona; saio pela porta e vendo lá fora"):
+            return False
+        if espera.ate(lambda: ctx.memory.in_battle() is False, ctx=ctx,
+                      teto=TETO_PARA_SAIR_DE_BATALHA_ANTES_DO_RETORNO, passo=0.25,
+                      o_que="flag baixar antes do retorno"):
+            return True
+        ctx.log.info("Hora de vender: nenhum mob encostado, mas a flag de "
+                     "combate não baixou em %.0fs. Saio pela porta e vendo "
+                     "lá fora.", TETO_PARA_SAIR_DE_BATALHA_ANTES_DO_RETORNO)
+        return False
+
+    def _hora_de_vender(self) -> bool:
+        """A contagem de runs desde a última venda bateu a meta? Diz no log quando sim."""
+        ctx = self.ctx
+        alvo = max(1, ctx.settings.vendor.runs_before_selling)
+        runs = ctx.stats.runs - self._runs_na_ultima_venda
+        runs_desde_a_venda.gravar(ctx.account_login, runs)  # sobrevive a reabrir
+        if runs < alvo:
+            # A bolsa quase cheia antecipa a meta, se a última venda liberou espaço.
+            vagas = None if self._venda_nao_liberou else poucas_vagas(ctx)
+            if vagas is None:
+                return False
+            ctx.log.info("Hora de vender: só %s casa(s) livre(s) na bolsa depois de %s "
+                         "run(s) (meta %s). Indo para a cidade.", vagas, runs, alvo)
+            return True
+        ctx.log.info("Hora de vender: %s run(s) desde a última venda (meta %s). "
+                     "Indo para a cidade.", runs, alvo)
+        return True
 
     # ==================================================================
     # MANUTENCAO
@@ -2161,6 +2197,7 @@ class BossRushRoutine(RotinaDeCave):
 
     def _do_manutencao(self) -> None:
         ctx = self.ctx
+        self.nav._exigir_montaria = True  # cidade e viagem longa: montado (SAIDA_A_PE)
         self._situacao("antes da manutenção")
         ctx.log.info("Manutenção: cidade, venda e recompra")
         ok = self.vendor.run_maintenance()
@@ -2170,6 +2207,8 @@ class BossRushRoutine(RotinaDeCave):
             # rodadas de nova tentativa ZERAM. Sem zerar, duas falhas separadas
             # por horas de farm somariam e desligariam a conta sem motivo.
             self._runs_na_ultima_venda = ctx.stats.runs
+            self._venda_nao_liberou = avisar_se_a_venda_nao_liberou(ctx)
+            runs_desde_a_venda.gravar(ctx.account_login, 0)
             self._rodadas_de_venda_falhas = 0
             self._succeed(State.ATE_A_ENTRADA)
             return
@@ -2210,14 +2249,15 @@ class BossRushRoutine(RotinaDeCave):
         #
         # Decisão do usuário: "caso não chegue a vender os itens, o bot deve
         # parar de funcionar, deve ser desligado". Mesmo desfecho que já existe
-        # para "sem tecla de retorno" e para os 10 ciclos sem vender: a conta
-        # fica ONLINE, LOGADA e com relogin ativo, e o checkbox desmarcado na
-        # interface é o sinal de que precisa de intervenção. Não fecha o
-        # cliente e não para as outras contas.
+        # para "sem tecla de retorno": a conta fica ONLINE, LOGADA e com relogin
+        # ativo, e o checkbox desmarcado na interface é o sinal de que precisa
+        # de intervenção. Não fecha o cliente e não para as outras contas. Os
+        # 10 ciclos da venda NÃO desligam mais por conta própria (17/10/2026).
         ctx.log.error(
             "Venda falhou nas %s rodadas, cada uma com uma run de BC no meio. "
-            "DESLIGANDO o BC desta conta — ela fica online e logada. Confira a "
-            "tecla de retorno (Guild Token / pedra) e o estoque de pedras.",
+            "DESLIGANDO o BC desta conta — ela fica online e logada. Veja no "
+            "log acima onde parou: a volta à cidade (tecla de retorno, estoque "
+            "de pedras) ou a janela de venda do Rich Man.",
             RODADAS_DE_VENDA_ANTES_DE_DESLIGAR)
         ctx.account.bc_farm = False
         try:
@@ -2242,14 +2282,17 @@ class BossRushRoutine(RotinaDeCave):
             # revive e recomeça pelo começo -- morrer tira o personagem do lugar,
             # então nada do estado anterior vale mais.
             ctx.log.info("Revivendo")
-            ctx.click(ctx.coords.revive_ok)
+            ok = ok_da_caixa_de_reviver(ctx.hwnd, ctx.coords.revive_ok, ctx.log,
+                                        ctx=ctx)
+            if ok is not None:   # caixa sumiu: a morte é relida na volta seguinte
+                ctx.click(ok)
             ctx.tick(3.0)
             self.combat.ensure_pet()
             self.combat.heal_to_full()
             self._succeed(State.SITUAR)
             return
 
-        if self.consecutive_failures >= 4:
+        if self.consecutive_failures >= FALHAS_EM_SEQUENCIA:
             ctx.log.warning(
                 "Quatro falhas seguidas. Reavaliando de onde estou (%s) em vez de "
                 "insistir no mesmo passo.", s.resumo(),
@@ -2288,9 +2331,10 @@ class BossRushRoutine(RotinaDeCave):
         configurada, e desliga o `bc_farm` da conta -- uma exigência que aqui
         não faz sentido nenhum, porque não há de onde voltar.
 
-        Então o que se chama é o PAR que o `teste_venda` já validou para
-        exatamente esta situação: caminhar até o Rich Man e vender. Nada do
-        `VendorService` foi tocado.
+        Então o que se chama é `vender_em_ciclos`, o MIOLO da manutenção
+        depois do retorno: caminhar até o Rich Man e vender, com os mesmos
+        `CICLOS_DE_VENDA` (24/10/2026 -- antes era uma tentativa só, e falhar
+        nela seguia para a cave com a bolsa cheia).
 
         `buy_supplies()` fica de fora pelo mesmo motivo de lá: ele repõe a
         pedra gasta, e aqui não se gastou nenhuma.
@@ -2311,7 +2355,7 @@ class BossRushRoutine(RotinaDeCave):
         # (237,-484) foi direto para a Fay com a bolsa cheia por ficar 6
         # unidades acima do corte. Ver `mapa_bc.esta_em_stone_city`.
         pos = ctx.memory.position()
-        local = ctx.memory.location()
+        local = caminho_do_jogo.nome_do_lugar(ctx)
         if not mapa_bc.esta_em_stone_city(pos, local):
             return
 
@@ -2319,13 +2363,16 @@ class BossRushRoutine(RotinaDeCave):
             "Iniciando em Stone City %s: vou VENDER antes de começar o farm "
             "(não uso item de retorno — já estou na cidade).", pos)
         try:
-            if not self.vendor.travel_to_vendor():
+            # A MESMA venda da manutenção, com os mesmos ciclos (24/10/2026).
+            # Botão Sell fora da tela: ela já desligou o farm, e o
+            # `raise_if_stopped` faz a parada subir.
+            if not self.vendor.vender_em_ciclos(ctx.memory.bag_count()):
                 ctx.log.warning(
-                    "Não cheguei ao vendedor na venda de início. Seguindo para "
-                    "o farm assim mesmo.")
+                    "A venda de início não vendeu. Seguindo para o farm assim "
+                    "mesmo.")
+                ctx.raise_if_stopped()
                 return
-            vendidos = self.vendor.sell_from_slot()
-            ctx.log.info("Venda de início concluída: %s item(ns).", vendidos)
+            ctx.log.info("Venda de início concluída.")
         except (StopRequested, Disconnected, FarmDesligado):
             raise
         except Exception as exc:
@@ -2334,22 +2381,46 @@ class BossRushRoutine(RotinaDeCave):
 
     def _anunciar_a_largada(self) -> None:
         ctx = self.ctx
+        # TODO ARRANQUE MONTA (usuário, 08/11/2026: *"em qualquer outro momento eu
+        # preciso da montaria ativa, único momento que não é sair da cave e entrar
+        # novamente"*). A rotina sobrevive ao liga/desliga: sem isto, desligar logo
+        # depois do SAIR deixava a exigência desligada e a ida a Stone City a pé.
+        self.nav._exigir_montaria = True
         ctx.log.info(
             "Iniciando boss-rush | montaria %s%% | rota %s | venda a cada %s "
-            "runs (do slot %s) | %s bolsa(s) = %s espaços | %s",
+            "runs (do slot %s) | %s",
             ctx.settings.mount_speed_pct,
             ctx.settings.bc.route.mode,
             ctx.settings.bc.vendor.runs_before_selling,
             ctx.settings.bc.vendor.sell_start_slot,
-            ctx.settings.bags.bolsas, ctx.settings.bags.capacidade,
             self.nav.velocidade.estado_para_log(),
         )
 
     def _antes_do_laco(self) -> None:
-        # A contagem de runs do gatilho de venda recomeça a cada execução do bot
-        # BC: só conta as runs dali pra frente, e terminar a execução volta o
-        # contador a zero (a próxima `run()` reajusta a base aqui).
-        self._runs_na_ultima_venda = self.ctx.stats.runs
+        # A contagem de runs do gatilho de venda CONTINUA de onde parou (usuário,
+        # 24/11/2026): reabrir o bot ou religar o BC não esvazia a bolsa do jogo.
+        # A base fica `runs` menos o que foi gravado (`bc/runs_desde_a_venda.py`).
+        self._runs_na_ultima_venda = (
+            self.ctx.stats.runs - runs_desde_a_venda.ler(self.ctx.account_login))
+        # As rodadas falhas também são POR EXECUÇÃO (achado A19, 27/09/2026): a
+        # rotina nasce uma vez por sessão e `run()` volta a cada religada do BC;
+        # sem isto, as 3 falhas que desligaram o BC somavam na execução seguinte
+        # e ele desligava de novo depois de UMA rodada.
+        self._rodadas_de_venda_falhas = 0
+
+    def _janela_de_venda(self):
+        return self.vendor
+
+    def _fora_da_rota(self) -> bool | None:
+        """Lugar lido que não é da rota (Stone City, Ghost Din Woods...) nem da
+        cave, e coordenada fora de Stone City. Nome ilegível não decide."""
+        from ...core.lugares import AREAS_BC, LUGARES_DA_ROTA
+
+        pos, nome = self.ctx.memory.position(), caminho_do_jogo.nome_do_lugar(self.ctx)
+        if not nome:
+            return None
+        return (nome not in LUGARES_DA_ROTA + AREAS_BC
+                and not mapa_bc.esta_em_stone_city(pos, nome))
 
     def _ao_comecar(self) -> None:
         self._vender_ao_iniciar_se_estiver_na_cidade()

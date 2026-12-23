@@ -43,9 +43,19 @@ e faz o personagem andar, saindo da coordenada de onde o NPC responde.
 from __future__ import annotations
 
 from ...core import halo, stone_city
+from ...core.cave_ids import CAVE_HH, QUEST_DO_LW
+from ...core.client_gate import (
+    USE_FAUSTO_LOGIC,
+    clientgate_interagir,
+    get_gate,
+    log_success_once_per_run,
+)
+from ...core.lista_de_entidades import ler as ler_entidades
+from .. import caminho_do_jogo, dialogo_pela_memoria, pedido_de_entrada
 from ..context import BotContext
 from ..navegacao import Navigator
-from ..ui_do_jogo import UIDoJogo
+from ..pedido_de_entrada import PedidoDeEntrada
+from ..ui_do_jogo import FALHAS_ANTES_DE_REDESCOBRIR, UIDoJogo
 from . import mapa_hh
 
 # Links dentro dos diálogos, localizados por imagem.
@@ -81,6 +91,14 @@ TENTATIVAS_DE_POSICIONAR = 3
 # insistindo. Três voltas cobrem o caso normal (uma trava de pathfinding) e
 # ainda devolvem o controle para a rotina em tempo de ela tentar outra coisa.
 TENTATIVAS_DE_CHEGAR_PELA_MUTUAL = 3
+# IDA DIRETA PARA A VENDA (usuário, 30/11/2026): a largada SEMPRE vende primeiro e só
+# depois vai à frente da HH, então a 1ª tentativa vai ao `PONTO_DA_VENDA` e não à
+# Mutual (-358,-288), a 2ª andada do minimapa é cortada no meio e o passo 3 da ida
+# sai (quem põe na entrada é `_vender_e_limpar_na_largada`). False = o de antes.
+IR_DIRETO_PARA_A_VENDA = True
+# Onde se corta a última andada do minimapa: fração da distância que ela tinha ao
+# começar. NÃO medido.
+CORTE_DA_ULTIMA_ANDADA = 0.5
 
 # Entre uma tentativa do painel e a seguinte. Curto: o custo da volta é o
 # trajeto que o jogo faz, não esta espera.
@@ -159,13 +177,20 @@ MIRA_NO_PONTO_DA_SAIDA = 0.9
 # cliques. O que o teto de 0,25 s fazia era pagar a janela INTEIRA nas 61.928
 # tentativas que não entraram: **4,3 horas de espera** na amostra.
 #
-# E NADA SE PERDE COM O CORTE. As entradas que levam mais de 0,12 s caem no
-# ramo "Já estou dentro da HH" no topo da volta seguinte (`_do_entrar`), que lê
-# a posição antes de clicar -- caminho que já existia e que disparou 12 vezes na
-# mesma amostra, com log próprio. O que se ganha é ~20% mais tentativas por
-# minuto numa vaga que é disputada com outros jogadores.
-TETO_DA_ENTRADA = 0.12
-PASSO_DA_ESPERA_DA_ENTRADA = 0.04
+# As entradas que levam mais que a janela caem no ramo "Já estou dentro da HH"
+# no topo da volta seguinte (`_do_entrar`), que lê a posição antes de clicar.
+# 0,06 -> 0,04 e passo 0,04 -> 0,02 em 12/11/2026 (usuário): com a entrada por
+# ClientGate o teto é o maior gasto fixo da volta. Com 0,06, 5 de 9 entradas
+# já caíram nesse ramo, sem prejuízo. O 0,04 ainda NÃO rodou: conferir no log.
+TETO_DA_ENTRADA = 0.04
+PASSO_DA_ESPERA_DA_ENTRADA = 0.02
+
+# A REDESCOBERTA PERGUNTA EM VEZ DE DORMIR (30/09/2026, P1 da auditoria). O
+# `clicar_link` dormia 0,75 s cegos depois do clique; agora a mesma janela é um
+# TETO, e a espera termina no instante em que a posição entra na HH. Mesmo
+# número, sem o gasto fixo -- e o `esperar_entrar` da rotina, logo depois,
+# confirma em 0 ms.
+TETO_DA_ENTRADA_NA_REDESCOBERTA = 0.75
 
 # A CONFIRMAÇÃO DA SAÍDA é mais generosa que a da entrada, e de propósito.
 #
@@ -179,6 +204,33 @@ TETO_DA_SAIDA = 3.0
 # Teto da espera pelo teleporte do Fay.
 TETO_DO_TELEPORTE = 2.0
 PASSO_DA_ESPERA_DO_TELEPORTE = 0.08
+
+
+def etapa_conferida(ctx: BotContext, pos, em_andamento: bool) -> str:
+    """`mapa_hh.etapa_pelo_lugar`, sem confundir a cave do LW com a HH.
+
+    O LW usa o MESMO mapa (nome e coordenada iguais; `docs/REGRAS-DO-JOGO.md`). Medido
+    em 26/11/2026: a conta02, ligada na HH dentro do LW, achou que estava na HH e saiu
+    andando a rota dela. Dentro, SEM run da HH em andamento e com a quest do LW na
+    lista, o personagem está no LW: vale a viagem completa, que volta a Stone City.
+    O preço aceito: abrir o bot já dentro da HH com a quest do LW na lista também faz
+    a viagem (uma run), em vez de retomar ali.
+
+    NO PONTO DE CHEGADA DA HH é a HH (28/11/2026): o reinício caiu entre entrar
+    (`entrei_na_cave`) e o preparo de dentro (`a_run_comecou`), a conta02
+    estava em (55,33) e a "viagem completa" tentou andar até a Fay de dentro da
+    instância, em laço. A HH chega em (55,33) em 397 de 397 entradas (log de
+    26-28/11); o LW nasce perto de (92,46), a 39 u.
+    """
+    etapa = mapa_hh.etapa_pelo_lugar(caminho_do_jogo.nome_do_lugar(ctx), pos)
+    na_chegada_da_hh = (pos is not None and mapa_hh.distancia(pos, mapa_hh.CHEGADA_NA_HH)
+                        <= mapa_hh.TOLERANCIA_DA_CHEGADA)
+    if (etapa == mapa_hh.ETAPA_DENTRO and not em_andamento and not na_chegada_da_hh
+            and dialogo_pela_memoria.tem_a_quest(ctx, QUEST_DO_LW)):
+        ctx.log.warning("HH: dentro do mapa da HH, sem run em andamento e com a quest do "
+                        "LW na lista: estou na cave do LW, não na HH. Viagem completa.")
+        return mapa_hh.ETAPA_LONGE
+    return etapa
 
 
 class EntradaDaHH(UIDoJogo):
@@ -199,6 +251,8 @@ class EntradaDaHH(UIDoJogo):
         self._ponto_npc_entrada = None
         self._ponto_link_entrada = None
         self._falhas_rapidas = 0
+        # A conversa com o NPC e o pedido pela memória: `bot/pedido_de_entrada`.
+        self.pedido = PedidoDeEntrada(ctx, CAVE_HH, "HH")
 
     # ==================================================================
     # Stone City -> West Suburb of Stone City
@@ -220,8 +274,8 @@ class EntradaDaHH(UIDoJogo):
             confirma=confirma,
             link=LINK_WEST_SUBURB,
             # O Fay é o MESMO NPC da BC, no MESMO ponto de Stone City: o
-            # número mora num lugar só. Ver `stone_city.POSICAO_DA_FAY`.
-            ponto_do_npc=stone_city.POSICAO_DA_FAY,
+            # número mora num lugar só. Ver `stone_city.PONTO_DE_FALAR_COM_A_FAY`.
+            ponto_do_npc=stone_city.PONTO_DE_FALAR_COM_A_FAY,
             precisao=stone_city.PRECISAO_NO_PONTO_DA_FAY,
             tentativas=stone_city.TENTATIVAS_DE_ENCOSTAR_NA_FAY,
             segundos_por_tentativa=stone_city.SEGUNDOS_POR_TENTATIVA_NA_FAY,
@@ -229,6 +283,11 @@ class EntradaDaHH(UIDoJogo):
             teto_do_teleporte=TETO_DO_TELEPORTE,
             passo_da_espera=PASSO_DA_ESPERA_DO_TELEPORTE,
             rolar=True,
+            # Pela memória até o alcance (medido) e o GHTTP do destino dali, sem
+            # diálogo nem rolagem; o link rolado fica de reserva.
+            comando=stone_city.COMANDO_DA_FAY_PARA_WEST_SUBURB,
+            posicao_do_npc=stone_city.POSICAO_DA_FAY,
+            alcance_do_npc=stone_city.ALCANCE_DA_FAY,
         )
 
     def _chegou_no_west_suburb(self) -> bool:
@@ -269,9 +328,9 @@ class EntradaDaHH(UIDoJogo):
            pathfinding do próprio jogo, que atravessa a geometria que um clique
            de minimapa não atravessa.
 
-        3. MINIMAPA no último trecho (`garantir_coordenada_da_entrada`), porque
-           o painel aceita folga por construção e clicar de onde ele largar é o
-           defeito medido na BC em 25/08/2026.
+        3. MINIMAPA no último trecho (`garantir_coordenada_da_entrada`): clicar de
+           onde o painel largar é o defeito de 25/08/2026. Com `IR_DIRETO_PARA_A_VENDA`
+           (30/11/2026) este passo é feito DEPOIS da venda, e a ida termina nela.
 
         =================================================================
         O PASSO 2 NÃO É UMA TENTATIVA SÓ
@@ -301,7 +360,9 @@ class EntradaDaHH(UIDoJogo):
         if not self._chegar_perto_da_mutual():
             return False
 
-        if not self.garantir_coordenada_da_entrada():
+        # Direto para a venda: a entrada exata vem DEPOIS dela, em
+        # `HHRoutine._vender_e_limpar_na_largada` (ver `IR_DIRETO_PARA_A_VENDA`).
+        if not IR_DIRETO_PARA_A_VENDA and not self.garantir_coordenada_da_entrada():
             return False
 
         ctx.log.info("Na porta da HH, posição %s | montado: %s",
@@ -338,9 +399,17 @@ class EntradaDaHH(UIDoJogo):
         # lugar nenhum.
         total = len(mapa_hh.CAMINHO_ATE_OS_ARREDORES)
         for i, ponto in enumerate(mapa_hh.CAMINHO_ATE_OS_ARREDORES, 1):
+            precisao = mapa_hh.PRECISAO_PARA_ABRIR_OS_ARREDORES
+            if IR_DIRETO_PARA_A_VENDA and i == total:
+                # No MEIO da última andada já sai para a venda: o AutoWalk assume o
+                # movimento sem o personagem parar no ponto (30/11/2026).
+                atual = ctx.memory.position()
+                if atual is not None:
+                    precisao = max(precisao, CORTE_DA_ULTIMA_ANDADA
+                                   * mapa_hh.distancia(atual, ponto))
             if not self.encostar_no_ponto(
                     alvo=ponto,
-                    precisao=mapa_hh.PRECISAO_PARA_ABRIR_OS_ARREDORES,
+                    precisao=precisao,
                     tentativas=TENTATIVAS_DE_POSICIONAR,
                     segundos_por_tentativa=SEGUNDOS_POR_TENTATIVA_DE_ENCOSTAR,
                     o_que=f"ir ao ponto {i}/{total} dos arredores"):
@@ -371,13 +440,19 @@ class EntradaDaHH(UIDoJogo):
             if tentativa > 1:
                 self.fechar_dialogo()
 
-            with self.trajeto_pelo_painel("NPC da porta da HH"):
-                info = self.buscar_npc(busca, confirmar=confirma)
-                if info is not None:
-                    destino = info.get("coords") or mapa_hh.POSICAO_DA_MUTUAL
-                    self.ir_para_resultado(
-                        confirma, coords=destino,
-                        max_seconds=180.0 * ctx.settings.time_factor)
+            # 1ª tentativa PELA MEMÓRIA (usuário, 21/11/2026): caminho do jogo
+            # até a Mutual, sem painel; o Surroundings só nas seguintes.
+            if tentativa == 1:
+                self.nav.goto(mapa_hh.PONTO_DA_VENDA if IR_DIRETO_PARA_A_VENDA
+                              else mapa_hh.POSICAO_DA_MUTUAL)
+            else:
+                with self.trajeto_pelo_painel("NPC da porta da HH"):
+                    info = self.buscar_npc(busca, confirmar=confirma)
+                    if info is not None:
+                        destino = info.get("coords") or mapa_hh.POSICAO_DA_MUTUAL
+                        self.ir_para_resultado(
+                            confirma, coords=destino,
+                            max_seconds=180.0 * ctx.settings.time_factor)
 
             # QUEM DECIDE É A DISTÂNCIA, não o que o painel devolveu. O painel
             # pode dizer que levou e largar o personagem no meio do caminho --
@@ -419,27 +494,83 @@ class EntradaDaHH(UIDoJogo):
             o_que=f"falar com o {mapa_hh.NPC_DA_ENTRADA}",
         )
 
+    def voltar_para_a_porta(self, pos: tuple[int, int] | None) -> bool:
+        """Perto da cave: VOLTA para a porta, sem viagem (usuário, 31/10/2026).
+
+        Ao alcance do minimapa vai direto (`garantir_coordenada_da_entrada`);
+        além dele, pelo painel de arredores até a Mutual e depois o ajuste fino.
+        NUNCA pelo `CAMINHO_ATE_OS_ARREDORES`: aquele ponto fica a ~200 unidades,
+        do lado do teleporte, e andar até ele é se afastar da porta.
+        """
+        if (pos is not None and mapa_hh.distancia(pos, mapa_hh.PONTO_DA_ENTRADA)
+                > mapa_hh.MAP_DISTANCE_THRESHOLD
+                and not self._chegar_perto_da_mutual()):
+            return False
+        return self.garantir_coordenada_da_entrada()
+
     # ==================================================================
     # A porta
     # ==================================================================
 
     def tentar_entrar_na_hh(self) -> bool:
-        """Uma tentativa de entrar. Devolve se o clique no link saiu.
+        """Uma tentativa de entrar. Devolve se o comando/clique saiu.
 
         NÃO CONFIRMA A ENTRADA, e é deliberado: quem confirma é o laço da rotina,
         lendo a posição em fatias curtas. É o mesmo desenho da BC, e ele existe
         porque a vaga na instância é disputada -- dormir aqui esperando a troca
         de mapa é tempo em que ninguém está tentando de novo.
+
+        O caminho é a MEMÓRIA: fala com o NPC pelo jogo (Interact) e manda o
+        comando via ClientGate. O diálogo legado por imagem é só a RESERVA de
+        quando a memória não consegue enviar (`PedidoDeEntrada.pedir`).
         """
+        ctx = self.ctx
         if not self.na_posicao_de_clicar(
                 mapa_hh.PONTO_DA_ENTRADA,
                 tolerancia=mapa_hh.PRECISAO_NO_PONTO_DA_ENTRADA,
                 o_que="entrar na HH"):
             return False
 
+        if self.pedido.pedir(lambda: self._id_do_npc_entrada(ctx)):
+            return True
+        return self._entrar_legacy()
+
+    def _id_do_npc_entrada(self, ctx) -> int | None:
+        """Id do NPC 'Elite Axe Monk Soldier' na lista de entidades, ou None."""
+        alvo = mapa_hh.NPC_DA_ENTRADA
+        try:
+            entidades = ler_entidades(ctx.memory)
+            npcs = [e for e in entidades if not e.jogador and bool(e.nome.strip())]
+            for e in entidades:
+                if e.nome.strip() == alvo:
+                    return e.id
+            ctx.log.debug(
+                "HH entidades: %d no total, %d NPCs/mobs; exemplos=%s",
+                len(entidades), len(npcs),
+                [e.nome for e in npcs[:8]])
+        except Exception:
+            pass
+        return None
+
+    def _id_do_npc_saida(self) -> int | None:
+        """Id do NPC 'Servant Child' (saída da HH) na lista de entidades, ou None."""
+        alvo = mapa_hh.NPC_DA_SAIDA
+        try:
+            entidades = ler_entidades(self.ctx.memory)
+            for e in entidades:
+                if not e.jogador and e.nome.strip() == alvo:
+                    return e.id
+            self.ctx.log.debug(
+                "HH entidades: %d no total; exemplos=%s",
+                len(entidades), [e.nome for e in entidades[:8]])
+        except Exception:
+            pass
+        return None
+
+    def _entrar_legacy(self) -> bool:
         if (self._ponto_npc_entrada is not None
                 and self._ponto_link_entrada is not None
-                and self._falhas_rapidas < 5):
+                and self._falhas_rapidas < FALHAS_ANTES_DE_REDESCOBRIR):
             return self._entrar_rapido()
         return self._entrar_descobrindo()
 
@@ -459,6 +590,11 @@ class EntradaDaHH(UIDoJogo):
         if ponto_link is None:
             self.fechar_dialogo()
             return False
+        self.esperar_a_chegada(
+            chegou=lambda: mapa_hh.esta_dentro_da_hh(ctx.memory.position()),
+            teto=TETO_DA_ENTRADA_NA_REDESCOBERTA,
+            passo=PASSO_DA_ESPERA_DA_ENTRADA,
+            o_que="Entrada na HH (redescoberta)", em_disputa=True)
 
         self._ponto_npc_entrada = ponto_npc
         self._ponto_link_entrada = ponto_link
@@ -548,27 +684,24 @@ class EntradaDaHH(UIDoJogo):
             o_que=f"falar com o {mapa_hh.NPC_DA_SAIDA}",
         )
 
+    def sair_pela_memoria(self) -> bool:
+        """Sai de onde estiver, por comando. False = a rotina segue pelo NPC."""
+        def fora() -> bool:
+            pos = self.ctx.memory.position()
+            return pos is not None and not mapa_hh.esta_dentro_da_hh(pos)
+        return pedido_de_entrada.sair(self.ctx, CAVE_HH, "HH", fora)
+
     def tentar_sair_da_hh(self) -> bool:
         """Uma tentativa de sair pelo NPC. Devolve se o clique no link saiu.
 
-        =================================================================
-        É O MESMO PADRÃO DA ENTRADA, E ISSO É O PONTO
-        =================================================================
+        Ordem:
 
-        Clique direito no NPC, diálogo conferido por imagem, link achado por
-        TEMPLATE e clicado. Quem confirma a saída é o laço da rotina, lendo a
-        posição -- igual à entrada.
+          1. MEMÓRIA: ClientGate interact no Servant Child (abre o diálogo sem
+             imagem) + clicar_link no link de saída.
+          2. LEGADO: `falar_com_npc` (imagem) + `clicar_link` (caminho atual).
 
-        O bot em Lua faz diferente porque não sabe ler a tela: `farmer.exitCave`
-        dá TRÊS cliques direitos às cegas em alturas diferentes (526,298 /
-        524,325 / 529,361) e depois clica num ponto fixo do diálogo. Um clique
-        que erra o NPC cai no chão -- e clique no chão faz o personagem ANDAR,
-        saindo do ponto de onde o NPC é alcançável.
-
-        NÃO GUARDA OS PONTOS entre tentativas, diferente da entrada. Lá a rajada
-        é disputada e vale 1 s contra 10; aqui a saída acontece uma vez por run,
-        com a cave vazia, e a economia não pagaria o risco de repetir um ponto
-        que ficou velho.
+        Quem confirma a saída é o laço da rotina, lendo a posição -- igual à
+        entrada.
         """
         ctx = self.ctx
         # NÃO SE CLICA DE FORA DO PONTO. É a mesma regra da entrada, e aqui ela
@@ -579,6 +712,30 @@ class EntradaDaHH(UIDoJogo):
                 o_que="sair da HH"):
             return False
 
+        # 1. MEMÓRIA: ClientGate interact + clicar_link.
+        if USE_FAUSTO_LOGIC:
+            npc_id = self._id_do_npc_saida()
+            if npc_id is not None:
+                gate, _erro = get_gate(self.ctx.pid)
+                if gate is not None:
+                    if clientgate_interagir(gate, ctx, npc_id,
+                                            "saída da HH"):
+                        if self.clicar_link(LINK_SAIR_HH) is not None:
+                            log_success_once_per_run(
+                                ctx,
+                                "HH saída: ClientGate interact (npc_id=%s)",
+                                npc_id)
+                            return True
+                        self.fechar_dialogo()
+
+        # A RESERVA POR CLIQUE É EXATA (item 8, 15/11/2026): a folga de
+        # `PRECISAO_NO_PONTO_DA_SAIDA` é do ClientGate; o clique de imagem volta
+        # à mira de 0,9 da coordenada.
+        if not self.garantir_coordenada_da_saida():
+            return False
+
+        # 2. LEGADO (imagem): `falar_com_npc` + `clicar_link`.
+        #
         # COM ANEL DE TENTATIVA em volta da mira medida (`core/halo.py`).
         #
         # Relato do usuário, 09/09/2026: o clique direito da saída *"às vezes
@@ -597,6 +754,10 @@ class EntradaDaHH(UIDoJogo):
             ctx.log.warning("Não abri o diálogo do %s", mapa_hh.NPC_DA_SAIDA)
             return False
 
+        # SEM O SONO CEGO DE 0,75 s (achado P1, 29/09/2026): o `esperar_sair`
+        # que vem depois PERGUNTA pela posição, com teto de `TETO_DA_SAIDA`.
+        # Medido em 28-29/09: 325 de 325 saídas confirmadas em <= 1 ms DEPOIS
+        # dos 0,75 s, então a troca de mapa cabe inteira no teto de 3 s.
         if self.clicar_link(LINK_SAIR_HH) is None:
             ctx.log.warning(
                 "O diálogo do %s abriu mas não achei o link %r",
@@ -606,15 +767,18 @@ class EntradaDaHH(UIDoJogo):
         return True
 
     def esperar_sair(self) -> bool:
-        """Espera a troca de mapa depois do clique no link.
+        """Espera posição conhecida fora da HH depois do clique no link.
 
         A régua é a POSIÇÃO virar a de fora da cave, e não o nome do lugar: o
         Lua usa o mesmo par (`farmer.exitCave`), e a coordenada é a leitura que
         nunca falhou nos logs.
         """
+        def fora() -> bool:
+            pos = self.ctx.memory.position()
+            return pos is not None and not mapa_hh.esta_dentro_da_hh(pos)
+
         return self.esperar_a_chegada(
-            chegou=lambda: not mapa_hh.esta_dentro_da_hh(
-                self.ctx.memory.position()),
+            chegou=fora,
             teto=TETO_DA_SAIDA,
             passo=PASSO_DA_ESPERA_DA_ENTRADA,
             o_que="Saída da HH",

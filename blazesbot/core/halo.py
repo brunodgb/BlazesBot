@@ -29,19 +29,32 @@ vizinhos entram, e os quatro lados vêm antes das quatro diagonais -- que estão
 √2 vezes mais longe.
 
 =========================================================================
-QUEM USA ISTO PRECISA PARAR NO PRIMEIRO SINAL DE QUE ANDOU
+QUEM USA ISTO PARA SE O PERSONAGEM SAIU DO LUGAR
 =========================================================================
 
-Clique que erra o NPC cai no chão, e clique no chão FAZ O PERSONAGEM ANDAR. Se
-ele andou, a cena inteira se reprojetou e todo vizinho seguinte foi calculado
-para um enquadramento que não existe mais -- insistir ali é empurrar o
-personagem para longe do ponto de onde o NPC é alcançável.
+CORRIGIDO EM 13/10/2026 (dono do jogo): clique DIREITO no chão NÃO faz o
+personagem andar -- só o ESQUERDO anda. O texto antigo dizia o contrário. A
+conferência continua valendo como rede barata: se a posição mudou por outro
+motivo, a cena se reprojetou e todo vizinho seguinte mira um enquadramento que
+não existe mais. Por isso `UIDoJogo.falar_com_npc` abandona o anel quando a
+posição da memória muda, e quem chama reposiciona e tenta de novo.
 
-Por isso `UIDoJogo.falar_com_npc` compara a posição da memória a cada volta e
-abandona o anel assim que ela muda. Quem chama reposiciona e tenta de novo, que
-é o que a saída da HH já fazia por conta (`_falar_com_o_npc_da_saida`).
+=========================================================================
+A ESPIRAL (`espiral`) -- 13/10/2026, Altar Stone e saída da BC
+=========================================================================
+
+O anel tem 8 pontos por volta: na 5ª volta (70 px) eles ficam a ~55 px um do
+outro e passam ao lado do NPC. A espiral põe pontos a cada `PASSO_DA_ESPIRAL`
+também AO LONGO de cada volta, então nenhum ponto da área fica a mais de ~14 px
+de uma mira -- menos que metade do sprite. Motivo medido pelo usuário no PC de
+um amigo: o meio do Altar Stone a ~57 px da mira e o do Skull Herald da saída
+a ~70 px (leitura visual, aproximada); `RAIO_DA_ESPIRAL` cobre os dois com folga.
+Os dois números são em pixels de 1024x768 e escalam pela altura (o mundo 3D
+escala pela altura da tela: `coords.Anchor.WORLD`).
 """
 from __future__ import annotations
+
+import math
 
 # Quanto anda o anel a cada volta, em pixels da tela.
 #
@@ -80,4 +93,29 @@ def pontos_em_volta(base: tuple[int, int], passo: int = PASSO_DO_HALO,
     return pontos
 
 
-__all__ = ["PASSO_DO_HALO", "pontos_em_volta"]
+PASSO_DA_ESPIRAL = 20
+RAIO_DA_ESPIRAL = 100
+
+
+def espiral(base: tuple[int, int], passo: int = PASSO_DA_ESPIRAL,
+            raio: int = RAIO_DA_ESPIRAL) -> list[tuple[int, int]]:
+    """A mira e voltas DENSAS em volta dela, do mais perto para o mais longe.
+
+    Cada volta começa no topo e anda no sentido horário, com um ponto a cada
+    ~`passo` px. `passo <= 0` devolve só a mira.
+    """
+    x, y = base
+    pontos = [base]
+    if passo <= 0:
+        return pontos
+    for volta in range(1, raio // passo + 1):
+        r = passo * volta
+        n = max(8, round(2 * math.pi * r / passo))
+        pontos.extend((round(x + r * math.sin(2 * math.pi * i / n)),
+                       round(y - r * math.cos(2 * math.pi * i / n)))
+                      for i in range(n))
+    return pontos
+
+
+__all__ = ["PASSO_DA_ESPIRAL", "PASSO_DO_HALO", "RAIO_DA_ESPIRAL", "espiral",
+           "pontos_em_volta"]

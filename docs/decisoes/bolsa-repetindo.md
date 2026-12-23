@@ -9,7 +9,7 @@ exatamente a que era; o que entrou foi o log que nomeia a causa na hora.
 
 ## O que o log de 05/09 já provava
 
-| medida | `gamerblazes` | `blazestpas` |
+| medida | `conta09` | `conta08` |
 |---|---|---|
 | limpezas de bolsa | 622 | 277 |
 | limpezas repetindo o MESMO número de volta | **595** | 244 |
@@ -25,7 +25,7 @@ de voltas **completas** não sobe — e o resto continua zero na volta seguinte,
 na seguinte. A cadência deixa de ser "a cada N voltas" e vira **"enquanto o
 contador não andar"**.
 
-E os cortes não são raros: no mesmo log, `blazestpas` fechou a sessão com **285
+E os cortes não são raros: no mesmo log, `conta08` fechou a sessão com **285
 voltas completas contra 289 abortadas**.
 
 Pior: os caminhos de aborto **não são consistentes** ao incrementar `voltas` —
@@ -121,3 +121,22 @@ terceira saída sem contador.
 E a causa a montante — a aquisição não trazer alvo — foi consertada no mesmo
 dia, em `docs/decisoes/coleira-do-ponto.md`: a régua passou a medir a corrida
 até o mob, e a válvula deixou de ser aritmeticamente inalcançável.
+
+## Cada corte conta UMA tentativa (30/09/2026, S10-04 da auditoria)
+
+A regra "contar toda tentativa" somava `voltas + voltas_abortadas`. Mas três
+cortes (mob morreu, alvo caiu pelo HP, pausa) sobem `voltas` E passam por
+`_abortar_a_volta`, que sobe `voltas_abortadas`. Cada um desses cortes contava
+duas vezes, e com N par a limpeza saía a cada N/2 voltas reais. Agora a soma é
+`voltas_completas + voltas_abortadas`, e `voltas_completas` só sobe no fim
+natural da volta. `voltas` continua como está para o resto (estatística e log).
+
+**Decidido em 30/09/2026 (o usuário deixou a escolha à engenharia, "a mais
+otimizada para que seja cada vez mais fluida"):** a régua passou a ser
+"voltas desde a última limpeza >= a_cada" (`CONTAR_DESDE_A_ULTIMA_LIMPEZA =
+True`). O que vem abaixo é o raciocínio de antes da decisão: trocar
+`voltas % a_cada` por "voltas desde a última
+limpeza >= a_cada". Isso resolveria a limpeza pulada quando o múltiplo cai numa
+volta em batalha, mas deixaria sem efeito o piso
+`NAO_LIMPAR_DUAS_VEZES_NA_MESMA_VOLTA` e o aviso BOLSA/DIAGNÓSTICO, que este
+documento mantém "como cinto".

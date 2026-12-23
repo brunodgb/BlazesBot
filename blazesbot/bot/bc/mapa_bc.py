@@ -71,7 +71,7 @@ from ...core.rota import vizinhos_na_rota as vizinhos_na_rota
 # `core/stone_city.py` em 02/09/2026, quando a HH precisou deles e importar de
 # `bc/` estaria proibido. Ver o cabeçalho de lá.
 from ...core.stone_city import NOME_DE_STONE_CITY as NOME_DE_STONE_CITY
-from ...core.stone_city import POSICAO_DA_FAY as POSICAO_DA_FAY
+from ...core.stone_city import PONTO_DE_FALAR_COM_A_FAY as PONTO_DE_FALAR_COM_A_FAY
 from ...core.stone_city import (
     PRECISAO_NO_PONTO_DA_FAY as PRECISAO_NO_PONTO_DA_FAY,
 )
@@ -98,6 +98,28 @@ from ...core.stone_city import (
 # Coordenada da ENTRADA da cave, em Ghost Din Woods, ao lado do Skull Herald.
 # É o único lugar de onde a entrada pode ser tentada.
 ENTRADA_EM_GHOST_DIN = (1395, -635)
+
+# DA FAY AO SKULL HERALD PELO MENOR CAMINHO (usuário, 28/11/2026: o auto-path do
+# jogo dá volta). O teleporte da Fay deixa SEMPRE em (1372,-417) (105 trajetos
+# `ate_a_entrada`, 31/10-07/11). O auto-path leva p50 27,7 s (29 s em 28/11
+# 08:57); esta rota tem 223 u (a reta, 219 u), ~19 s montado a ~11,9 u/s.
+# FORA DA CAVE: não entra em `_todos_os_waypoints` (a caixa da cave).
+# Como saiu: A* só com custo de parede na grade andável da cena `world` do
+# `data.evp` (106 blocos; 725 de 731 pontos do censo de Ghost Din Woods
+# andáveis), simplificado como `core/desvio_de_mobs._simplificar` (passo
+# máximo 25 u, cada ponto visível do anterior sem encostar em parede);
+# (1386,-505) virou (1388,-498)+(1388,-514): a reta raspava o obstáculo 4x4 de
+# (1380..1383, -502..-499). Ignora os mobs, de propósito: o auto-path atravessa
+# o mesmo bosque.
+CHEGADA_DA_FAY = (1372, -417)
+# Até onde da chegada da Fay a rota vale. Os pousos do censo caíram a até 5 u
+# de (1372,-417); mais longe que isto o personagem já andou, e o auto-path do
+# jogo assume.
+PERTO_DA_CHEGADA_DA_FAY = 8
+CAMINHO_DA_FAY_A_ENTRADA: tuple[tuple[int, int], ...] = (
+    (1378, -435), (1378, -460), (1378, -485), (1388, -498), (1388, -514), (1389, -530),
+    (1395, -555), (1395, -580), (1395, -605), ENTRADA_EM_GHOST_DIN,
+)
 
 # Onde o personagem aparece ao entrar na instância. Serve de confirmação: se a
 # posição saltou para perto daqui, entrou -- mesmo que o nome do lugar não leia.
@@ -153,7 +175,55 @@ ULTIMO_ANTES_DO_ALTAR = (218, 45)
 # que abriu o diálogo aconteceu com o personagem exatamente em (218,45), e
 # nenhuma das 11 tentativas fora do ponto abriu. Estar exato não BASTA (26
 # falhas no ponto certo), mas fora dele não se tenta.
-PRECISAO_NO_PATAMAR_DO_ALTAR = 0.7
+PRECISAO_NO_PATAMAR_DO_ALTAR = 2.0
+
+# A RESERVA POR CLIQUE CONTINUA EXATA (item 8, 15/11/2026). A folga acima vale
+# para o caminho pelo ClientGate, que abre o diálogo de dentro do jogo. O
+# clique na cena 3D foi medido com o personagem NO ponto: antes dele o bot
+# encosta na precisão de antes do afrouxamento (`b52fb41`).
+PRECISAO_DA_RESERVA_NO_PATAMAR_DO_ALTAR = 0.7
+
+# Até onde o rollback joga o personagem para trás, ainda dentro da pirâmide. Os
+# medidos ficam entre 20 e 28 unidades de (218,45); o covil, destino do altar,
+# fica a ~450. Qualquer coisa entre os dois serve; é o mesmo 100 do
+# `ui_service.SALTO_DO_ALTAR`, que separa o teleporte de um passo.
+ALCANCE_DO_ROLLBACK_NO_ALTAR = 100
+
+
+def rollback_no_altar(pos: tuple[int, int] | None) -> bool:
+    """O interact no Altar Stone revelou um rollback?
+
+    Medido na conta01 (11/12/2026 02:26): a memória dizia (220,45) e o interact
+    trouxe a posição do servidor, (198,43), com o jogo repetindo "Failed to
+    auto-path [Secret Altar(199,42)->Secret Altar(218,45)]". Daí a reserva por
+    clique só gastava tempo (~11 s em reta contra a pirâmide); a resposta é a
+    rotina voltar pela rota (`routine._voltar_ao_altar_pela_rota`).
+    """
+    return (pos is not None and NA_ROTA < distancia(pos, ULTIMO_ANTES_DO_ALTAR)
+            <= ALCANCE_DO_ROLLBACK_NO_ALTAR)
+
+
+# Quanto esperar a posição do rollback aparecer depois de o comando do altar
+# falhar. Log de 09 a 11/12/2026: nos 52 casos em que o comando falhou, os 52
+# eram rollback, e a posição recuada apareceu no log entre 2,4 e 3,2 s depois
+# (um caso em 4,6 s). Esse é o limite de cima: o log só a registrava quando a
+# reserva começava a andar, e o "Failed to auto-path" do jogo mostra que o
+# cliente já sabe a posição no próprio interact. Sai assim que ela aparece.
+TETO_DO_ROLLBACK_NO_ALTAR = 3.5
+PASSO_DO_ROLLBACK_NO_ALTAR = 0.05
+
+
+def esperar_rollback_no_altar(ctx) -> bool:
+    """True assim que a memória mostrar o rollback (`rollback_no_altar`)."""
+    from ...core import espera
+
+    if not espera.ate(lambda: rollback_no_altar(ctx.memory.position()),
+                      ctx=ctx, teto=TETO_DO_ROLLBACK_NO_ALTAR,
+                      passo=PASSO_DO_ROLLBACK_NO_ALTAR, o_que="rollback_no_altar"):
+        return False
+    ctx.log.warning("Rollback no Altar Stone: estou em %s. Sem reserva por clique; "
+                    "volto pela rota.", ctx.memory.position())
+    return True
 
 
 def tolerancia_do_altar() -> int:
@@ -220,7 +290,9 @@ POSICAO_DA_SAIDA = (81, -398)
 # < 1 para que, no espaço de coordenadas inteiras, só a célula exata passe --
 # mesma escolha dos outros dois pontos, e pelo mesmo motivo: as coordenadas de
 # tela do `cave_exit_npc` foram medidas COM o personagem em (81,-398).
-PRECISAO_NO_PONTO_DA_SAIDA = 0.7
+PRECISAO_NO_PONTO_DA_SAIDA = 2.0
+# A reserva por clique, exata: ver `PRECISAO_DA_RESERVA_NO_PATAMAR_DO_ALTAR`.
+PRECISAO_DA_RESERVA_NO_PONTO_DA_SAIDA = 0.7
 
 # Orçamento para encostar no ponto da saída. Mesmo desenho do patamar do Altar
 # Stone: o passo real é de 1 a 2 unidades e leva 1 a 2 s, e o trecho aqui é
@@ -260,26 +332,34 @@ PRECISAO_NO_PONTO_DO_VENDEDOR = 0.7
 
 
 # Da entrada da cave até o Altar Stone. Medido no jogo, waypoint por waypoint.
+#
+# ALISADA EM 31/10/2026 pela trilha (`logs/trilha/`, 137 trajetos; pedido do
+# usuário: "retas e curvas suaves, sem andar mais que o necessário"). Saíram os
+# pontos na MESMA reta dos vizinhos -- (397,64), (350,115), (227,165), (146,-38),
+# (276,48), (222,80), (128,0) -- e o "V" (322,156)+(312,178), trocado pelo
+# corte pisado (313,160)+(309,164). O outro V, (254,-44), é PAREDE e voltou.
+# (382,76)+(373,79) viraram (376,79); (162,168), nunca pisado, virou (163,167).
+# Números: `docs/decisoes/navegacao.md`.
 CAMINHO_ATE_O_ALTAR: tuple[Waypoint, ...] = _wp([
     (407, 55, "Bewitcher Cave"),
-    (397, 64, "Bewitcher Cave"),
-    (382, 76, "Bewitcher Cave"),
-    (373, 79, "Bewitcher Cave"),
+    (376, 79, "Bewitcher Cave"),
     (360, 104, "Centipede Zone"),
-    (350, 115, "Centipede Zone"),
     (338, 134, "Centipede Zone"),
     (332, 156, "Centipede Zone"),
-    (322, 156, "Centipede Zone"),
-    (312, 178, "Bewitcher Cave"),
-    (296, 164, "Bewitcher Cave"),
+    # O corte do "V" antigo, pisado na prova de 31/10/2026. y=163 é PAREDE aqui
+    # (o jogo: `Failed to auto-path [(317,158)->(300,163)]` e
+    # `[(300,167)->(296,163)]`): o clique no minimapa erra ±1 u, então os
+    # pontos ficam no MEIO do chão -- (296,165), não na borda (296,164).
+    (313, 160, "Bewitcher Cave"),
+    (309, 164, "Bewitcher Cave"),
+    (296, 165, "Bewitcher Cave"),
     (277, 164, "Bewitcher Cave"),
     (259, 164, "Bewitcher Cave"),
     (242, 164, "Bewitcher Cave"),
-    (227, 165, "Bewitcher Cave"),
     (208, 164, "Bewitcher Cave"),
     (194, 164, "Bewitcher Cave"),
     (177, 163, "Bewitcher Cave"),
-    (162, 168, "Bewitcher Cave"),
+    (163, 167, "Bewitcher Cave"),
     (143, 161, "Bewitcher Cave"),
     (132, 147, "Bewitcher Cave"),
     (120, 132, "Man-eater Tribe"),
@@ -291,15 +371,15 @@ CAMINHO_ATE_O_ALTAR: tuple[Waypoint, ...] = _wp([
     (99, 40, "Bewitcher Cave"),
     (104, 25, "Bewitcher Cave"),
     (120, 11, "Bewitcher Cave"),
-    (128, 0, "Bloodsucker Zone"),
     (132, -4, "Bloodsucker Zone"),
-    (146, -38, "Bloodsucker Zone"),
     (160, -74, "Bloodsucker Zone"),
     (170, -89, "Bewitcher Cave"),
     (188, -98, "Bewitcher Cave"),
     (204, -99, "Bewitcher Cave"),
     (224, -92, "Bewitcher Cave"),
     (231, -66, "Bewitcher Cave"),
+    # A VOLTA É OBRIGATÓRIA: (231,-66) direto para (282,-74) bate em parede
+    # (prova ao vivo de 31/10/2026, conta01 presa 90 s em (231,-66)).
     (254, -44, "Bewitcher Cave"),
     (282, -74, "Bewitcher Cave"),
     # Medido depois, para contornar a geometria antes do Skull Tomb. A reta de
@@ -314,10 +394,8 @@ CAMINHO_ATE_O_ALTAR: tuple[Waypoint, ...] = _wp([
     (344, -37, "Skull Tomb"),
     (353, 5, "Skull Tomb"),
     (311, 51, "Secret Altar"),
-    (276, 48, "Secret Altar"),
     (258, 49, "Secret Altar"),
     (258, 80, "Secret Altar"),
-    (222, 80, "Secret Altar"),
     (190, 80, "Secret Altar"),
     (188, 44, "Secret Altar"),
     (200, 46, "Secret Altar"),
@@ -331,11 +409,17 @@ CAMINHO_ATE_O_ALTAR: tuple[Waypoint, ...] = _wp([
 ])
 
 # Dentro do covil, da chegada até o boss.
+# A LINHA RETA ENTRE OS MOBS DO SECRET CEMETERY, desenhada pelo usuário (01/11/2026:
+# "essa linha reta [tem de] ser seguida à risca para nunca chamar esses mobs"). Eles
+# não andam, e quem passa no meio não os chama; PARAR ali dá tempo de chamar. Os pontos
+# antigos (156,-406) e (125,-406) saíram: o clique para (156) ia a 4 u dela e, ~0,2 s
+# depois, o da troca de waypoint vinha colado, o jogo ignorava, e o personagem parava
+# ~0,6 s em (159,-406) até o reclique: 104 de 202 trajetos. Com (158,-406) o clique que
+# cai em x~160 já está dentro da tolerância de 3 (conta, a conferir na trilha).
 CAMINHO_ATE_O_BOSS: tuple[Waypoint, ...] = _wp([
-    (183, -406, "Secret Cemetery"),
-    (156, -406, "Secret Cemetery"),
-    (156, -406, "Secret Cemetery"),   # repetido na medição; `_wp` remove
-    (125, -406, "Secret Cemetery"),
+    (184, -406, "Secret Cemetery"),
+    (158, -406, "Secret Cemetery"),
+    (132, -406, "Secret Cemetery"),
     (104, -406, "Secret Cemetery"),
 ])
 
@@ -344,11 +428,57 @@ CAMINHO_DOS_GUARDAS_AO_BOSS: tuple[Waypoint, ...] = _wp([
     (74, -406, "Secret Cemetery"),
 ])
 
+# "IR DIRETO AO BOSS" (`bc.matar_guardas` desligado): o mesmo caminho, sem a
+# parada em (104,-406), terminando no ponto do boss -- UM trajeto, montado,
+# como a rota `gunWitch` + `boss` do RaaskiBot no modo "Standard".
+CAMINHO_DIRETO_AO_BOSS: tuple[Waypoint, ...] = CAMINHO_ATE_O_BOSS + _wp([
+    (*POSICAO_DO_BOSS, "Secret Cemetery"),
+])
+
+
+def comecar_na_linha(caminho: tuple[Waypoint, ...], pos: tuple[int, int] | None) -> int:
+    """Por qual waypoint da linha começar: o primeiro à frente de quem anda para x
+    menor. Na retomada, voltar a um ponto já passado atravessaria os mobs de novo.
+
+    Waypoint a até `TOLERANCIA_DA_ROTA` em x já conta como alcançado (21/11/2026):
+    a chegada do altar é (187,-405), e mirar em (184,-406) dava um clique de 3 u
+    que mal movia o personagem -- 0,4-0,5 s parado até o reclique (trilha)."""
+    if pos is None:
+        return 0
+    return next((i for i, wp in enumerate(caminho) if wp.x < pos[0] - TOLERANCIA_DA_ROTA),
+                len(caminho) - 1)
+
 # Do boss até o NPC de saída.
 CAMINHO_DO_BOSS_A_SAIDA: tuple[Waypoint, ...] = _wp([
     (81, -398, "Secret Cemetery"),
 ])
 
+
+# A que distância de um waypoint da rota (`Navigator.seguir_rota`) ele conta
+# como alcançado e o clique vai para o próximo. UMA POR CAVE (pedido do usuário,
+# 27/10/2026); 7 é o `navegacao.TOLERANCIA_ROTA` de sempre. 5 -> 3 em 31/10/2026
+# (usuário, pela trilha): trocando de waypoint com 4-8 u ainda por andar, o jogo
+# ignorou 1,7-4,3% dos cliques (parada de ~0,7 s); com menos de 4 u, 0 de 463.
+TOLERANCIA_DA_ROTA = 3
+
+# A/B AO VIVO da tolerância acima (pedido do usuário, 31/10/2026: "testar 3, 5 e 7
+# e ver qual roda melhor"). Não vazio, troca a cada `JANELA_DO_RODIZIO` minutos do
+# relógio, a mesma para todas as contas (`core.rota.tolerancia_da_rota`); a
+# trilha grava a usada em cada trajeto (`tol`). Vazio volta a valer a constante.
+# 2ª rodada (31/10/2026, 22h): 3 x MISTA. 5 perdeu em tudo; 7 andava ~1 s mais
+# rápido no aberto mas tinha 5x mais rollback na escada, por causa dos
+# `WAYPOINTS_EXATOS` usando a base -- agora eles ficam em `TOLERANCIA_DOS_EXATOS`,
+# e "7" aqui é 7 no aberto com a escada em 3.
+# Resultado (01/11/2026, 1h30 de rodízio): a mista não ganhou -- `ate_o_altar`
+# mediana 112,8 s (n=8) contra 107,3 s do 3 (n=6). Rollback real: 0 nas duas (os
+# "saltos" contados antes eram picos de UMA leitura da posição, não rollback).
+# O 3 ficou pelo tempo; detalhe em `docs/decisoes/navegacao.md`.
+TOLERANCIAS_EM_TESTE: tuple[int, ...] = ()
+JANELA_DO_RODIZIO = 10   # minutos do relógio por tolerância (não é espera)
+
+# Grava cada coordenada dos trajetos de rota em `logs/trilha/` (`core/trilha.py`;
+# pedido do usuário, 31/10/2026). Só mede. A HH liga o mesmo nome.
+GRAVAR_TRILHA = True
 
 # Áreas onde a geometria é apertada e a tolerância de waypoint precisa ser
 # maior. O Secret Altar é uma pirâmide com escadas: encostar é o normal ali.
@@ -363,6 +493,22 @@ WAYPOINTS_PROBLEMATICOS: tuple[tuple[int, int], ...] = (
     (220, 43),     # patamar do Altar Stone
 )
 
+# Waypoints de área apertada que usam a tolerância NORMAL (31/10/2026, trilha):
+# com 8, a troca saía a 7-8 u e o jogo a ignorava -- 17 de 41 trajetos pararam
+# EM CIMA de (204,40) antes de seguir para (204,22). O personagem chega a 0 u
+# dali em todos. Vazio desliga.
+#
+# (258,80) é o topo do degrau do corredor y=80, e é o ROLLBACK histórico em
+# (259-260,69-71): com 8 a troca para (190,80) saía em (260,73), ainda no
+# degrau; o cliente andava até (193,72) e o servidor, sem caminho de (260,70)
+# até o destino (`Failed to auto-path [(260,70)->(242,71)]`, chat do jogo nas
+# runs de 31/10/2026), puxava de volta 7 s de caminho.
+WAYPOINTS_EXATOS: frozenset[tuple[int, int]] = frozenset({(204, 40), (258, 80)})
+# Fixa, independente da base da rota: A/B de 31/10/2026, com base 5 e 7 os
+# EXATOS herdavam 5/7 e voltavam os rollbacks em (200,40)/(200,30) -- 7 e 8
+# por 5 e 6 trajetos, contra 0 com 3.
+TOLERANCIA_DOS_EXATOS = 3
+
 
 # ---------------------------------------------------------------------------
 # Reconhecimento de onde o personagem está
@@ -374,7 +520,7 @@ _distancia = distancia
 
 
 def _todos_os_waypoints() -> tuple[Waypoint, ...]:
-    return (CAMINHO_ATE_O_ALTAR + CAMINHO_ATE_O_BOSS
+    return (CAMINHO_ATE_O_ALTAR + CAMINHO_DIRETO_AO_BOSS
             + CAMINHO_DOS_GUARDAS_AO_BOSS + CAMINHO_DO_BOSS_A_SAIDA
             + (Waypoint(*CHEGADA_NA_CAVE, "Bewitcher Cave"),
                Waypoint(*CHEGADA_NO_COVIL, "Secret Cemetery")))
@@ -543,6 +689,8 @@ def houve_rollback(
 
 def tolerancia_do_waypoint(wp: Waypoint, base: int, apertada: int) -> int:
     """Tolerância de chegada, maior nas áreas de geometria apertada da BC."""
+    if wp.pos in WAYPOINTS_EXATOS:
+        return min(base, TOLERANCIA_DOS_EXATOS)
     return rota.tolerancia_do_waypoint(
         wp, base, apertada,
         areas_apertadas=AREAS_APERTADAS,

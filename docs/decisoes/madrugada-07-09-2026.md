@@ -8,10 +8,10 @@ memória: nas três o bot **sabia** o que estava acontecendo e não tinha desfec
 
 | conta | modo | o que produziu | o que aconteceu |
 |---|---|---|---|
-| `creubo` | BC | 79 bosses até 07h, **0 das 08h às 12h** | jogador na frente do NPC + teto congelado |
-| `blazestpas` | APP | mobs até 02:32, **0 até 12:05** | teclas não chegavam ao cliente |
-| `gamerblazes` | APP | ~330 alvos/h a noite inteira | saudável (1 morte) |
-| `mfaustoapp069` | Fada | 686 curas | saudável |
+| `conta01` | BC | 79 bosses até 07h, **0 das 08h às 12h** | jogador na frente do NPC + teto congelado |
+| `conta08` | APP | mobs até 02:32, **0 até 12:05** | teclas não chegavam ao cliente |
+| `conta09` | APP | ~330 alvos/h a noite inteira | saudável (1 morte) |
+| `conta12` | Fada | 686 curas | saudável |
 
 Três mortes, nenhuma exceção não tratada, nenhum vazamento de memória: o volume
 de log por hora ficou estável (4,2k–6,7k linhas/h), e o crescimento das 08h em
@@ -19,7 +19,7 @@ diante foi **do laço travado**, não de degradação.
 
 ---
 
-## TRAVA 1 — a entrada da cave parou por 3 h 51 min (`creubo`)
+## TRAVA 1 — a entrada da cave parou por 3 h 51 min (`conta01`)
 
 A espera pelo diálogo do NPC tem teto adaptativo: `max(12 últimas aberturas) ×
 2`, limitado a [180, 600] ms. **A amostra só entra quando o diálogo ABRE.**
@@ -253,17 +253,68 @@ automático.
 - **Sem vazamento e sem degradação.** O volume por hora e o tempo por waypoint
   ficaram estáveis das 23h às 12h; o pico das 08h em diante é o laço travado.
 - **Sem exceção não tratada.** Zero tracebacks em 71.003 linhas.
-- **A Fada e o `gamerblazes` rodaram a noite inteira** — 686 curas, ~330 alvos
+- **A Fada e o `conta09` rodaram a noite inteira** — 686 curas, ~330 alvos
   por hora, sem intervenção.
 - **O ciclo da morte funcionou nas três mortes**: a Fada reviveu em 7 s na
   última delas. O que faltou foi não morrer.
 
 ## Ainda em aberto (medido, sem conserto)
 
-- **`creubo`, 212 relogins e 105 "Conexão interrompida"** concentrados em 07h e
+- **`conta01`, 212 relogins e 105 "Conexão interrompida"** concentrados em 07h e
   08h. É episódio de rede, não defeito do bot — mas não há backoff: o relogin
   tenta na mesma cadência a 1 ou a 100 falhas.
 - **Navegação com 163 travamentos e 150 rollbacks** ("Voltei do waypoint 55 para
   perto do 52"), todos recuperados pelo destravamento por vizinhos. Custa
   segundos por run e não impediu nada.
 - **A amostra global do teto do diálogo** — ver TRAVA 1.
+
+## A testemunha falsa da bolsa — 08/11/2026
+
+Auditoria do APP (25 h de log, 07-08/11). A conta09 ficou **56 min**
+(07/11 08:45:57 → 09:42:21) com **1.761 TABs sem resposta** e mob vivo a 2-5
+unidades, sem ESC e sem relogin. A causa do TAB mudo segue desconhecida; a
+causa de o desfecho NÃO armar foi achada:
+
+- `limpar_a_bolsa` devolvia um `int` comum também quando NÃO apertava a tecla
+  (bolsa já aberta, nada escolhido, tela cega), e o executor tratava todo
+  resultado não `None` como `bolsa_abriu()` — que zera a segunda testemunha E
+  o ESC já enviado.
+- "Inventário já estava aberto" foi **10.000 das 10.500 limpezas** das 4 contas
+  APP (tpas 2523/2651, gamer 2780/2897, bgamer 2532/2639, bofgamer 2156/2335).
+  Fora de batalha a macro não roda, então `macro_sem_efeito` também não arma.
+
+Conserto: `core/teclado_mudo.SemTestemunho` (subclasse de `int`; a HH segue
+somando a contagem) para todo caminho sem tecla, e o executor não chama
+`bolsa_abriu()` para ele.
+
+**O que NÃO resolve:** com a bolsa sempre aberta continua sem existir segunda
+testemunha fora de batalha, então o caso de 07/11 ainda não armaria o
+desfecho. Armar exige mudar a regra das duas testemunhas (ESC com o TAB como
+única prova, ou testemunha nova) — decisão do usuário, pendente.
+
+## A CAUSA do TAB mudo: o cursor parado no minimapa — 08/11/2026
+
+Reproduzido ao vivo: no A/B do TAB direto, conta08 e conta10 ficaram
+mudas às 13:40:58, as DUAS logo depois de uma caminhada da trava de posição
+com "reclique 1 (parado)" no minimapa (919,107) — a mesma assinatura da
+conta09 em 07/11 08:45:55. O quadro da conta muda mostrava o tooltip
+"WizzOfBlazes4" no minimapa: o cursor LÓGICO (último WM_MOUSEMOVE postado)
+ficou sobre o ícone do personagem. Persistia depois de reabrir o bot.
+
+Teste que discrimina (sonda `mouse`): SÓ um hover postado no meio da tela
+(512,420), sem tecla nenhuma, às 14:05:13 — o próprio bot pegou alvo às
+14:05:17, depois de 100+ TABs sem resposta. Na conta08, um TAB da sonda
+(que também posta o cursor em outro lugar ao pausar) tinha destravado igual.
+
+Conserto: `Input.right_click(repetir=False)` (todo clique de andar: trava,
+perímetro, cura, Fada, PCP, retorno) termina com `passar_o_mouse` no meio da
+tela. Interruptor `inputs.TIRAR_O_CURSOR_DO_MINIMAPA`.
+
+**Revisto em 09/11/2026:** o ponto (512,420) cai na 1ª linha da Expand Bag 1. Com
+a bolsa aberta, o tooltip do item sob o cursor (mais o de comparação) cobre as
+colunas da direita da Expand Bag 2, onde o package_courage novo cai: quadro
+`logs/package/20261108-213822-conta01.png`, e no log a rodada 1 via 1 package e a
+2 via 4 (09/11 09:53:36). O ponto passou a `coords.cursor_livre` (800,450) e o
+`package_courage` tira o cursor da bolsa ao abrir e depois de cada rodada. O
+teste de 09/11 não reproduziu o TAB mudo (alvos mudando com o cursor em 919,107);
+em (800,450) o TAB seguiu trocando de alvo. O destrave em si segue a medição de 08/11.

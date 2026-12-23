@@ -68,6 +68,42 @@ SUBPASTAS_DE_CATEGORIA = (
     "estado", "link", "botao", "janela", "npc", "combate", "item",
 )
 
+# ===========================================================================
+# VARIANTES DE FONTE -- o MESMO texto do jogo em cada aparência do Windows
+# ===========================================================================
+#
+# O jogo desenha o texto com a fonte do Windows, e com a suavização DESLIGADA
+# as letras saem com OUTRA FORMA (branca, "pixelada"), não só outro tom: o
+# modelo suavizado cai para 0,66-0,85 contra 0,80 de limiar (PC de um amigo,
+# 17-19/10/2026). Medido em 19/10 nos pares reais: binarizar (Otsu), desfocar
+# ou endurecer o modelo NÃO converte uma aparência na outra e ENCOLHE a margem
+# para o "não está na tela" -- Otsu levou a caixa do nick de 0,197 para 0,055.
+# O que funciona é o modelo de cada aparência, recortado de quadro REAL (PNG,
+# nunca JPEG) no mesmo ponto do de fábrica, para os deslocamentos valerem.
+#
+# Quem procura texto pede `TemplateLibrary.variantes(nome)` e fica com a melhor
+# nota, com o MESMO limiar. Variante que não está no disco é pulada calada.
+# Aparência nova = um recorte novo aqui; `core/fonte_do_windows.py` diz no log
+# qual aparência cada sessão usou.
+#
+# DEPENDÊNCIA CRUZADA: login (`LoginStateDetector.detect`, `conexao_aceita`) e
+# time (`TeamService._pontos`, a caixa do nick). Nasceu de três soluções
+# espalhadas para o mesmo problema (`team.MODELOS_A_MAIS` e
+# `login_states.TEMPLATES_DA_CONEXAO_ACEITA`, que vieram para cá). O nome do
+# servidor NÃO entra: ali a decisão é relativa (o nome que vence a linha,
+# `LoginStateDetector.linha_do_servidor`), não por variante.
+VARIANTES_DE_FONTE: dict[str, tuple[str, ...]] = {
+    # caixa de digitar o nick do Block (18/10/2026): 1,000 com a caixa, 0,348 sem
+    "state_block_input.png": ("state_block_input_sem_suavizar.png",),
+    # "Connection succeed." (19/10/2026): 0,833-1,000 nas 47 caixas, máx 0,686
+    "state_connection_succeed.png": ("state_connection_succeed_sem_suavizar.png",),
+    # título "Block List" (19/10/2026): o de fábrica dava 0,850 no PC sem
+    # suavização (limiar 0,80); este, 1,000 -- máx 0,464 em 248 outras telas.
+    # Com a caixa do nick POR CIMA ele ainda casa (0,835): por isso o
+    # `TeamService._abrir_lista` procura a caixa ANTES da lista.
+    "state_block_list.png": ("state_block_list_sem_suavizar.png",),
+}
+
 
 class TemplateLibrary:
     """Carrega e cacheia templates .bmp/.png de uma pasta."""
@@ -119,6 +155,17 @@ class TemplateLibrary:
             "Template %r não existe em %s nem nas subpastas de categoria. "
             "Quem o pediu segue SEM ENXERGAR o que ele identifica.",
             name, self.folder)
+
+    def variantes(self, name: str) -> list[np.ndarray]:
+        """O modelo `name` e as variantes de fonte dele que existem no disco
+        (ver `VARIANTES_DE_FONTE`). Lista vazia = nem o original existe."""
+        modelos = [self.load(name)]
+        for extra in VARIANTES_DE_FONTE.get(name, ()):
+            direto = self.folder / extra
+            if direto.exists() or any((self.folder / s / extra).exists()
+                                      for s in SUBPASTAS_DE_CATEGORIA):
+                modelos.append(self.load(extra))
+        return [m for m in modelos if m is not None]
 
     def load(self, name: str) -> np.ndarray | None:
         if name in self._cache:
@@ -251,6 +298,54 @@ def region_is_uniform(
     return float(pedaco.std()) < max_std
 
 
+# TEXTO CLARO SOBRE JANELA TRANSLÚCIDA (13/10/2026). A lista de amigos e a
+# caixa de digitar o nick deixam a cena aparecer por trás, e comparar o recorte
+# inteiro em cinza variava com o fundo: o nick que ESTAVA na Block list dava
+# semelhança de 0,29 a 0,79 (limiar 0,97) e a caixa aberta 0,774 (limiar 0,80) --
+# o bot apagava e re-adicionava em laço e abria a caixa duas vezes. O texto do
+# jogo é BRANCO e desenhado sempre igual: comparar só os pixels claros
+# tira o fundo da conta. Medido nos prints de 13/10: caixa 0,94 contra no
+# máximo 0,30 sem ela; o mesmo nick 1,0; nicks parecidos (Igni001 x Igni002) 0,80
+# (por isso a Block list mantém 0,97).
+# 200 e não 190: em 190 a borda suavizada das letras oscila e o mesmo nick
+# dava 0,845; de 200 a 220 dá 1,0 (Igni002 contra Igni001: 0,80).
+BRILHO_MINIMO_DO_TEXTO = 200
+PIXELS_MINIMOS_DE_TEXTO = 5
+
+
+def mascara_de_texto(img: np.ndarray) -> np.ndarray:
+    """Pixels de texto (claros) = 255. A MESMA regra no recorte e na tela: com
+    filtro de cor só na tela, a borda tingida do texto sumia e o mesmo nick
+    caía de 1,0 para 0,845 (medido em 13/10/2026)."""
+    cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    return (cinza >= BRILHO_MINIMO_DO_TEXTO).astype(np.uint8) * 255
+
+
+def regiao_sem_texto(frame: np.ndarray | None,
+                     region: tuple[int, int, int, int]) -> bool:
+    """A linha está vazia? Sem pixel de texto -- vale com fundo translúcido."""
+    pedaco = crop(frame, region)
+    if pedaco is None or pedaco.size == 0:
+        return False
+    return int((mascara_de_texto(pedaco) > 0).sum()) < PIXELS_MINIMOS_DE_TEXTO
+
+
+def find_texto(frame: np.ndarray, template: np.ndarray,
+               threshold: float = DEFAULT_THRESHOLD) -> tuple[int, int] | None:
+    """`find_template` comparando só a máscara de texto. Para janela
+    translúcida; devolve o CENTRO do match ou None."""
+    if frame is None or template is None:
+        return None
+    if frame.shape[0] < template.shape[0] or frame.shape[1] < template.shape[1]:
+        return None
+    resultado = cv2.matchTemplate(mascara_de_texto(frame),
+                                  mascara_de_texto(template), cv2.TM_CCOEFF_NORMED)
+    _, maximo, _, (x, y) = cv2.minMaxLoc(np.nan_to_num(resultado))
+    if maximo < threshold:
+        return None
+    return x + template.shape[1] // 2, y + template.shape[0] // 2
+
+
 class LearnedCrops:
     """Recortes que o bot aprende durante a operação.
 
@@ -350,12 +445,20 @@ class LearnedCrops:
         area = crop(frame, busca)
         if area is None or area.size == 0:
             return None
-        cinza = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY) if area.ndim == 3 else area
-        if (cinza.shape[0] < guardado.shape[0]
-                or cinza.shape[1] < guardado.shape[1]):
+        if (area.shape[0] < guardado.shape[0]
+                or area.shape[1] < guardado.shape[1]):
             return None
-        resultado = cv2.matchTemplate(cinza, guardado, cv2.TM_CCOEFF_NORMED)
-        return float(cv2.minMaxLoc(resultado)[1])
+        # SÓ O TEXTO (13/10/2026): a janela é translúcida -- ver
+        # `mascara_de_texto`. Sem texto na tela é "não parece" (0); sem texto
+        # no guardado não há o que comparar (None).
+        modelo = mascara_de_texto(guardado)
+        if int((modelo > 0).sum()) < PIXELS_MINIMOS_DE_TEXTO:
+            return None
+        alvo = mascara_de_texto(area)
+        if int((alvo > 0).sum()) < PIXELS_MINIMOS_DE_TEXTO:
+            return 0.0
+        resultado = cv2.matchTemplate(alvo, modelo, cv2.TM_CCOEFF_NORMED)
+        return float(np.nan_to_num(resultado).max())
 
 
 def find_template(
@@ -372,15 +475,18 @@ def find_template(
     if frame is None or template is None:
         return None
 
-    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    # RECORTA ANTES DE CONVERTER (S03-03): o cinza do quadro inteiro era pago
+    # para jogar quase tudo fora. O tamanho vem antes do `cvtColor` porque
+    # recorte vazio (região fora do quadro) o derrubaria.
     off_x, off_y = 0, 0
     if region:
         rx, ry, rw, rh = region
-        gray = gray[ry:ry + rh, rx:rx + rw]
+        frame = frame[ry:ry + rh, rx:rx + rw]
         off_x, off_y = rx, ry
 
-    if gray.shape[0] < template.shape[0] or gray.shape[1] < template.shape[1]:
+    if frame.shape[0] < template.shape[0] or frame.shape[1] < template.shape[1]:
         return None
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
     result = cv2.matchTemplate(gray, template, cv2.TM_CCOEFF_NORMED)
     _, max_val, _, max_loc = cv2.minMaxLoc(result)

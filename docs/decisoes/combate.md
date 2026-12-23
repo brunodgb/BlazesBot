@@ -120,7 +120,7 @@
     atacar, vai para o waypoint do boss.
   - **A flag baixou DEPOIS de a luta ter começado ⇒ o golpe PARA**, nos dois
     pontos. O bloco do golpe não olhava para `falso_desde`, então o bot batia
-    durante toda a `CONFIRMACAO_DE_SAIDA_DE_COMBATE` (1,5 s) DEPOIS de a luta
+    durante toda a `CONFIRMACAO_DE_SAIDA_DE_COMBATE` (1,5 s na época; hoje 2,5 s) DEPOIS de a luta
     acabar — que é como se convida o mob seguinte.
     **O `ja_entrou` na condição não é detalhe:** ele separa "a luta ACABOU" de "a
     luta ainda NÃO COMEÇOU". Sem ele o engajamento forçado do boss morre — lá o
@@ -157,7 +157,9 @@
 
 - **Pós-boss, antes de montar e sair, o bot usa o(s) `package_courage` pelo
   inventário.** No ramo de vitória do `_do_boss` (personagem ainda no waypoint
-  do boss, a pé), `_usar_package_courage()` abre o inventário com a tecla JÁ
+  do boss, a pé), `_usar_package_courage()` (desde 22/10/2026 só delega a
+  `usar_os_pacotes_de_coragem`, de `bot/pacote_de_coragem.py`, onde moram as
+  constantes abaixo e que o PCP também usa, só com a caixa marcada) abre o inventário com a tecla JÁ
   configurada (`keys.inventory`, mesmo valor de `KeyBinds.inventory` — sem nova
   config), procura TODOS os matches do template
   `data/templates/package_courage.png` (27×33, recortado à mão pelo usuário;
@@ -166,7 +168,16 @@
   bolsa. É um **COMPLEMENTO que nunca derruba a run**: até
   `RODADAS_DE_USO_DO_PACKAGE` (5) rodadas de busca-clique, e **para antes se
   achar 0 matches** (a confirmação de que sumiu É a própria procura seguinte sem
-  matches); se a captura vier preta/None (`frame_is_blank`) NÃO decreta sumiço —
+  matches) — **exceto na 1ª rodada** (13/10/2026): ali 0 matches pode ser a
+  bolsa ainda sendo desenhada. No PC fraco de um amigo, as runs 1-3 abriram a
+  bolsa e ~0,6 s depois concluíram "nenhum" num quadro só; a 4ª achou 2 (o da
+  3ª e o dela), e a venda das 20:51 levou 2 itens — provavelmente os pacotes
+  das runs 1 e 2 (provável, não provado). Agora a 1ª rodada pergunta com
+  capturas novas até `TETO_DA_PRIMEIRA_OLHADA_DO_PACKAGE` (1,5 s, provisório);
+  sem item mesmo assim, guarda UM quadro por sessão em `logs/package/` — a
+  outra explicação possível é a bolsa (38-43 itens numa config de 1 bolsa = 30)
+  deixar o item fora da parte visível. O log passa a dizer onde achou cada item.
+  Se a captura vier preta/None (`frame_is_blank`) NÃO decreta sumiço —
   re-tenta até `CAPTURAS_INVALIDAS_PACKAGE` (3) e então segue SEM confirmação.
   Sem tecla de inventário ou sem template → passo pulado. 100% core (a regra das
   duas interfaces não é tocada).
@@ -281,7 +292,7 @@
   - **O aviso de "bati sem ler o nome" usa flag própria**, não `sem_ler_desde`:
     mexer no relógio ali reiniciaria a carência e o bot passaria a bater de 3 em
     3 segundos — mudança de comportamento disfarçada de log.
-- **A simulação de combate** (`tests/test_virada_de_fase_nao_e_vitoria.py`; o test_combat_vigia_do_alvo.py citado aqui antes nunca entrou no git — conferido em 25/09/2026) roda
+- **A simulação de combate** (`test_virada_de_fase_nao_e_vitoria` (removido em 06/10/2026); o test_combat_vigia_do_alvo.py citado aqui antes nunca entrou no git — conferido em 25/09/2026) roda
   `atacar_ate_sair_de_combate` INTEIRO com o jogo dublado e **relógio
   determinístico começando em 10.000,0** — `0.0` é o sentinela de
   `falso_desde`, `sem_ler_desde` e `proximo_ataque`, e um relógio em zero torna
@@ -437,7 +448,7 @@ nele.** Cada um com a sua cadência.
     aperta ....... uma vez por conjuração (1,6 s + 0,6 s de margem)
     confere ...... a cada 0,1 s, e a vida SUBIR encerra a espera
 
-**Medido em simulação** (`tests/test_cura_por_skill.py`, com o cliente falso
+**Medido em simulação** (`test_cura_por_skill` (removido em 06/10/2026), com o cliente falso
 respeitando a conjuração): para levar 50% a 85% curando 15% por conjuração, o
 laço correto aperta **3 vezes**; a versão que aperta na cadência da conferência
 aperta **400**. Mesma cura, 133× menos mensagens.
@@ -543,7 +554,7 @@ Por isso `fight_boss` virou uma casca fina que baixa a bandeira na entrada e num
 fim do laço"**: o laço tem seis saídas, e a que interessa é justamente a que
 ninguém lembra — a exceção (parada pelo usuário, queda, watchdog).
 
-Travado por `tests/test_break_soul_so_na_fase_2.py`, com dente nos dois: a
+Travado por `test_break_soul_so_na_fase_2` (removido em 06/10/2026), com dente nos dois: a
 rotação antiga faz o teste da regra reprovar, e um `fight_boss` sem `finally`
 faz o teste do vazamento reprovar.
 
@@ -899,7 +910,7 @@ lugar lê vida cheia, provando que o zero vem da COR e não da geometria), e o o
 lê o AST para reprovar se o default de `tabs_ao_morrer` deixar de ser 0 ou se a
 luta do boss passar a pedir TAB.
 
-## Testes: `tests/test_fase_2_pela_tela.py`, 19 casos
+## Testes: `test_fase_2_pela_tela` (removido em 06/10/2026), 19 casos
 
 Com dente — seis defeitos injetados, seis reprovações: limiar frouxo, casamento em
 cinza, faixa virando a tela inteira, bandeira baixando no `False`, a leitura saindo
@@ -918,7 +929,7 @@ de entender que foi para a segunda fase e ele tentar usar o auto pick, daí abri
 inventário e foi para o Skull Herald para sair da cave, só não saiu pq eu desativei
 o bot e impedi."*
 
-## O log, conta `creubo`
+## O log, conta `conta01`
 
     16:38:39  Em combate (boss) depois de 0.0s esperando
     16:39:01  A flag de combate baixou em boss (22s de luta, 98 golpes).
@@ -970,7 +981,7 @@ sai de batalha."*
 Então **não** há confirmação por imagem nem por ponteiro no boss. A tentação era
 grande — o `EnemyDead.png` estava ali e o próprio usuário havia dito que o boss
 morto *"fica como naquela imagem"*. Não foi usado. O que mudou é só o bot deixar de
-ficar passivo enquanto confirma. `tests/test_virada_de_fase_nao_e_vitoria.py` fixa
+ficar passivo enquanto confirma. `test_virada_de_fase_nao_e_vitoria` (removido em 06/10/2026) fixa
 o conjunto de vitórias do laço lendo o AST, para que uma quarta forma apareça na
 suíte.
 
@@ -1134,7 +1145,7 @@ Não é rajada de TAB: cada troca paga `CARENCIA_APOS_O_TAB` (2,4 s) e
 
 ## Testes
 
-`tests/test_guardas_batem_ate_sair_de_combate.py`, seis casos — os interruptores
+`test_guardas_batem_ate_sair_de_combate` (removido em 06/10/2026), seis casos — os interruptores
 ligados, o nome estranho que não para o golpe, o Cemetery Guard que para (com ESC
 **uma** vez e nenhuma skill depois), a porta única das duas fontes, o TAB que
 passa do teto com a flag alta, e o TAB que **não** passa do teto com a flag
@@ -1646,9 +1657,18 @@ nada por esta rota.
 ### O que impede devolver lixo
 
 A varredura acha o id em qualquer lugar do heap onde aqueles 4 bytes apareçam.
-Duas conferências separam entidade de coincidência: o id tem de **bater de novo
-numa leitura direta** de `+0x8`, e o **nível** tem de estar em 1..250. Sem
-isso, um inteiro casando por acaso viraria "alvo com HP inventado".
+Três conferências separam entidade de coincidência: o id tem de **bater de novo
+numa leitura direta** de `+0x8`, o **nível** tem de estar em 1..250, e a **vida
+máxima** tem de ser a de mob (`VIDA_MAXIMA_DE_MOB`, a mesma régua do
+`alvo_atual`). Sem isso, um inteiro casando por acaso viraria "alvo com HP
+inventado".
+
+A terceira entrou em 27/09/2026 (achado A15 da auditoria). Um struct que só
+**espelha** o id, com nível plausível, passava nas duas primeiras e era
+cacheado. Em 26/09 foi o `0x2E6A5128`, com máximo 1094687775 e 38 recusas: o
+`alvo_atual` o recusava, mas o cache não limpava, e o mob real nunca mais era
+procurado enquanto vivesse. Travado em
+`test_regioes_quentes` (removido em 06/10/2026).
 
 ### O LIMITE CONHECIDO, e por que ele fica
 
@@ -1658,7 +1678,7 @@ dentro do laço de combate. Não apareceu nas 2.481 leituras, porque a semeadura
 aprende de todas as entidades do array de uma vez. Se aparecer, o sintoma é
 `alvo_atual() -> None` com o mob visivelmente vivo, e a saída é **semear de
 novo**, não alargar a varredura. Travado em
-`tests/test_regioes_quentes.py::test_regiao_onde_entidade_nunca_apareceu_NAO_e_varrida`.
+`test_regioes_quentes` (removido em 06/10/2026).
 
 ### Relogin
 
@@ -1771,7 +1791,7 @@ problema do `ADDR_MODAL` fica registrado e sem conserto.
 E os leitores antigos seguem **independentes** de propósito: se algum passasse a
 ler a bandeira, as duas fontes viravam uma, e a discordância — que foi o que
 pegou este erro — deixaria de existir. Travado em
-`tests/test_paineis_por_memoria.py::test_os_leitores_antigos_seguem_independentes`.
+`test_paineis_por_memoria` (removido em 06/10/2026).
 
 ### O que fica em aberto
 
@@ -1783,3 +1803,399 @@ de 6) — e a vtable é a mesma nos seis (`client.exe+B33CC4`), então a classe 
 discrimina.
 
 Bancada, scripts e logs: `Teste-Ponteiros/RESULTADOS.md`, seções 20 e 22 a 24.
+
+## "Nome do boss" e "Curar antes da 2ª fase" saem da aba Bewitcher Cave (06/10/2026)
+
+Pedido do usuário: *"o campo 'Nome do boss' pode remover, o curar antes da
+segunda fase também, pois na troca de fase do boss não dá tempo para curar"*.
+
+Os dois campos já não faziam nada: nenhum código lia `boss_name` (o boss é
+fixo, `bot/bc/combat.py`) nem `heal_before_second_phase` (a cura da troca de
+fase nunca era chamada). Mostrar um ajuste que não age é pior que não ter
+ajuste. Saíram da tela das três versões, do formulário, da ponte e do
+`BCConfig`; o `config.json` antigo continua carregando, porque `_filtra`
+ignora chave que o dataclass não tem.
+
+## "Ir direto ao boss" volta à tela, com prova de boss morto (24/10/2026)
+
+Pedido do usuário: checkbox por conta na aba BC; marcado, o personagem não para
+nos 4 Gun Witch, dá TAB até mirar no boss e ataca, e os Gun Witch morrem junto
+pelo AoE (wizard, tamer). É o "Standard (Straight to Boss)" do RaaskiBot, modo
+padrão em 29 dos 30 perfis dele (engenharia reversa em
+`D:\Versoes do Bot\RaaskiBot\Descobertas`, rotina `FUN_004687d0`).
+
+- **Campo:** `BCConfig.matar_guardas`, invertido na tela. Uma pergunta, um campo.
+- **Rota:** `mapa_bc.CAMINHO_DIRETO_AO_BOSS`, um trajeto montado até (80,-406)
+  (`routine._direto_ao_boss`). Sem `curar_antes_do_boss` e sem `largar_a_mira`:
+  é o tempo ganho. A navegação da BC já ignora mob com o personagem montado.
+- **Mira:** `CombateBC.fase_do_boss_direto` desmonta e dá TAB até o nome lido
+  da memória ser `Blaze Skull Marshal` (`bot/mira_por_nome.py`, promovido do
+  PCP), teto `TETO_PARA_MIRAR_NO_BOSS` = 5 s (conta do ciclo do TAB, NÃO
+  medido; o log diz quanto levou). Mirar ANTES da luta evita que o TAB Gun
+  Witch -> boss seja lido como "primeira fase morta".
+- **Vitória:** o RaaskiBot fecha com `targetId == 0` + fora de batalha, sem
+  saber quem morreu -- não copiado. Aqui: boss mirado + fase 2 vista -> vitória;
+  sem essa prova, a lista de entidades decide (boss vivo -> repete o BOSS;
+  ausente/ilegível -> aceita pela flag, como o modo normal). A lista perde
+  ~38% dos alvos (seção de 01/09 acima), então ela só pode NEGAR a vitória,
+  nunca ser exigida para concedê-la -- senão a run prenderia num boss morto.
+
+A CONFERIR NO LOG, AO VIVO: "Direto ao boss: ... em N s" (tempo do TAB),
+quantas runs fecham "com prova" e quantas "sem prova completa", e nenhuma run
+saindo da cave com o boss vivo.
+
+## A virada para a fase 2: vigia pela memória, caça só com a mira perdida (24/10/2026)
+
+Pedido do usuário: *"quando baixar de 10% a vida da primeira fase, começar a
+procurar a segunda fase: TAB, F1 e TAB algumas vezes até identificar"*.
+
+Medido antes (52 lutas, conta01, 24/10): o jogo selecionou a fase 2 sozinho nas
+52 (troca de id sem TAB); "PRIMEIRA FASE MORTA" a 41-64 s de luta (mediana
+46,5 s); fase 2 dura ~67 s. O log não tinha o HP do boss: o vão entre a fase 1
+sumir e a 2 estar na mira nunca foi medido. E a regra "no boss não se dá TAB"
+nasceu de medição (o TAB na virada perdia o boss).
+
+Decisão: `CombateBC._vigiar_a_virada` (gancho em `_proxima_skill`, porque
+`bot/combate.py` está no teto da catraca). Fase 1 abaixo de 10% -> lê a mira a
+cada 0,15 s; enquanto for a fase 1, nada muda; mira perdida por 0,5 s (vazia,
+eu, pet, Gun Witch) -> TAB, F1+TAB, TAB... até o Blaze Skull Marshal de id
+novo, teto de 4 s. Interruptor `CACAR_A_FASE_2`. Carência e teto NÃO medidos.
+
+A CONFERIR NO LOG: as linhas "VIRADA" contam a virada de cada luta (mira a
+cada troca, "fase 2 na mira +N s ... (G gestos)"). Gestos = 0 em toda luta
+significa que o jogo já resolve sozinho e a caça é inútil (mas inofensiva);
+gestos > 0 com N menor que antes é o ganho.
+
+### Revisão de 25/10/2026: 8%, só TAB, procura ativa, nenhum golpe fora do boss
+
+O log da 1ª versão (25/10, 00:16 e 00:22) mostrou que a caça nunca agiria: a
+mira fica PRESA na fase 1 congelada (HP 4 parado ~4 s) até o jogo trocar
+sozinho para a fase 2 (+6,0 s; na outra luta mira vazia em +7,1 s e fase 2 em
++7,9 s). Pedido do usuário: limiar 8%, só TAB (o F1 saiu), procurar
+ativamente, e só atacar o Blaze Skull Marshal. Agora: abaixo de 8% bate na
+fase 1 enquanto o HP cai; HP parado 1 s ou mira fora do boss -> TAB em
+sequência; mira fora do boss -> NENHUM golpe (golpe sem alvo vira mob); depois
+de cada TAB nenhum golpe até a leitura seguinte; fase 2 achada ou 10 s sem
+achar -> luta normal. Efeito colateral aceito: o TAB da fase 1 congelada para
+um Gun Witch pode acender a "fase 2" do `_registrar_troca_de_fase` uns
+segundos antes (a Break Soul entra um pouco cedo).
+
+### Medição de 25/10/2026 (conta01, 21 lutas com o TAB ativo) e a guarda do boss
+
+Tempo da fase 1 a 8% até a fase 2 na mira: mediana 4,2 s (2,0-6,0) contra
+8,6 s (69 lutas) da versão que só esperava a mira se perder -- ~4,4 s por run.
+5 de 21 desistiram aos 10 s, e as duas causas eram minhas:
+
+- 3 ARMARAM NA FASE 2 (nv51, depois da troca de id) e caçaram uma "fase 2"
+  que não existia -> agora só arma com nv50 e a fase 2 ainda não vista;
+- 2 (10:51 e 11:22) SAÍRAM DA FASE 1 VIVA (HP 1 e 3): o "HP parado 1 s"
+  contava o tempo do TAB, em que ninguém batia nela -> agora só sai dela com
+  HP 0 ou 1 s parado de pancada SEGUIDA (o relógio zera ao voltar).
+
+Regra do usuário, mesma data: *"não deve atacar ninguém além do boss, no
+waypoint do boss"*. A GUARDA DO BOSS vale na luta INTEIRA do boss (só nela):
+mira fora do Blaze Skull Marshal -> nenhum golpe, TAB até ele. O fallback
+"volto a lutar como sempre" depois de 10 s saiu (podia acertar mob); o teto
+só avisa no log e a caça continua.
+
+## Boss cego na memória: o retrato confirma a mira (27/10/2026)
+
+- **O defeito (conta01, 26/10 23:52 e 27/10 00:16, run atrás de run):** `id_do_alvo()`
+  girava por 6 ids VÁLIDOS a cada TAB e `alvo_atual()` devolvia vazio para todos,
+  boss inclusive. A guarda do boss (25/10) leu "mira em nada" e deu até 950 TAB sem
+  um golpe, com o boss de HP cheio; cada TAB ainda marcava "PRIMEIRA FASE MORTA"
+  (fase 2 falsa: Break Soul na fase 1, "vitória com prova" falsa). O mesmo id
+  `#406931589` foi lido 'Blaze Skull Marshal' minutos depois. A cegueira já existia
+  em 25/10 (8 de ~113 lutas diretas), mas antes da guarda o bot batia no que
+  estivesse na mira e ninguém notou.
+- **A causa na memória NÃO está fechada.** Quatro investigações (array, regiões
+  quentes congeladas, struct-espelho, nome vazio) foram refutadas por falta de
+  log que separasse os ramos calados de `alvo_atual`. O religar do BC NÃO recria o
+  `Memory`. Agora a linha "GUARDA DO BOSS" diz o ramo (`core/diagnostico_do_alvo`).
+- **A reserva é a do RaaskiBot:** o retrato no quadro do alvo
+  (`data/templates/npc/blaze_skull_marshal.png`, recortado do nosso quadro e
+  idêntico px a px ao `npc/Blaze Skull Marshal.bmp` deles). As duas fases têm o
+  MESMO retrato. **Medido ao vivo na cegueira de 27/10 00:19:** 1,000 com o boss
+  na mira, 0,381 com o Gun Witch; limiar 0,9 (`LIMIAR_DO_RETRATO_DO_ALVO`).
+- **Memória primeiro, mantida:** com o nome lido, a memória decide e o retrato vira
+  MEDIÇÃO (linha `RETRATO/MEDIÇÃO discordância`, uma leitura por TAB). Cega, decide
+  o retrato, em DUAS leituras com o id parado entre elas -- o quadro do alvo atrasa
+  depois do TAB e mostraria o alvo anterior.
+- **A virada tem uma regra só com a vigia ligada:** um SEGUNDO id confirmado como
+  boss (pela memória ou pelo retrato) é a fase 2. Troca de id crua não conta mais.
+- **Em aberto (decisão do usuário):** se memória E tela falharem (janela minimizada,
+  captura nula), a guarda segue sem golpe; só sai um WARNING depois de 20 TAB.
+
+## Boss morto: sem golpe e o package_courage ainda em batalha (27/10/2026)
+
+- **Pedido do usuário:** a fase 2 a HP 0 para o golpe e usa o `package_courage`
+  na hora, sem esperar a flag baixar e os 2,5 s da confirmação. A saída da cave
+  continua só DEPOIS de sair de batalha.
+- **Medido no log (26/10):** o pacote cai DIRETO na bolsa ("package_courage
+  apareceu na bolsa depois de 0.51 s") e o catador não roda, então usar antes de
+  sair de batalha não perde o item. Se ainda não caiu (devolve 0), a rotina tenta
+  de novo depois, como antes (`CombateBC.coragem_ja_usada`). **Com "catar loot
+  do chão" ligado (`usar_catador`) o pacote ESPERA:** a ordem do usuário é catar
+  antes do `package_courage`, e o catador só roda depois de sair de batalha --
+  o boss morto então só corta o golpe.
+- **A fase 1 também zera na virada** (nv50, VIRADA de 26/10 23:54:52), então
+  "boss morto" é nv51, ou a fase 2 já marcada com id diferente do primeiro boss
+  (`_fase_2_zerou`).
+- **Volta a bater só com as duas condições:** passou
+  `TETO_SEM_GOLPE_COM_O_BOSS_MORTO` (5 s, NÃO medido) ainda em batalha, E a mira,
+  que zerou com o boss, ganhou um alvo SOZINHA -- o bot não dá TAB nesse modo, então
+  alvo novo é alguém batendo. O intervalo real sai das linhas "BOSS MORTO" e "A
+  flag de combate baixou em boss".
+
+## A saída de batalha leva 2,5 s de propósito -- e agora a piscada é medida (27/10/2026)
+
+Pedido do usuário: perceber a saída de batalha em milissegundos, em todo lugar.
+Medido: a leitura da flag já é imediata (laço de 0,05-0,16 s); 96-98% do
+atraso é a janela `CONFIRMACAO_DE_SAIDA_DE_COMBATE` = 2,5 s (baixou ->
+confirmado 2,52-2,55 s em 3 lutas de boss de 27/10). Ela existe porque a flag
+PISCA entre mobs: nos guardas Purple/Dupla 21% das baixadas religam antes de
+confirmar; maior piscada medida 2,1 s; com 1,5 s a fase dos guardas acabava no
+primeiro mob. O mesmo pedido para a HH já reprovou 3 vezes
+(`alvo-o-que-esta-medido.md`). Antes desse atraso ainda há 1,2-2,0 s do
+PRÓPRIO JOGO baixando a flag depois de o alvo cair (DIAG do APP, 135 mil
+amostras) -- esse o bot não controla.
+
+O que faltava: o log não dizia QUANTO durava cada piscada. Agora cada religada
+sai como "PISCA: a flag religou em <fase> depois de X s baixa" (laço central e
+destravamento). Sem mudar decisão nenhuma. Com a distribuição por fase, a
+janela pode encolher POR FASE onde a maior piscada medida deixar folga.
+
+## Sonda do que segura a flag depois do boss morto (01/11/2026)
+
+Medido em 481 runs: do "BOSS MORTO" até "A flag de combate baixou em boss", 392
+runs levam ~9,9 s (p90 10,04) e 89 (18%) levam ~1,85 s -- bimodal, sem faixa
+intermediária; somados os 2,5 s de confirmação são ~12,4 s fixos por run. A
+causa da faixa de ~10 s nunca foi explicada. Nada mudou de comportamento: a
+sonda (`bot/bc/sonda_da_flag.py`, interruptor `SONDAR_A_FLAG_DO_BOSS_MORTO`)
+amostra a ~4 Hz (`PASSO_DA_SONDA`, PASSO) flag, alvo, vida, mana e pet, e a 1 Hz
+(`PASSO_DA_VARREDURA`, PASSO) os mobs vivos a <= 40 u, e fecha com UMA linha
+INFO `SONDA DA FLAG: ...` (quando a flag caiu, se a vida caiu, alvos vistos, mobs
+perto, o que mudou na amostra em que a flag caiu). As amostras individuais saem
+em DEBUG. Critério para encerrar: uma variável separar rápidas de lentas em >=
+85% de ~20 runs; senão registrar aqui que é regra do servidor.
+
+**Espera depois da Super Skill: 12 s viraram teto (01/11/2026).** Sonda em 34 curas
+da conta01: HP inicial ~75%; 92% em mediana 4,3 s (max 6,4); 100% em mediana 6,2 s
+(p90 7,0, max 7,4); 34 de 34 chegaram a 100%, a ~0,24 s por 1% de vida. Os 12 s
+sobravam ~5,8 s por run. `sonda_da_cura.ENCERRAR_EM_100`: chegou a 100%, segue. O
+final continua 100% e o momento da cura não muda (regra do usuário: na entrada, a
+cada run, Super Skill). Parar nos 92% daria só ~2 s a mais e entraria na cave com
+menos vida: não vale.
+
+**Resultado da sonda da flag (mesma data, 34 runs).** A flag caiu em mediana 10,0 s
+(max 10,3), com 8 de 34 em menos de 4 s. Dano recebido (2 de 34), alvo, pet, mobs
+perto e mana não separam as rápidas das lentas ("ao cair: nada mudou" em 27), então
+não há o que o bot faça para encurtar: parece temporizador do jogo.
+
+**A Super Skill CANALIZA; só ESC cancela (usuário, 01/11/2026).** Corrige o parágrafo
+acima: sair da espera aos 100% sem cancelar não rendeu nada. A SS continua em casting
+depois de encher a vida, tentar montar não a interrompe, e a montaria só sobe quando
+o casting acaba. Medido na 1ª versão (21:46): saiu da espera aos 6,3 s, "Não conseguiu
+montar em 6s", montou depois de 9 s, `PREPARAR_DENTRO` 18,4 s, pior que antes. Agora,
+saindo antes do teto com a SS, `largar_a_mira` aperta ESC. Ele só aperta com alvo
+confirmado na memória (sem alvo, o ESC abre o menu do sistema), e o alvo existe porque
+o F1 selecionou o próprio personagem. Poção e cura da fada (que só sobe a vida no fim
+do casting) não têm o que cancelar. Conferir: "Mira largada antes de cancelar o
+casting" e a montaria subindo sem "Não conseguiu montar".
+
+## 03/11/2026: a poção da entrada da cave também segue em 100%
+
+Usuário, vendo a `conta06` (tamer, cura com poção): *"ela usa 2 normalmente e na metade da ultima
+poçao ela ja esta com 100% de vida, entao nao precisa esperar o resto, pode continuar"*. A cura com
+Super Skill já saía em 100% (`sonda_da_cura`), mas o laço de poções de `curar_ao_entrar` dormia os 15 s
+inteiros: 3 poções e ~46 s em cada entrada no log de 03/11. O teto continua nos 15 s, o momento da cura
+e o mínimo de 92% não mudaram. Vale para as duas caves, porque o laço é comum. A conferir: `Sonda da
+cura (15s)` com `100% em` menos de 15 s na última poção.
+
+**Regra geral (03/11/2026, usuário):** *"qualquer cura que fizer chegar a 100% de vida ja fez o efeito que
+tinha que fazer, entao pode continuar, lembrando que SS precisa de 'ESC', poçao de HP nao precisa"*.
+Auditoria dos pontos: a entrada e o top-up usam `sonda_da_cura` (ESC só com SS); a cura entre os bosses da
+HH saía no alvo sem o ESC, e a montaria ficaria presa no casting (corrigido, sem medição ao vivo).
+
+## 03/11/2026: BC sai depois do loot e do pacote, sem esperar a flag
+
+Pedido do usuário. A flag leva ~9,9 s depois do boss morto em 392 de 481 runs, mais 2,5 s de confirmação.
+`bc/combat.SAIR_SEM_ESPERAR_A_FLAG`: fase 2 a HP 0, pacote usado e bolsa parada por 1 s encerram a luta como
+vitória; a prova é a fase 2 ter zerado (`_fase_2_zerou`). Com `usar_catador`, a luta encerra na morte do boss,
+e a rotina cata e só então usa o pacote, que só existe depois de catar (usuário). Sem pacote na bolsa e sem
+catador, espera a flag como antes. **O catador em batalha não foi testado ao vivo.** **A medir:** drop perdido por sair cedo, porque 1 s de bolsa parada não é número medido; e o
+custo de clicar a pé em batalha (a espiral do Skull Herald pode acertar mob, `393a5e7`).
+
+## 07/11/2026: a última poção da entrada sai no MÍNIMO, não em 100%
+
+Perfil das runs HH (189 curas da `conta06`, tamer): o laço de poções já parava entre poções em
+`hp >= potions.hp_pct`, mas a ÚLTIMA esperava até 100% ou os 15 s. Do cruzamento de 92% ao fim da sonda:
+p50 4,1 s, p90 6,1 s por run. `sonda_da_cura.esperar_sondando(parar_em=alvo)` sai no mínimo. **A
+confirmar:** o REGRAS-DO-JOGO só documenta movimento, clique no minimapa e ordem pendente cortando o
+efeito; se buff e montaria (que vêm PARADOS depois) não cortam, a vida segue subindo durante eles. A
+prova é a vida na linha "HH: preparo feito (HP N%)". Só a poção; a Super Skill segue em 100% com ESC. Vale para as duas caves
+(laço comum). Interruptor `sonda_da_cura.POCAO_PARA_NO_MINIMO`. A conferir: `Sonda da cura (15s)` saindo
+logo depois de `92% em`, `PREPARAR_DENTRO levou` ~4 s menor na Zezo e a vida no 1º waypoint do trecho 1.
+
+**Confirmado pelo usuário no mesmo dia:** buff e montaria (parados) NÃO cortam o efeito; só andar corta
+(REGRAS-DO-JOGO). A vida segue subindo durante buff e montaria, que passam a correr em paralelo com o fim
+da poção. Uma resposta anterior dizendo que cortavam foi corrigida pelo próprio usuário; o interruptor ficou
+desligado entre `30d230c` e a correção. Teto do risco: a vida que faltar no 1º passo (buff + montaria
+mais curtos que o resto da poção) -- é o "preparo feito (HP N%)" e a vida no 1º waypoint que dizem.
+
+## 07/11/2026: alvo parado na HH em 3 s (o mob), a mira em mim segue em 5 s
+
+Observador ao vivo + log 05-07/11. No fim do pacote o TAB da última morte às vezes pega um mob OCIOSO (fora
+da luta, 100% o tempo todo): 10:28:09 no `conta01`, Elite Play Boy, 5 s batendo sem dano, e a flag só baixou
+9,8 s depois da última morte (p50 normal 3,7 s) -- bater nele segura a flag. 85 de 477 pontos do `conta01`
+(18%) acabam assim; na `conta06` 16 de 1398. Usuário aprovou 3 s (acima do p99 de 2,8 s sem perder vida
+em mob que morreu, medição de 30/09). `alvo_parado.LIMITE_DO_MOB_NA_HH = 3.0`, passado SÓ pela HH; o PCP fica
+em 5 s (não medido lá). A MIRA EM MIM fica em 5 s: ela é normal ~3 s no fim do pacote (238 de 324 abaixo de
+5 s), e um F1+TAB ali pode puxar justamente o mob ocioso. A conferir: "Alvo parado há 3s (#id sem perder
+vida)" no log, o intervalo última morte -> flag baixa do `conta01` caindo no p90 (14,2 s) e nenhum
+aumento de mortes/poção de batalha.
+
+## 07/11/2026: a tela declara a morte quando a memória está MUDA para o alvo (exceção estreita)
+
+`SO_A_MEMORIA_DECLARA_MORTE` partia da premissa de que a memória sem resposta é um vão de UM ciclo. O log de
+05-07/11 (fase boss) reprova a premissa para ~13% dos alvos: a memória nunca acha a entidade (`ALVO #<id>`
+sem `(hp/max, nv)`), o mob morre normal na barra e o bot fica em "a tela acha que morreu, mas só a memória
+declara morte" até o TAB segurado: conta01 206 casos em 93 runs, conta06 93 em 42, p50 7,0 s cada (~11 s
+por run). Nenhum id zerado voltou a ter vida (0 em 299). Exceção em `bot/zero_na_tela.py`: barra em
+exatamente 0,0% + marcador casado + MESMO id + memória muda sem interrupção por 1,0 s (`SEGUNDOS_DE_ZERO`;
+leitura espaçada > 0,5 s recomeça). O falso positivo medido de 20/08 era com o mob VIVO a 35% de barra,
+fora desta condição. Interruptor `MORTE_PELA_TELA_COM_MEMORIA_MUDA`; vale para todo o `CombatEngine` (BC e
+HH). A conferir: "ALVO #<id> MORREU  (vida=0.0% escore=...)" no log, "TAB segurado" caindo, e os 4 bosses
+com "a memória confirmou a morte pelo nome" em toda run (o boss tem entidade; se não tiver, nada muda
+para ele, porque a trava de nome lê a memória).
+
+## 13/11/2026 - boss morto sem package_courage: mob encostado também libera a saída
+
+Log do Bob (`logBob/13-11-26 10-30`, 07:40:58): fase 2 a HP 0 provada pela
+memória, mas o `package_courage` achou 0. Sem pacote o atalho de
+`SAIR_SEM_ESPERAR_A_FLAG` não armava; Gun Witch encostado (SONDA: 6 mobs, o mais
+perto a 1,4 u) segurou a flag por 300 s, a luta "não fechou" e repetiu até a
+morte às 08:18. Regra do usuário: boss morto e Gun Witch encostado => sai.
+Agora, com a bolsa parada, mob vivo a até `bc/mob_encostado.RAIO` (6 u) também
+encerra a luta; a rotina ainda tenta o pacote antes de sair. Varredura no
+máximo 1x/s (`mob_encostado.PASSO_DA_VARREDURA`, na `Vigia`): ela custa até ~140 ms.
+
+## Boss cego morto: a guarda declara a morte e sai (Bob, 15/11/2026)
+
+**O defeito (log do Bob, conta18, BC com "Ir direto ao boss", de 12 a 15/11).**
+Sete runs ficaram presas de 30 a 33 min em F1+TAB sem golpe, sem
+package_courage e sem sair da cave. Quem encerrava era o jogo, ao tirar o
+personagem da instância. Três entradas levavam à mesma armadilha:
+1. **Boss cego** (5 de 7; a única que restava no código de 15/11). A memória
+   não tinha struct do alvo, e só o retrato reconhecia o boss. A fase 2 foi
+   confirmada pelo segundo id, mas a morte dela depende de ler `hp == 0`
+   (`_fase_2_zerou`), e cega isso nunca acontece.
+2. **Boss morto sem o pacote na bolsa.** Já corrigida em `b6b614d` (13/11),
+   com a saída quando há mob encostado.
+3. **Retorno de dentro falhou e o SITUAR mandou de volta ao BOSS.** Já
+   corrigida em 13/11, porque o ponto do boss com o boss caído vai ao SAIR.
+
+Nas três, os Gun Witch vivos seguravam a flag de combate. A luta estourava os
+300 s, a rotina a repetia no mesmo ponto, e a luta nova nascia sem saber que o
+boss tinha morrido. A GUARDA DO BOSS (25/10) recusava golpe em todo mundo e
+caçava um boss morto só com TAB.
+
+**Correção.** Com a fase 2 já confirmada NESTA luta (`_na_segunda_fase_do_boss`),
+`TABS_DA_GUARDA_PARA_AVISAR` (20) TAB seguidos sem o boss, nem pela memória
+nem pelo retrato, valem como boss morto. O caminho é o mesmo do "BOSS MORTO":
+pacote, `_sair_se_o_loot_acabou` e saída por `RequestLeaveEctype`. O
+interruptor é `bc/identidade_do_boss.BOSS_CEGO_MORTO_PELA_GUARDA`.
+Número novo não há, porque o teto é o do aviso. O `_tab_da_vigia` mudou de
+casa, de `combat.py` (no teto de 800) para o mixin `IdentidadeDoBoss`, sem
+mudança de comportamento além do item acima.
+
+**Regra do usuário (15/11/2026):** o personagem do Bob é Assassino, sem dano em
+área. O boss costuma matar os Gun Witch, mas nem sempre. Os que ficarem vivos
+são ignorados: a conta faz o que tem de fazer e sai da cave.
+
+**Risco aceito.** Se a captura de tela também falhar com a fase 2 viva (janela
+minimizada), a guarda pode declarar a morte cedo e sair com o boss vivo. Isso
+custa uma run, que já estava gasta, contra 30 min de laço. A linha "BOSS MORTO
+(cego)" no log separa os dois casos.
+
+## Covil sem boss: sai da cave em vez de repetir o BOSS (21/11/2026)
+
+**O defeito.** Casos raros -- a cave não resetou, ou o bot foi reaberto com o
+personagem no covil e o boss já morto -- deixavam a BC no waypoint do boss
+para sempre. Sem boss não há combate: espera 4 s, TAB, 10 s de rotação
+(`LIMITE_PARA_A_LUTA_COMECAR`), "a luta forçada não começou", e a rotina
+repetia o BOSS no mesmo ponto sem fim.
+
+**A regra (usuário).** Não achou o boss em ~10 s, sai da cave.
+`bc/routine._covil_sem_boss` sai quando há DUAS provas: o motivo "a luta
+forçada não começou" (TAB + 10 s de rotação sem entrar em combate) e a lista
+de entidades da memória sem o `Blaze Skull Marshal` vivo. Libera a trava do
+`_do_sair` (`_boss_derrotado`), grava `covil-sem-boss` no diário e fecha a run
+como falha só se havia run aberta (reaberto dentro da cave não conta falha
+fantasma).
+
+**Por que não só a memória.** A lista de entidades NUNCA foi medida como sinal
+de presença do boss (zero linhas no log) e o nome de algumas entidades lê lixo:
+decidir só por ela, antes da luta, sairia em toda run se ela não nomeasse o
+boss. Por isso ela só VETA (boss listado vivo mantém a repetição) e a lista
+ilegível não veta. Custo real até sair: ~14 s (4 + 10), ~19 s no "ir direto ao
+boss" (+5 s de `TETO_PARA_MIRAR_NO_BOSS`). Nenhum número novo.
+
+## O nome da entidade se lê pela capacidade, não por tentativa (13/12/2026)
+
+A regra antiga (ponteiro primeiro, inline depois, ponteiro só abaixo de 2 GB)
+errou nos dois sentidos, medido ao vivo nos 11 clientes:
+
+- **nome comprido com ponteiro acima de 2 GB** (o cliente é Large Address Aware):
+  `'Elite Black Leopard'` em `0x85c66a70` lido como `None`. Foi como o Purple
+  veio sem nome e a conta02 morreu;
+- **nome curto, inline**: os 4 primeiros caracteres viravam endereço.
+  `'xAther'` → `'later again.'`, `'Evil Centipede'` → `'rio just re'`.
+
+A regra da capacidade (`+0xD0 >= 16` = ponteiro) já era a de
+`core/lista_de_entidades.py`, a do FaustoBot.
+
+### Texto anterior do leitor, movido verbatim
+Nome de UMA entidade, tentando as duas formas de `+0xBC`.
+
+Inline em umas, PONTEIRO em outras -- o boss é do segundo tipo, e foi por
+isso que a busca por string não o encontrava.
+
+=================================================================
+O PONTEIRO VEM PRIMEIRO, E ISSO É MEDIÇÃO
+=================================================================
+
+A ordem já foi a inversa, e o nome saía ERRADO em 79% das leituras.
+Medido em 01/09/2026, 38 amostras do mesmo mob:
+
+    'Burning Deadwood'   8 vezes   (certo)
+    'o1Shaman'  '1Shaman'  30 vezes   (lixo)
+
+Os bytes explicam. `+0xBC` guarda um PONTEIRO, e logo depois dele há
+um buffer com resto de OUTRA entidade:
+
+    +0x0B8  FF FF FF FF | D8 6F 82 31 | 53 68 61 6D 61 6E 00
+                          ^ ponteiro    ^ buffer velho: "Shaman"
+
+Ler inline devolve os bytes do próprio ponteiro seguidos do buffer:
+`D8 6F 82 31` + `Shaman` = `.o.1` + `Shaman` = **'o1Shaman'**. É a
+origem de toda a família (`'X1Shaman'`, `'71Shaman'`, `'L4Shaman'`,
+`'6P4Shaman'`...): o prefixo varia porque o PONTEIRO varia.
+
+E `_parece_nome` APROVA esse lixo -- `_CARACTERES_DE_NOME` aceita
+dígito, e tem de aceitar: `Tsuki69` e `WizzOfBlazes4` são nomes de
+jogador legítimos. Então não há régua que separe os dois casos, e a
+única correção certa é a ORDEM.
+
+AS DUAS VIAS CONTINUAM NECESSÁRIAS. Na medição, ~80% dos nomes saíram
+pelo ponteiro e ~20% legitimamente inline. Tirar o ramo inline
+quebraria essas.
+
+PRECISÃO MEDIDA: 21% -> 100% (2.481 leituras, 5 baterias).
+Detalhe em `Teste-Ponteiros/RESULTADOS.md`, seções 11.3 e 13.6.
+
+POR QUE ISSO NÃO ERA COSMÉTICO: `combat.py` tem
+`USAR_PORTAO_DE_NOME = True`, e o nome alimenta `_veredito_do_alvo`
+(o portão que existe para evitar "atacando mob que não é o esperado")
+e `_e_o_alvo_proibido`. Nome errado em 79% das leituras estava
+decidindo combate.

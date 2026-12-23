@@ -99,7 +99,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-from ...core import volta_ao_ponto
+from ...core import diagnostico_fino, volta_ao_ponto
 
 # ===========================================================================
 # OS NÚMEROS
@@ -173,6 +173,7 @@ SEGUNDOS_PARA_VOLTAR_AO_PONTO = volta_ao_ponto.SEGUNDOS_PARA_CHEGAR
 # regenerar com ele batendo -- e a macro tira o personagem do sentado sozinha,
 # sem tecla nenhuma.
 SEGUNDOS_SENTADO = 30.0
+MEMORIA_DA_POCAO_VAZIA = 30 * 60.0  # usuário, 15/11/2026: sem poção, sentar direto por 30 min
 
 # Quanto esperar a flag de batalha baixar depois que a macro termina.
 #
@@ -264,7 +265,7 @@ class CuraDoApp:
         pulso_do_time: Callable[[], None] | None = None,
         # "ESTOU NESTA VIDA AGORA" -- dito à Fada de dentro da batalha, sem
         # esperar nada em troca. `None` = conta sem Fada no time. Ver `socorro`.
-        avisar_a_fada: Callable[[float], None] | None = None,
+        avisar_a_fada: Callable[[float], bool] | None = None,
     ) -> None:
         self.log = log
         self._vida_pct = vida_pct
@@ -295,6 +296,7 @@ class CuraDoApp:
 
         self.curas = 0
         self.pocoes_gastas = 0
+        self._pocao_acabou_ate = 0.0       # ver `MEMORIA_DA_POCAO_VAZIA`
         self._voltas_presas = 0
         # Último socorro em batalha. Ver `SEGUNDOS_ENTRE_SOCORROS`.
         self._ultimo_socorro_em = 0.0
@@ -360,14 +362,17 @@ class CuraDoApp:
                            "disso é o ciclo da morte.")
             return False
 
-        if vida >= self._pedir_pct():
+        # `avisar_a_fada` True = CURA CONTÍNUA do líder: pedi e sigo na macro.
+        if vida >= self._pedir_pct() or (self._avisar_a_fada and self._avisar_a_fada(vida)):
             self._voltas_presas = 0
             return False
 
         if not self._esperar_sair_de_batalha(vida):
-            # PRESO EM BATALHA COM VIDA BAIXA: era aqui que o personagem
-            # morria, voltando sem curar. Ver `SEGUNDOS_ENTRE_SOCORROS`.
-            return self.socorro(vida)
+            # PRESO EM BATALHA COM VIDA BAIXA: a poção de fora de batalha não
+            # cura em luta (`socorro` não bebe em batalha). A macro segue
+            # atacando; `_curar` bebe a poção quando `_esperar_sair_de_batalha`
+            # volta True.
+            return False
 
         self._voltas_presas = 0
         self._voltar_ao_ponto()
@@ -383,7 +388,8 @@ class CuraDoApp:
         return self._curar(vida)
 
     def socorro(self, vida: float | None = None) -> bool:
-        """Vida baixa EM BATALHA: bebe UMA poção onde estiver. Não espera nada.
+        """Vida baixa EM BATALHA: avisa a Fada e sinaliza socorro. A poção sai
+        FORA de batalha.
 
         `True` = apertei a tecla. Chamada de dois lugares, e de propósito:
 
@@ -393,6 +399,11 @@ class CuraDoApp:
             `cuidar()` roda uma vez por rotação e uma rotação chega a 23 s. Na
             terceira morte daquele dia o personagem foi de 100% a zero em 21 s
             sem UMA leitura de vida no meio.
+
+        A tecla de poção é `KeyBinds.hp_potion` -- a de FORA de batalha
+        (`cura.py:571`). Ela não cura em luta: por isso o socorro NÃO bebe em
+        batalha. O aviso à Fada (abaixo) é um sinal de vida, não uma ação de
+        cura, e vale em ambos os sentidos -- entrei no crítico, ou saí da luta.
 
         NÃO ANDA, NÃO SENTA, NÃO ESPERA O EFEITO. Andar em batalha arrasta mob,
         sentar é para regenerar (e a poção já sentou o personagem sozinha), e
@@ -425,6 +436,19 @@ class CuraDoApp:
         # priorizar -- ela pollaria uma fila que ninguém alimenta.
         if self._avisar_a_fada is not None:
             self._avisar_a_fada(vida)
+
+        # A POÇÃO DE FORA DE BATALHA NÃO CURA EM LUTA -- 03/10/2026.
+        #
+        # `KeyBinds.hp_potion` é a tecla de poção FORA de batalha, e o jogo a
+        # ignora em combate. Pressioná-la aqui dentro de batalha é só gastar
+        # item: o personagem morreu vendo a vida cair a zero enquanto o bot
+        # tentava beber uma poção que o jogo não aplicava.
+        #
+        # O aviso à Fada (acima) já saiu — ele é sinal de vida, não cura, e vale
+        # nos dois sentidos. A poção sai quando `_esperar_sair_de_batalha`
+        # volta True: ali é que `cuidar()` entra no caminho de cura real.
+        if self._em_batalha() is True:
+            return False
 
         if vida >= self._pedir_pct():
             return False
@@ -549,13 +573,18 @@ class CuraDoApp:
                     "APP: sem ponto inicial para voltar; vou curar onde estou.")
             return
 
-        fim = time.time() + SEGUNDOS_PARA_VOLTAR_AO_PONTO
-        while time.time() < fim and self._continuar():
-            distancia = self._distancia_da_base()
-            if distancia is not None and distancia <= 1.0:
-                self.log.info("APP: cheguei no ponto inicial; vou me curar.")
-                return
-            self._passo()
+        # CONFERE E REPETE O CLIQUE PERDIDO (18/10/2026): em 18/10 14:57 o
+        # clique daqui não foi obedecido e a conta01 andou de 7 para 28 em 5 s,
+        # com esta espera vendo a distância subir sem fazer nada. A mecânica é
+        # a mesma da trava e do perímetro (`volta_ao_ponto.esperar_chegar`).
+        if volta_ao_ponto.esperar_chegar(
+                self._distancia_da_base, self._voltar_para_base,
+                SEGUNDOS_PARA_VOLTAR_AO_PONTO, PASSO_DA_PERGUNTA,
+                continuar=self._continuar,
+                anotar=lambda m: diagnostico_fino.anotar(self.log, "%s", m),
+                a_cada_passo=self._pulso_do_time or (lambda: None)):
+            self.log.info("APP: cheguei no ponto inicial; vou me curar.")
+            return
 
         distancia = self._distancia_da_base()
         self.log.info(
@@ -577,9 +606,9 @@ class CuraDoApp:
         porque a leitura vive num `lambda`.
         """
         tecla = (self._tecla_de_pocao() or "").strip()
-        if tecla:
+        if tecla and time.time() >= self._pocao_acabou_ate:
             return self._curar_com_pocao(tecla, vida_inicial)
-        return self._curar_sentado(vida_inicial)
+        return self._curar_sentado(vida_inicial, ja_avisou=bool(tecla))
 
     def _curar_com_pocao(self, tecla: str, vida_inicial: float) -> bool:
         """Bebe até 90%, no máximo `MAXIMO_DE_POCOES`."""
@@ -607,7 +636,8 @@ class CuraDoApp:
                 self.log.warning(
                     "APP: apertei a tecla de poção e o personagem NÃO sentou — "
                     "provavelmente acabaram as poções. Vou me curar sentado, "
-                    "que é o que sobra para não morrer.")
+                    "que é o que sobra para não morrer; tento a poção de novo em 30 min.")
+                self._pocao_acabou_ate = time.time() + MEMORIA_DA_POCAO_VAZIA
                 return self._curar_sentado(
                     self._vida_pct() or vida_inicial, ja_avisou=True)
 
@@ -624,6 +654,8 @@ class CuraDoApp:
                               vida, gastas)
                 return True
 
+        if not self._continuar():         # parada imediata, 08/11/2026
+            return True
         self.log.warning(
             "APP: gastei %s poção(ões) e a vida parou em %s%%, abaixo dos "
             "%.0f%%. Poção provavelmente fraca demais para o dano que o "

@@ -49,7 +49,7 @@ A correção melhora três coisas de uma vez:
    construção".
 2. **Critério de parada observável.** "O botão sumiu" é a definição de "pegou
    tudo", e é o próprio jogo dizendo. Não depende de `ADDR_LOOT_WINDOW`, que é
-   mais um endereço herdado do GhostBot na versão 6139 do cliente e que **nunca
+   mais um endereço herdado do GhostBot na versão antiga do cliente e que **nunca
    foi confirmado aqui**.
 3. **Independência de resolução e de janela.** A coordenada fixa envelhece; o
    template é procurado onde quer que ele esteja.
@@ -79,7 +79,48 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-__all__ = ["RAIOS_DO_ANEL", "Resultado", "catar"]
+from .vision import find_template, frame_is_blank
+
+__all__ = [
+    "LIMIAR_DO_PICK_UP_ALL",
+    "RAIOS_DO_ANEL",
+    "TEMPLATE_PICK_UP_ALL",
+    "Resultado",
+    "achar_pick_up_all",
+    "catar",
+]
+
+# =========================================================================
+# O BOTÃO "PICK UP ALL" -- DEPENDÊNCIA CRUZADA (promovido em 30/09/2026)
+# =========================================================================
+#
+# Estava duplicado em `bot/bc/routine.py` e `bot/hh/routine.py` (T3-05 da
+# auditoria), e as cópias já tinham divergido: a da HH não descartava quadro
+# preto. O botão é do JOGO, não da cave -- por isso mora aqui. Quem usa: o
+# `_onde_esta_o_pick_up_all` das duas rotinas. NÃO subiu, e por quê: a CAPTURA
+# (cada rotina captura e decide o que fazer com quadro vazio -- o BC só pontua
+# o `ADDR_LOOT_WINDOW` com quadro de verdade) e o aviso de template ausente.
+#
+# É ELE, E SÓ ELE, que autoriza o clique esquerdo do catador: esquerdo na cena
+# 3D faz o personagem ANDAR. Sem botão na tela, não há clique.
+TEMPLATE_PICK_UP_ALL = "btn_pick_up_all.png"
+
+# 0.85 e não 0.90: é um botão de UI com texto, e o fundo atrás dele muda com a
+# cena. Falso NEGATIVO só faz o catador desistir; falso POSITIVO faria um clique
+# esquerdo cair na cena 3D, então na dúvida o limiar erra para menos.
+LIMIAR_DO_PICK_UP_ALL = 0.85
+
+
+def achar_pick_up_all(templates, quadro) -> tuple[int, int] | None:
+    """Centro do botão "Pick up all" neste quadro, ou `None`.
+
+    `None` também para quadro vazio/preto e template ausente: sem prova de
+    botão na tela, não há clique.
+    """
+    template = templates.load(TEMPLATE_PICK_UP_ALL)
+    if template is None or quadro is None or frame_is_blank(quadro):
+        return None
+    return find_template(quadro, template, threshold=LIMIAR_DO_PICK_UP_ALL)
 
 Ponto = tuple[int, int]
 
@@ -123,6 +164,8 @@ ESPERA_APOS_PEGAR = 4.0
 # problema que ela evita.
 TETO_DE_CLIQUES = 10
 
+MOTIVO_INTERROMPIDO = "interrompido antes de terminar os cliques"
+
 
 @dataclass(frozen=True, slots=True)
 class Resultado:
@@ -140,15 +183,16 @@ class Resultado:
         return f"nada recolhido: {self.motivo}"
 
 
-def _pontos_do_anel(centro: Ponto) -> list[Ponto]:
+def _pontos_do_anel(centro: Ponto, escala: float = 1.0) -> list[Ponto]:
     """Os pontos do anel, do mais perto para o mais longe.
 
     Ordem importa: o cadáver costuma cair perto do centro, então começar pelo
     raio menor faz o caso comum sair no primeiro ou segundo clique.
+    `escala`: o anel é cena 3D e cresce com a altura da tela (13/10/2026).
     """
     x, y = centro
     pontos: list[Ponto] = []
-    for raio in RAIOS_DO_ANEL:
+    for raio in (round(r * escala) for r in RAIOS_DO_ANEL):
         pontos += [(x + raio, y), (x - raio, y), (x, y + raio), (x, y - raio)]
     return pontos
 
@@ -161,19 +205,32 @@ def catar(
     clicar_esquerdo: Callable[[Ponto], None],
     esperar: Callable[[float], None],
     log,
+    escala: float = 1.0,
+    pontos: list[Ponto] | None = None,
+    pode_clicar: Callable[[], bool] | None = None,
 ) -> Resultado:
     """Recolhe o loot do chão. Não levanta -- devolve o que aconteceu.
 
     `localizar_botao()` procura o "Pick up all" na tela e devolve onde ele está,
     ou `None`. É ele, e só ele, que autoriza um clique esquerdo.
+
+    `pontos` troca o anel por outra lista de cliques (a grade da HH,
+    `core/loot_do_boss.py`). Sem ele, o anel de sempre.
+
+    `pode_clicar` é perguntado antes de cada clique direito: clique direito em
+    mob vivo dá um ataque básico nele (usuário, 02/11/2026). `False` encerra com
+    `MOTIVO_INTERROMPIDO`, e quem chama decide o que fazer.
     """
+    pontos = pontos or _pontos_do_anel(ponto_do_loot, escala)
     # O botão pode já estar na tela -- o auto-pick de um companheiro, um clique
     # anterior, ou o próprio jogo. Procurar antes economiza o anel inteiro.
     if localizar_botao() is not None:
         log.info("Catador: o botão de recolher já estava na tela")
         return _pegar(localizar_botao, clicar_esquerdo, esperar, log, cliques=0)
 
-    for numero, ponto in enumerate(_pontos_do_anel(ponto_do_loot), start=1):
+    for numero, ponto in enumerate(pontos, start=1):
+        if pode_clicar is not None and not pode_clicar():
+            return Resultado(False, numero - 1, 0, MOTIVO_INTERROMPIDO)
         clicar_direito(ponto)
         esperar(ESPERA_ENTRE_CLIQUES)
         if localizar_botao() is not None:
@@ -182,7 +239,7 @@ def catar(
             return _pegar(localizar_botao, clicar_esquerdo, esperar, log,
                           cliques=numero)
 
-    return Resultado(False, len(_pontos_do_anel(ponto_do_loot)), 0,
+    return Resultado(False, len(pontos), 0,
                      "nenhum dos cliques fez o botão de recolher aparecer")
 
 

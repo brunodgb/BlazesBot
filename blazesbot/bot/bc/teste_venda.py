@@ -25,7 +25,8 @@ apagar este módulo e os blocos marcados TEMPORÁRIO que o citam:
 
     blazesbot/web_app.py         -- `_App.testar_venda`, `_App.cancelar_teste_venda`
                                     e os dois métodos correspondentes na `Api`
-    web/main.js / web/index.html -- o botão `#btn-testar-venda`
+    web/src (TabDiagnostico.vue + `testarVenda` no useBot.js) -- o cartão
+                                    "Testar venda" da aba Diagnóstico
 """
 from __future__ import annotations
 

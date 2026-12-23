@@ -11,13 +11,13 @@
 .EXAMPLE
     .\test-web.ps1                    # Inicia tudo
     .\test-web.ps1 -Build             # Faz build antes (npm run build)
-    .\test-web.ps1 -Dist              # Abre dist/index.html em vez do dev server
+    .\test-web.ps1 -Dist              # Abre dist/v3.html em vez do dev server
     .\test-web.ps1 -Stop              # Para o Chrome/CDP
 #>
 
 param(
     [switch]$Build,       # Faz npm run build antes
-    [switch]$Dist,        # Usa dist/index.html (file://) em vez de dev server
+    [switch]$Dist,        # Usa dist/v3.html (file://) em vez de dev server
     [switch]$Stop,        # Para o Chrome/CDP
     [switch]$NoSnapshot,  # Não tira snapshot inicial
     [switch]$NoWait       # Não espera ENTER (para uso em npm scripts/CI)
@@ -29,8 +29,8 @@ $ProjectRoot = "D:\Versoes do Bot\BlazesBot22 - Copia"
 $ChromeExe = "C:\Users\bruno\.agent-browser\browsers\chrome-152.0.7977.42\chrome.exe"
 $ChromeProfile = "C:\temp\chrome-profile-blazesbot"
 $CDPPort = 9222
-$DevServerUrl = "http://localhost:5173"
-$DistUrl = "file:///" + ($ProjectRoot.Replace("\", "/")) + "/dist/index.html"
+$DevServerUrl = "http://localhost:5173/v3.html"
+$DistUrl = "file:///" + ($ProjectRoot.Replace("\", "/")) + "/dist/v3.html"
 
 function Test-CDPReady {
     # Usa curl.exe (mais confiável que Invoke-WebRequest no PowerShell)
@@ -154,8 +154,8 @@ function Show-Help {
     Write-Host "  # Screenshot anotado pagina inteira"
     Write-Host "  agent-browser --cdp 9222 screenshot --full --annotate"
     Write-Host ""
-    Write-Host "  # Preencher campo Client.bat"
-    Write-Host "  agent-browser --cdp 9222 fill @e23 \"C:\path\Client.bat\""
+    Write-Host "  # Preencher campo Pasta do Talisman Online"
+    Write-Host "  agent-browser --cdp 9222 fill @e23 \"C:\path\TalismanOnline\""
     Write-Host ""
     Write-Host "  # Ver logs do console"
     Write-Host "  agent-browser --cdp 9222 console"

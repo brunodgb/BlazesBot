@@ -173,7 +173,8 @@ Dois cliques → **Sim** na permissão. Abre a janela com abas.
 
 ### Seção **Cliente**
 
-- **Caminho do Client.bat** → "Procurar…" e aponte para o seu `Client.bat`
+- **Pasta do Talisman Online** → "Procurar…" e aponte para a pasta do jogo
+  (a que tem o `client.exe`; o bot abre o jogo sozinho, sem o `Client.bat`)
 - **Resolução** → deixe `1024x768`, e **coloque o jogo nessa resolução**
   (`System > Graphics > Screen Size` dentro do jogo)
 - **Contas simultâneas** → comece com **1**
@@ -228,7 +229,7 @@ controle num ponto seguro, entre estados, nunca no meio de uma ação.
 No log você vê a confirmação:
 
 ```
-[gamerblazes] BC farm LIGADO em tempo real
+[conta09] BC farm LIGADO em tempo real
 ```
 
 Isso permite, por exemplo, deixar quatro contas online e ir ligando o farm de
@@ -244,9 +245,16 @@ seu personagem e transcreva.
 - **Montaria** → `0`
 - **Invocar pet** → obrigatório: `9`
 - **Buffs** → `7,8` (aplicados depois de cada login)
-- **Sentar** → usada para regenerar vida
-- **Próximo alvo** → normalmente `TAB`
-- **Inventário** → normalmente `B`
+
+Sentar, Selecionar a si mesmo, Seguir, Próximo alvo, Inventário, Lista de
+amigos, Página 1 da barra e Esconder jogadores **não ficam mais aqui**. O bot
+lê essas teclas do próprio jogo (System > Keys Setting) toda vez que a conta
+entra no mundo, no login e no relogin. Para trocar uma delas, troque no jogo; o
+bot percebe sem relogar, na próxima saída da cave (BC, HH, Hollow, PCP) ou na
+próxima limpeza da bolsa (APP). Se o jogo só tiver tecla com SHIFT, CTRL ou ALT
+para uma dessas funções, o bot fica sem ela e avisa no log. Nessa mesma hora o
+bot também tira do jogo a tecla de trocar o modo PK e as das páginas 2 e 3 da
+barra de atalhos, e só salva se mudou alguma coisa.
 
 Aceita `1`–`9`, `A`–`Z`, `F1`–`F12`, `NUM0`–`NUM9`, `TAB`, `SPACE`, `ENTER`.
 
@@ -347,7 +355,7 @@ acumula tentativas na conta.
       OK: janela localizada (hwnd 1247832)
 [3/4] Executando o login…
       Tela detectada: tela de login
-      Preenchendo credenciais de 'blazesgamer' (tentativa 1)
+      Preenchendo credenciais de 'conta10' (tentativa 1)
       Tela detectada: lista de servidores
       Selecionando servidor 'Light in the Darkness'
       Tela detectada: fila de login
@@ -562,6 +570,15 @@ Por isso o número funciona como "vender a cada N runs de farm".
 > da bolsa"** aparece desmarcado e apagado. A proteção dos primeiros slots
 > continua igual, só o gatilho da ida à cidade mudou.
 
+### Entrar em cave
+
+Serve para pôr um ou mais personagens dentro de uma cave sem rodar o bot.
+
+1. Abra o jogo nos personagens que quer pôr na cave.
+2. À esquerda ficam todos os personagens, pelo nick, nos mesmos grupos e na mesma ordem da aba Contas, com a função e o lugar onde estão (clique no nome do grupo para marcar o grupo todo); à direita, as caves. Marque os personagens e escolha a cave. Quem está com o jogo fechado aparece apagado.
+3. Clique em **Entrar**. Se o NPC da porta estiver perto, o bot fala com ele; se você já falou com ele, o pedido sai do mesmo jeito.
+4. Cada personagem mostra o andamento: *Entrando…*, *Dentro da cave*, *Parado* ou *Não entrou* (só se o jogo recusar o comando). Ele tenta sem parar até entrar; se a cave estiver cheia, espera a vaga. Ao entrar, o bot para sozinho naquele personagem. As tentativas aparecem na aba **Log ao vivo**, na conta de cada personagem (pedidos por segundo, tentativas e o momento em que entrou). **Parar** interrompe todos.
+
 ### Poção de HP não é comprada pelo bot
 
 Isso é deliberado. Poções têm **níveis**, e cada cidade vende só até um certo
@@ -704,8 +721,9 @@ editor de cada conta.
 | Onde | O que |
 |---|---|
 | **Contas** | lista de contas: login, senha, posição, servidor, BC Farm, Editar |
-| **Cliente** | caminho do Client.bat, resolução, contas simultâneas, grade de venda |
+| **Cliente** | pasta do Talisman Online, resolução, contas simultâneas, grade de venda |
 | **Estatísticas de BC** | filtro por personagem + runs/sucesso/falhas/tempos de hoje + última run + sessão |
+| **Entrar em cave** | põe um ou mais personagens numa cave, sem rodar o bot |
 | **Log** | tudo que o bot está fazendo |
 | **Editar** (por conta) | classe, montaria, teclas, combate, poções, rota, venda |
 
@@ -795,7 +813,7 @@ mesmo com o bot rodando — não existe botão de salvar.
 | Seção | O que tem |
 |---|---|
 | **Contas** | login, senha, posição, servidor e a caixa **BC Farm** |
-| **Cliente** | caminho do Client.bat, resolução, contas simultâneas, montaria |
+| **Cliente** | pasta do Talisman Online, resolução, contas simultâneas, montaria |
 | **Teclas** | skills, utilidades e poções — inclusive as **de batalha** |
 | **Combate** | boss, intervalo entre skills, AoE, cura na segunda fase |
 | **Poções** | limiares em barras coloridas, normais e de batalha |
@@ -813,6 +831,15 @@ desperdiça um item caro, e o inverso pode simplesmente não funcionar.
 
 Cada uma tem seu próprio limiar na seção **Poções**.
 
+### Cura entre os bosses (aba HH)
+
+Na HH o bot não se cura em combate. Depois de cada boss — menos o último, que
+já sai da cave —, com a luta acabada e antes de montar, ele confere a vida:
+abaixo de **"Curar quando abaixo de"** (padrão 30%), cura até **"Curar até"**
+(padrão 80%), usando Super Skill, skill de cura e por último poção. `0` no
+primeiro campo desliga. A cura da entrada da cave continua sendo a da aba do
+personagem.
+
 ### Rota padrão ou segura
 
 - **Padrão** — vai direto ao boss, sem atacar nenhum mob do caminho. Bem mais
@@ -829,13 +856,24 @@ menos uma run registrada hoje ou na sessão, já com a de mais runs selecionada;
 trocar a seleção atualiza os cartões na hora. Contas que nunca rodaram não
 aparecem.
 
-Os cartões de cima mostram, para a personagem escolhida:
+No topo correm três cronômetros da run em andamento: **Preparação** (da
+entrada confirmada até montar para andar — cura, buffs, pet, comida; congela
+verde quando a run começa), **Tempo total** e **Tempo até o boss**. O preparo
+fica FORA do tempo total da run.
+
+Antes deles, o **Tempo rodando (hoje)**: todo o tempo com uma cave ligada (BC,
+HH, PCP…) e o personagem no jogo, dentro e fora da cave — venda, porta e morte
+contam; offline não. Ele não zera entre runs, é gravado a cada minuto e entra no
+histórico de dias anteriores, na coluna **Tempo rodando**.
+
+Os cartões de baixo mostram, para a personagem escolhida:
 - **Hoje** (persistido, sobrevive ao fechar o bot): runs, sucesso, falhas,
-  taxa de sucesso, tempo médio e o total de tempo das runs.
+  taxa de sucesso, tempo médio, o total de tempo das runs e o total de
+  preparação.
 - **Última run**: o tempo até o boss da última run do dia é persistido a cada
   run nova (só o da última, substituído a cada uma) e sobrevive ao fechar o
   bot; o total dessa run vem da sessão.
-- **Sessão**: runs desta execução e o resultado ok/falhas.
+- **Sessão**: runs desta execução e o placar Sucessos/Falhas (com a barra da proporção).
 
 A tabela de baixo traz os **dias anteriores** dessa mesma personagem, para
 comparar o progresso do dia atual com os da semana.
@@ -1123,6 +1161,33 @@ de fila for diferente, me avise que eu ajusto o template.
 
 ---
 
+## Atualizar o BlazesBot dos amigos (`22-PUBLICAR-ATUALIZACAO.bat`)
+
+**Preparação, uma vez só:**
+
+```
+winget install GitHub.cli
+gh auth login
+gh repo create brunodgb/BlazesBot-releases --public --add-readme
+```
+
+**Para publicar:** rode `22-PUBLICAR-ATUALIZACAO.bat`. Ele gera o `.exe` e
+publica no GitHub. Terminou sem erro, a versão já está no ar.
+
+**Do lado do amigo:** ao abrir, e a cada 5 minutos, o BlazesBot confere se há
+versão nova. Havendo, aparece uma **faixa verde** abaixo da barra de cima, que
+fica até ele clicar em **Atualizar agora** ou **Atualizar depois**, com o bot
+rodando normalmente. "Depois" esconde a faixa até ele reabrir o BlazesBot; o botão verde
+na barra continua lá. Atualizar para as contas, baixa, troca os arquivos e
+reabre o BlazesBot sozinho. As
+contas, as configurações e os logs dele ficam, e nada baixado sobra no
+computador. Se algo falhar, o motivo fica em `logs\atualizacao.txt`.
+
+O `21-GERAR-EXE.bat` sozinho continua só gerando o ZIP, sem publicar. A
+primeira versão com o botão ainda vai ao amigo pelo ZIP.
+
+---
+
 ## Onde ficam os arquivos
 
 | Caminho | O que é |
@@ -1130,7 +1195,7 @@ de fila for diferente, me avise que eu ajusto o template.
 | `data\config.json` | sua configuração (senhas cifradas) |
 | `data\templates\` | imagens de referência |
 | `logs\blazesbot.log` | histórico completo — é isto que você me manda |
-| `.venv\` | o Python isolado. Não mexa |
+| `.venv-py315\` | o Python isolado (3.15). Não mexa |
 
 **Não compartilhe o `config.json`.** As senhas são cifradas com uma chave da
 sua conta do Windows, então o arquivo não funcionaria na máquina de outra

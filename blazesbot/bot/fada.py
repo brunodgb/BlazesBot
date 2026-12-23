@@ -70,7 +70,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import fada_ociosa, fada_reviver
+from . import fada_ociosa, fada_reviver, fada_sem_parar
 
 # Cadência do laço da Fada quando não há nada a fazer.
 #
@@ -315,7 +315,8 @@ class FadaDoTime:
                 if self._atender_convite is not None:
                     self._atender_convite()
 
-                if not self._uma_volta():
+                morta = fada_reviver.minha_morte(self)   # None = viva
+                if not (self._uma_volta() if morta is None else morta):
                     return
                 if not self._dormir(PASSO_DA_FADA):
                     return
@@ -371,21 +372,22 @@ class FadaDoTime:
         fila = self._critico_primeiro(fila)
         self._esquecer_quem_saiu_da_fila(fila)
 
-        # A AUTO-CURA VEM ANTES DA FILA. Fada morta não cura ninguém, e ela é a
-        # única do time que não tem quem a cure.
+        # A AUTO-CURA VEM ANTES DA FILA, MENOS DE UM CRÍTICO (usuário, 15/11/2026:
+        # *"fora de batalha, atende o crítico primeiro"*; em batalha é `_me_defender`).
         minha_vida = self._vida_pct()
-        if minha_vida is not None and minha_vida <= self._pedir_pct():
+        if (minha_vida is not None and minha_vida <= self._pedir_pct()
+                and not self._ha_critico(fila)):
             return self._curar_a_mim_mesma(minha_vida)
 
-        # OS MORTOS -- fila separada, e a ordem entre as duas é decisão do
-        # usuário: a cura vem primeiro, EXCETO para quem já está caído há mais
-        # de `SEGUNDOS_DE_MORTO_PARA_FURAR_A_FILA`. O porquê está no cabeçalho
-        # de `fada_reviver.py`.
-        mortos = [x for x in self.mural.fila_de_reviver(self._membros_do_time())
-                  if x != self.meu_login]
+        # OS MORTOS -- fila separada: a cura vem primeiro, EXCETO para quem está
+        # caído há mais de `SEGUNDOS_DE_MORTO_PARA_FURAR_A_FILA` (`fada_reviver.py`).
+        # Quem não dá para reviver agora (fora do painel) vai para o fim da fila.
+        mortos = sorted((x for x in self.mural.fila_de_reviver(self._membros_do_time())
+                         if x != self.meu_login),
+                        key=lambda m: not fada_reviver.da_para_reviver(self, m))
         urgente = next((m for m in mortos
                         if self.mural.morto_ha_muito_tempo(m)), None)
-        if urgente is not None:
+        if urgente is not None and fada_reviver.da_para_reviver(self, urgente):
             return fada_reviver.reviver(self, urgente)
 
         if not fila:
@@ -410,13 +412,13 @@ class FadaDoTime:
         # cura -- e como a Fada continua batendo, eles esperariam para sempre
         # achando que há Fada disponível. A ordem de chegada é respeitada: só
         # se pula quem não dá para atender NESTE instante.
-        for login_vitima in fila:
+        for login_vitima in fada_sem_parar.fila(self, fila):   # cura contínua
             atendido, seguir = self._atender(login_vitima)
             if not seguir:
                 return False
             if atendido:
                 return True
-        return True
+        return fada_ociosa.sentar_e_esperar(self, ESPERA_DEPOIS_DE_ERRAR)  # ninguém atendível
 
     # -- a emergência ------------------------------------------------------
 
@@ -442,38 +444,42 @@ class FadaDoTime:
         caminho óbvio, mas o `hp` que ela devolve parece ser o MÁXIMO e não a
         vida atual (ver `core/memory.py`) -- ordenar por ele seria ordenar pelo
         número errado. Quem sabe a vida de cada conta é ela mesma, e é ela que
-        publica (`mural.pedir_cura`).
-
-        EM BATALHA ISTO NÃO ACONTECE: lá ela cuida de si e não chega aqui.
+        publica (`mural.pedir_cura`). Fora de batalha: lá ela cuida de si.
         """
         if len(fila) < 2:
             return fila
         limiar = self._hp_critico()
-
-        def esta_critico(login: str) -> bool:
-            vida = self.mural.pedido_de(login)
-            return vida is not None and vida <= limiar
-
-        criticos = [x for x in fila if esta_critico(x)]
+        criticos = [x for x in fila if self._ha_critico([x])]
         if not criticos or len(criticos) == len(fila):
+            self._criticos_avisados = None   # a próxima emergência avisa de novo
             return fila
-        self.emergencias += 1
-        self.log.warning("FADA: %s abaixo de %.0f%% — passa na frente da fila.",
-                         ", ".join(criticos), limiar)
+        if criticos != getattr(self, "_criticos_avisados", None):   # 1 aviso por troca:
+            self._criticos_avisados = criticos   # eram ~10/s com o crítico fora de alcance
+            self.emergencias += 1
+            self.log.warning("FADA: %s abaixo de %.0f%% — passa na frente da fila.",
+                             ", ".join(criticos), limiar)
         return criticos + [x for x in fila if x not in criticos]
+
+    def _ha_critico(self, fila: list[str]) -> bool:
+        """Alguém da fila com o pedido em ou abaixo do limiar crítico?"""
+        limiar = self._hp_critico()
+        return any((v := self.mural.pedido_de(x)) is not None and v <= limiar
+                   for x in fila if x != self.meu_login)
 
     def _me_defender(self) -> bool:
         """Em batalha: seleciona a si mesma e cura até sair. `False` = parar.
 
-        NÃO OLHA A PRÓPRIA VIDA para decidir se começa -- em batalha ela cura e
-        pronto. O gatilho de porcentagem existe para decidir quando VALE A PENA
-        parar a macro; aqui a macro nem está rodando, e o custo de uma cura a
-        mais é uma tecla.
+        VIDA CHEIA, NÃO CURA (usuário, 27/11/2026): espera a vida CAIR para voltar
+        a apertar. Sem leitura (`None`) cura -- "não sei" não pode deixá-la morrer.
+        A seleção e a vigília seguem; só a tecla de cura é poupada.
 
         Ela sai no instante em que a batalha acaba: quem termina isto é o time
         matando o que está batendo nela.
         """
-        fada_ociosa.levantar(self)
+        # SÓ A CONTABILIDADE, NENHUMA TECLA (S12-03 da auditoria, 30/09/2026):
+        # isto era `levantar`, que apertava a tecla de sentar -- contra a regra
+        # "o bot SÓ SENTA" (docs/INVARIANTES.md). E VAI AO SPOT antes de se curar.
+        fada_ociosa.sair_para_me_curar(self)
         self._auto_selecionar()
         # TETO, e ele não é sobre desistir: é sobre DEVOLVER O CONTROLE ao laço
         # principal de tempos em tempos. Sem ele, uma batalha que não acaba (ou
@@ -489,7 +495,8 @@ class FadaDoTime:
                 self.log.info("FADA: saí da batalha — volto para a fila de cura.")
                 self._em_briga = False
                 return True
-            self._apertar_cura()
+            if (vida := self._vida_pct()) is None or vida < 100.0:
+                self._apertar_cura()
             if not self._dormir(ESPERA_ENTRE_CURAS):
                 return False
         return self._continuar()
@@ -505,7 +512,7 @@ class FadaDoTime:
             # Sem leitura de mana ela não adivinha -- tenta curar. O pior caso é
             # uma tecla sem efeito; o pior caso do contrário é não curar nunca.
             return True
-        if self._sentada:
+        if getattr(self, "_sem_mana", False):   # sentou POR MANA (fada_ociosa)
             return mana >= self.mana_para_voltar
         return mana > self.mana_para_sentar
 
@@ -544,19 +551,21 @@ class FadaDoTime:
             # leitura falhou. NÃO conta como tentativa falha -- pode ser
             # passageiro, e mandá-la para a poção por isso seria injusto.
             #
-            # MAS ESPERA ANTES DE OLHAR DE NOVO, e avisa UMA vez. Sem isso o
-            # laço gira a 10 Hz repetindo a mesma linha: medido em campo,
-            # treze avisos idênticos em dois segundos.
+            # Avisa UMA vez (medido: treze avisos iguais em 2 s) e passa à
+            # seguinte SEM dormir: a espera é uma só, no fim da fila (15/11).
             if nick not in self._avisei_fora_do_painel:
                 self._avisei_fora_do_painel.add(nick)
                 self.log.info("FADA: %s não está no meu painel de time — "
                               "esperando ele aparecer.", nick)
-            return False, self._dormir(ESPERA_DEPOIS_DE_ERRAR)
+            return False, True
         self._avisei_fora_do_painel.discard(nick)
 
         fada_ociosa.sair_do_descanso(self)
         if not self._clicar_no_retrato(slot):
-            return False, False
+            # Retrato sem ponto de clique: esta vítima não dá, as outras sim.
+            # Antes devolvia "parar" e ENCERRAVA a Fada (15/11/2026).
+            self.mural.desistir_da_vitima(login_vitima)
+            return False, True
 
         if self._clique_saiu_errado(login_vitima, nick):
             # ID QUE NÃO BATE NÃO CURA. O clique pode não ter pego, e o alvo
@@ -575,12 +584,14 @@ class FadaDoTime:
                 return False, True
             self.log.warning(
                 "FADA: cliquei no slot %d esperando %s e caí em OUTRO alvo "
-                "(tentativa %d de %d). NÃO vou curar.",
-                slot + 1, nick, tentativas, MAXIMO_DE_TENTATIVAS_POR_VITIMA)
+                "(tentativa %d de %d; id esperado=%s lido=%s). NÃO vou curar.",
+                slot + 1, nick, tentativas, MAXIMO_DE_TENTATIVAS_POR_VITIMA,
+                self.mural.id_publicado(login_vitima), self._id_do_alvo(),
+                extra={"ia": "DESYNC_MEMORIA", "dica": "esperado: o clique no retrato selecionar o membro do slot; observado (medido 15-16/11): o clique não pegou e a mira ficou no alvo ANTERIOR -- membro longe/fora de vista (fada_montagem._ao_alcance) ou id publicado velho (supervisor._publicar_o_proprio_id)"})
             return False, self._dormir(ESPERA_DEPOIS_DE_ERRAR)
 
         self._tentativas.pop(login_vitima, None)
-        return True, self._curar(login_vitima, nick)
+        return True, fada_sem_parar.curar(self, login_vitima, nick)
 
     def _slot_do_nick(self, nick: str) -> int | None:
         """Em que retrato do painel este nick está. `None` = não está lá.
@@ -718,7 +729,7 @@ class FadaDoTime:
         Ela se seleciona com a tecla de auto-seleção -- a mesma que a medição de
         28/08/2026 provou pôr o próprio id no `TARGET_ID`.
         """
-        fada_ociosa.sair_do_descanso(self)
+        fada_ociosa.sair_para_me_curar(self)
         self._auto_selecionar()
         alvo_pct = self._parar_pct()
         self.log.info("FADA: minha vida em %.0f%% — curando a mim mesma até %.0f%%.",
@@ -731,6 +742,8 @@ class FadaDoTime:
             if atual is not None and atual >= alvo_pct:
                 self.curas += 1
                 return True
+            if self._ha_critico(self.mural.fila_de_cura(self._membros_do_time())):
+                return True                 # crítico chegou: a volta o atende
             self._apertar_cura()
             if not self._dormir(ESPERA_ENTRE_CURAS):
                 return False
@@ -754,10 +767,9 @@ class FadaDoTime:
 
         1. **O que ela mesma publicou.** A vítima lê o próprio `hp`/`max_hp` com
            precisão de inteiro e republica enquanto espera. É a fonte boa.
-        2. **A struct do time**, como reserva -- e só como reserva: o offset da
-           vida do companheiro ainda NÃO está confirmado. A primeira tentativa
-           leu o campo errado (o MÁXIMO), e a Fada concluía "já está com 100%"
-           sem apertar a cura uma vez sequer. Foi assim em campo, 01/09/2026.
+        2. **O painel do time do jogo**, como reserva (`vidas_atuais`): a vida
+           ATUAL. A struct do time traz o MÁXIMO (medido 06/12/2026), e ler
+           ela fazia a Fada concluir "já está com 100%" (01/09/2026).
         """
         anunciado = self.mural.pedido_de(login_vitima)
         if anunciado is not None:
@@ -767,7 +779,7 @@ class FadaDoTime:
     def _pct_do_companheiro(self, nick: str, maximo: int | None) -> float | None:
         """A vida do aliado em porcentagem.
 
-        A memória do time traz o HP ATUAL; o MÁXIMO vem do mural, publicado pela
+        O painel do jogo traz o HP ATUAL; o MÁXIMO vem do mural, publicado pela
         própria vítima (que é quem lê o próprio máximo). Sem o máximo não há
         porcentagem -- e aí a Fada cai no que a vítima anunciou.
         """

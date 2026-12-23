@@ -72,6 +72,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import relogio_fino  # noqa: F401 -- liga o relógio de 1 ms do processo
 from .log_limitado import ArquivoDeLogLimitado
 
 # ===========================================================================
@@ -92,9 +93,9 @@ PISO_PARA_CRONOMETRAR = 10e-6
 #
 # Trinta segundos: uma volta de macro do APP dura segundos e uma run de BC dura
 # minutos, então meio minuto agrega o bastante para a linha ser estatística e é
-# curto o bastante para um pico aparecer perto de onde aconteceu. Com seis
-# contas e ~20 nomes instrumentados, são ~4 linhas por segundo no pior caso --
-# contra as 658/s do incidente de 06/09.
+# curto o bastante para um pico aparecer perto de onde aconteceu. Medido em
+# 29/09/2026, sete contas com o pacote inteiro instrumentado: ~17 linhas/s
+# (1.437.479 em ~23 h) -- contra as 658/s do incidente de 06/09.
 INTERVALO_DE_DESPEJO = 30.0
 
 # Onde a latência mora. SEPARADO do log de dev de propósito: são perguntas

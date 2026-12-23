@@ -24,12 +24,18 @@ bot decidir comparando outro — e num ícone de 20 px qualquer diferença de
 encodagem é a diferença entre reconhecer e não reconhecer.
 
 =========================================================================
-DUAS LISTAS, MESMA ESTRUTURA
+TRÊS LISTAS, MESMA ESTRUTURA
 =========================================================================
 
 `"app"` é a pasta global (`deletar/`), que o APP e a BC usam; `"hh"` é a da
 Black Wind Camp (`deletar_hh/`). O que é lixo numa cave é mercadoria na outra,
 e por isso cada uma tem a sua lista de exceções na conta.
+
+`"pcp"` (22/10/2026) é a do DADO da Purple Cloud Palace (`loot_pcp/`) e usa a
+mesma janela com OUTRO SENTIDO: marcado = o personagem ROLA o dado; desmarcado
+(e o que nem está na pasta) = ABANDONA. Ela não apaga nada -- por isso fica
+fora do portão do Iniciar (`LISTAS_QUE_APAGAM`). Quem decide na run:
+`bot/pcp/loot.py`.
 """
 from __future__ import annotations
 
@@ -41,21 +47,28 @@ from pathlib import Path
 from typing import Any
 
 from .bot import deletador, nomes_do_lixo
+from .bot.pcp import mapa_pcp
 from .config import Account, normalizar_modelos
+from .core.raridade_do_item import nomes_do_jogo, normalizar_cores
 
-# A lista pedida -> (pasta no disco, atributo em `AccountSettings`).
-LISTAS: dict[str, tuple[Path, str]] = {
-    "app": (deletador.PASTA_DO_LIXO, "app"),
-    "hh": (deletador.PASTA_DO_LIXO_DA_HH, "hh"),
+# A lista pedida -> (pasta no disco, atributo em `AccountSettings`, campo do
+# bloco que guarda os nomes marcados).
+LISTAS: dict[str, tuple[Path, str, str]] = {
+    "app": (deletador.PASTA_DO_LIXO, "app", "apagaveis"),
+    "hh": (deletador.PASTA_DO_LIXO_DA_HH, "hh", "apagaveis"),
+    "pcp": (mapa_pcp.PASTA_DO_LOOT, "pcp", "lista_dado"),
 }
+
+# As que APAGAM da bolsa: só elas entram no portão do Iniciar.
+LISTAS_QUE_APAGAM = ("app", "hh")
 
 
 def _bloco(conta: Account, lista: str):
-    """(pasta, o bloco de configuração) ou erro se a lista não existe."""
+    """(pasta, bloco de configuração, campo dos marcados) ou erro se não existe."""
     if lista not in LISTAS:
         raise ValueError(f"lista desconhecida: {lista!r}")
-    pasta, atributo = LISTAS[lista]
-    return pasta, getattr(conta.settings, atributo)
+    pasta, atributo, campo = LISTAS[lista]
+    return pasta, getattr(conta.settings, atributo), campo
 
 
 def ordem_da_tela(rotulo: str) -> list:
@@ -94,8 +107,8 @@ def itens(conta: Account, lista: str) -> dict[str, Any]:
     usuário mexer em qualquer coisa, e porque um nome escolhido cujo PNG já não
     existe NÃO aparece na grade -- mas continua guardado.
     """
-    pasta, bloco = _bloco(conta, lista)
-    guardados = {str(n).strip() for n in bloco.apagaveis if str(n).strip()}
+    pasta, bloco, campo = _bloco(conta, lista)
+    guardados = {str(n).strip() for n in getattr(bloco, campo) if str(n).strip()}
     if not pasta.is_dir():
         return {"ok": False, "erro": f"A pasta {pasta} não existe.",
                 "itens": [], "apagaveis": sorted(guardados), "orfaos": 0}
@@ -104,6 +117,9 @@ def itens(conta: Account, lista: str) -> dict[str, Any]:
     itens_da_tela = [{
         "arquivo": png.name,
         "rotulo": nomes_do_lixo.rotulo(png.name),
+        # O nome que o próprio jogo dá ao item, do mapa que a limpeza aprende
+        # (`core/raridade_do_item`). Vazio até a primeira vez que o item for visto.
+        "nome_jogo": " / ".join(nomes_do_jogo(lista == "hh", png.stem)),
         "imagem": _embutir(png),
         # `apaga` e não `ativo`: depois da inversão de 19/09/2026 quem está na
         # lista é quem VAI SER APAGADO, e um nome ambíguo aqui vira tela
@@ -122,21 +138,45 @@ def itens(conta: Account, lista: str) -> dict[str, Any]:
         "pasta": pasta.name,
         "itens": itens_da_tela,
         "apagaveis": sorted(guardados),
+        # O 3º estado do DADO: dos marcados, os que vão por correio. Só a lista
+        # "pcp" tem; nas outras volta vazio e a tela nem desenha o botão.
+        "correio": sorted(mapa_pcp.itens_do_correio(bloco)) if lista == "pcp" else [],
+        # Itens de Dado que a tela mostra com o envelope TRAVADO (o pacote de Courage
+        # enquanto "usar pacote" estiver ligado na aba PCP).
+        "correio_indisponivel": (mapa_pcp.itens_indisponiveis_para_correio(bloco)
+                                 if lista == "pcp" else []),
+        # As caixas de cor (0 branco, 1 verde, 2 azul), só nas listas que apagam.
+        "cores": (normalizar_cores(getattr(bloco, "cores_apagaveis", None))
+                  if lista in LISTAS_QUE_APAGAM else []),
         # Nome escolhido cujo PNG não está mais na pasta. Fica guardado de
         # propósito: o arquivo pode voltar, e aí a escolha volta com ele.
         "orfaos": len(guardados - na_pasta),
     }
 
 
-def guardar(conta: Account, lista: str, apagaveis: Any) -> dict[str, Any]:
+def guardar(conta: Account, lista: str, apagaveis: Any,
+            correio: Any = None, cores: Any = None) -> dict[str, Any]:
     """Grava a seleção da conta. Devolve o que ficou guardado.
 
     SUBSTITUI a lista inteira -- a janela manda o estado final dela, e é isso
     que faz "desmarcar tudo" funcionar. Quem chama é que persiste em disco.
+
+    `correio` (só a lista "pcp"): dos itens de Dado, os que vão por correio.
+    `None` mantém o que estava (cliente antigo); o que não é Dado fica de fora.
+    `cores` (só as listas que apagam): as caixas de cor; `None` mantém o que estava.
     """
-    _pasta, bloco = _bloco(conta, lista)
-    bloco.apagaveis = normalizar_modelos(apagaveis)
-    return {"ok": True, "erro": "", "apagaveis": list(bloco.apagaveis)}
+    _pasta, bloco, campo = _bloco(conta, lista)
+    setattr(bloco, campo, normalizar_modelos(apagaveis))
+    resposta = {"ok": True, "erro": "", "apagaveis": list(getattr(bloco, campo))}
+    if lista == "pcp":
+        if correio is not None:
+            bloco.correio_lista = normalizar_modelos(correio)
+        resposta["correio"] = mapa_pcp.itens_do_correio(bloco)
+    elif cores is not None:
+        bloco.cores_apagaveis = normalizar_cores(cores)
+    if lista in LISTAS_QUE_APAGAM:
+        resposta["cores"] = normalizar_cores(getattr(bloco, "cores_apagaveis", None))
+    return resposta
 
 
 # ===========================================================================
@@ -157,7 +197,7 @@ VERSAO_DO_ARQUIVO = 1
 def _dialogo(salvar: bool, sugestao: str = "") -> str:
     """Diálogo nativo de arquivo, feito no Python.
 
-    Mesmo motivo do `procurar_client_bat`: o WebView2 não devolve o caminho
+    Mesmo motivo do `procurar_pasta_do_jogo`: o WebView2 não devolve o caminho
     real de um `<input type=file>`. Tkinter entra só aqui dentro -- se faltar,
     devolve vazio e quem chama avisa na tela.
     """
@@ -188,7 +228,7 @@ def exportar(conta: Account, lista: str, apagaveis: Any) -> dict[str, Any]:
     Exporta o que está NA TELA, não o que está no disco: é o que a pessoa vê e
     o que ela espera que vá para o arquivo.
     """
-    pasta, _ = _bloco(conta, lista)
+    pasta, _, _ = _bloco(conta, lista)
     nomes = normalizar_modelos(apagaveis)
     caminho = _dialogo(True, f"itens-{pasta.name}.json")
     if not caminho:
@@ -218,7 +258,7 @@ def importar(conta: Account, lista: str) -> dict[str, Any]:
     desfaz. E `ausentes` conta os nomes que não existem NESTA instalação: eles
     são mantidos (o PNG pode voltar), mas a pessoa merece saber.
     """
-    pasta, _ = _bloco(conta, lista)
+    pasta, _, _ = _bloco(conta, lista)
     caminho = _dialogo(False)
     if not caminho:
         return {"ok": False, "erro": "", "cancelado": True}
@@ -255,8 +295,8 @@ def importar(conta: Account, lista: str) -> dict[str, Any]:
 #
 # O QUE NÃO ENTRA NA LISTA, e por quê:
 #
-#   limpeza desligada  -- `Apagar o lixo a cada = 0`, ou "jogar o lixo fora"
-#                         desmarcado na HH: o usuário já decidiu isso, e cobrar
+#   limpeza desligada  -- `Apagar o lixo a cada = 0` no APP (a HH não tem mais
+#                         como desligar): o usuário já decidiu isso, e cobrar
 #                         de novo em todo Iniciar transforma o aviso em OK
 #                         automático.
 #   sem tecla de pet   -- sem auto-pick o personagem não cata item do chão, a
@@ -268,13 +308,13 @@ def importar(conta: Account, lista: str) -> dict[str, Any]:
 def lista_ociosa(config: Any, conta: Account) -> str:
     """A lista que esta conta vai abrir e não usar: `"app"`, `"hh"` ou `""`."""
     funcao = config.funcao_ativa_da_conta(conta)
-    if funcao not in LISTAS:
+    if funcao not in LISTAS_QUE_APAGAM:
         return ""
     if not (getattr(conta.settings.keys, "pet_summon", "") or "").strip():
         return ""
     bloco = getattr(conta.settings, LISTAS[funcao][1])
-    ligada = (bloco.apagar_lixo_a_cada > 0 if funcao == "app"
-              else bool(bloco.deletar_lixo))
+    # A HH não tem mais interruptor (25/10/2026): o descarte vale sempre.
+    ligada = bloco.apagar_lixo_a_cada > 0 if funcao == "app" else True
     return funcao if ligada and not bloco.apagaveis else ""
 
 

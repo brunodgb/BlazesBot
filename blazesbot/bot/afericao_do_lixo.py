@@ -31,11 +31,32 @@ if TYPE_CHECKING:
     from .context import BotContext
 
 
+IMAGEM_DA_AFERICAO = Path("logs") / "afericao-do-deletador.png"
+
+
+def abrir_a_imagem(caminho: Any) -> dict[str, Any]:
+    """Abre no visualizador do Windows a imagem que `conferir` grava -- SÓ ela.
+
+    O caminho vem da web e `os.startfile` roda como ADMINISTRADOR: sem esta
+    conferência, um `.exe` qualquer seria executado (S13-05 da auditoria).
+    """
+    import os
+
+    try:
+        alvo = Path(str(caminho)).resolve()
+        if alvo != IMAGEM_DA_AFERICAO.resolve():
+            return {"ok": False, "erro": "não é a imagem da aferição"}
+        os.startfile(str(alvo))
+        return {"ok": True}
+    except Exception as exc:
+        return {"ok": False, "erro": str(exc)}
+
+
 def conferir(ctx: BotContext, destino: Path | None = None) -> dict[str, Any]:
     """Fotografa a bolsa e DESENHA o que os templates reconheceriam.
 
     Não clica, não manda tecla, não apaga. Existe porque os 81 templates vieram
-    do ver.6139 de OUTRO bot e nunca foram medidos contra o nosso cliente --
+    de uma versão antiga de OUTRO bot e nunca foram medidos contra o nosso cliente --
     e o custo de descobrir um falso positivo apagando é um item perdido, sem
     desfazer.
 
@@ -84,7 +105,7 @@ def conferir(ctx: BotContext, destino: Path | None = None) -> dict[str, Any]:
         cv2.putText(marcado, "deletar", (icone[0] - 24, icone[1] - 20),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.4, (0, 255, 0), 1)
 
-    caminho = destino or (Path("logs") / "afericao-do-deletador.png")
+    caminho = destino or IMAGEM_DA_AFERICAO
     try:
         caminho.parent.mkdir(parents=True, exist_ok=True)
         cv2.imwrite(str(caminho), marcado)

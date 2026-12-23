@@ -35,12 +35,8 @@ import random
 import time
 from ctypes.wintypes import DWORD, HWND, LPARAM, RECT, WPARAM
 
+from .coords import coords_for_size
 from .cronometro import cronometrar
-
-# RE-EXPORT DELIBERADO. A injecao de texto saiu para `injecao_de_texto.py` em
-# 09/09/2026 (ver o cabecalho de la), mas `inputs` e a porta de entrada de tudo
-# que e teclado e mouse -- quebrar este import quebraria chamador que nao tem
-# nada a ver com a mudanca.
 from .injecao_de_texto import (  # noqa: F401
     LIMITE_DE_BACKSPACES,
     LIMITE_DE_CARACTERES,
@@ -49,6 +45,12 @@ from .injecao_de_texto import (  # noqa: F401
     injetar_texto,
     limpar_campo,
 )
+
+# RE-EXPORT DELIBERADO. A injecao de texto saiu para `injecao_de_texto.py` em
+# 09/09/2026 (ver o cabecalho de la), mas `inputs` e a porta de entrada de tudo
+# que e teclado e mouse -- quebrar este import quebraria chamador que nao tem
+# nada a ver com a mudanca.
+from .resolucao import tamanhos
 from .teclado_win32 import lparam_de_keyup
 
 try:
@@ -72,10 +74,10 @@ user32 = ctypes.windll.user32
 #         durante cliques do bot. Hook WH_MOUSE_LL (não injeta DLL).
 # False = Desligado (comportamento original, mouse físico interfere)
 #
-# RELIGADO em 30/08/2026 (análise de Input Bleed, Eixo 2): com
-# `sendmessage_rapido` o shield É NECESSÁRIO (sem ele: 6/20, 14 andadas).
-# O shield custa ~5 ms REAIS (liberado no `finally`), não 80 ms de teto.
-# Medido 20/20 com mouse em movimento, 0 andadas.
+# DESLIGADO, e isso depende de `MODO_DE_CLIQUE = "postmessage_puro"`: com as
+# quatro mensagens POSTADAS, o move físico entra na fila ATRÁS delas. Voltar
+# para `sendmessage_rapido` OBRIGA a religar (sem shield: 14 andadas em 20;
+# com ele 20/20, ~5 ms reais). Ver docs/REGRAS.md. (T3-08: dizia "RELIGADO".)
 USAR_MOUSE_SHIELD = False
 
 # TETO do bloqueio do mouse físico, em milissegundos -- e TETO, não gasto: o
@@ -190,6 +192,15 @@ MODO_DE_CLIQUE = "postmessage_puro"
 # REVERTER: `"sendmessage"` aqui, e nada mais.
 MODO_DE_TECLA = "postmessage"
 
+# O HOVER (Pick Mode do APP) POSTADO -- 30/09/2026, S01-08 da auditoria; o
+# usuário aceitou testar ("hoje o hover já funciona bem, mas se for melhorar em
+# PostMessage, podemos testar"). Era o último envio por `SendMessageW` sem
+# timeout: num cliente travado ele prendia a thread da conta. Postado, o move
+# chega na passada seguinte do laço do jogo, e quem chama (`time_do_app`) já
+# confere o submenu por IMAGEM, com teto -- se não abrir, falha alto, sem
+# clique. REVERTER: `False` aqui, e nada mais.
+HOVER_POSTADO = True
+
 user32.SendMessageW.argtypes = [HWND, ctypes.c_uint, WPARAM, LPARAM]
 user32.PostMessageW.argtypes = [HWND, ctypes.c_uint, WPARAM, LPARAM]
 
@@ -223,6 +234,11 @@ MK_RBUTTON = 0x0002
 # cliques num item da grade de venda gastariam quatro da contagem do usuário, e
 # quatro no link de um NPC repetiriam o pedido.
 CLIQUES_DIREITOS_POR_TENTATIVA = 10
+
+# Depois de um clique de ANDAR (`right_click(repetir=False)`), leva o cursor
+# lógico para o meio da tela. Parado no minimapa ele cala o TAB -- 56 min na
+# conta09 (07/11) e 20 min em 2 contas (08/11); ver madrugada-07-09-2026.md.
+TIRAR_O_CURSOR_DO_MINIMAPA = True
 
 # Espaço entre um clique e o seguinte. Curto de propósito: a aposta é que a
 # rajada chegue dentro da mesma "janela" em que o cliente estava ocupado.
@@ -364,8 +380,24 @@ def _lparam(x: int, y: int) -> LPARAM:
     return LPARAM((y << 16) | (x & 0xFFFF))
 
 
+# CLIQUE REDUZIDO, por janela (hwnd, pid) -- 07/10/2026. Numa tela que encolheu
+# a janela (1366x768: jogo 1024x768, cliente 1024x749) o jogo ESPREME o quadro,
+# e no notebook do amigo do usuário também converte o mouse do cliente para os
+# pixels dele: o clique cru em y=730 virava ~748 e passava por baixo do Enter
+# Game (dezenas de tentativas; em 1280x600, sem espremer, entrou na 1ª). Na
+# medição de 06/10 (janela encolhida pelo bot depois de aberta) o cru é que
+# acertava -- e o usuário vê o defeito "nem sempre". Então não se escolhe no
+# escuro: o Enter Game alterna os dois modos (só naquele clique) e o que ENTROU
+# fica valendo para a janela (`LoginTargeting.clicar_enter_game` e
+# `fixar_modo_que_entrou`). Padrão: cru.
+_CLIQUE_REDUZIDO: dict[tuple[int, int | None], bool] = {}
+
+
 class Input:
     """Fachada de input para uma janela específica."""
+
+    # Modo de clique forçado só durante um `left_click` (ver `_no_cliente`).
+    _reduzido_neste_clique: bool | None = None
 
     def __init__(self, hwnd: int) -> None:
         self.hwnd = hwnd
@@ -409,7 +441,7 @@ class Input:
         # Teclas que NUNCA se solta -- ver `segurar_para_sempre`.
         self._presas_para_sempre: set[str] = set()
 
-        _logger.info(f"Input.__init__ chamado (hwnd={hwnd})")
+        _logger.info("Input.__init__ chamado (hwnd=%s)", hwnd)
 
         # Mouse shield: bloqueia mouse físico durante cliques (hook externo)
         self._shield = None
@@ -417,7 +449,7 @@ class Input:
             try:
                 self._shield = MouseShield(hwnd)
             except Exception as e:
-                _logger.warning(f"Falha ao criar MouseShield: {e}")
+                _logger.warning("Falha ao criar MouseShield: %s", e)
                 self._shield = None
 
     # -- a trava da janela -------------------------------------------------
@@ -680,12 +712,17 @@ class Input:
         """Cópia do contador. Para log e diagnóstico -- ninguém decide por ela."""
         return dict(self._teclas_presas)
 
+    # Quem quiser saber das teclas soltas ("hh/vendedor" conta as poções). Só observa.
+    ao_apertar = None
+
     def key(self, name: str, hold: float = 0.05) -> bool:
         """Pressiona e solta uma tecla. Aceita '1', 'F5', 'NUM3', 'TAB'..."""
         if not self.key_down(name):
             return False
         time.sleep(jitter(hold, 0.3))
         self.key_up(name)
+        if self.ao_apertar is not None:
+            self.ao_apertar(name)
         return True
 
     def type_string_safely(self, text: str, per_char: float = 0.04,
@@ -733,16 +770,24 @@ class Input:
         """HOVER: só o movimento, sem clique. `False` = janela recusada.
 
         Submenu de menu de contexto NÃO abre com clique -- clicar FECHA o menu.
-        É o mesmo `WM_MOUSEMOVE` que `_prime_cursor` já manda antes de cada
-        clique, usado sozinho. O escudo entra porque hover é ESTADO: um
+        É o mesmo par que `_click_postmessage_puro` posta antes de cada clique,
+        usado sozinho (`HOVER_POSTADO`; desligado, volta ao `_prime_cursor`). O escudo entra porque hover é ESTADO: um
         movimento FÍSICO do usuário reescreveria a posição. Porquê e medições
         em `bot/time_do_app.pick_mode_free`.
         """
         if not self._janela_confiavel():
             return False
+        x, y = self._no_cliente(x, y)
         if self._shield:
             self._shield.block_momentarily(duration_ms=TETO_DO_BLOQUEIO_MS)
-        self._prime_cursor(x, y)
+        if not HOVER_POSTADO:
+            self._prime_cursor(x, y)
+            return True
+        user32.PostMessageW(
+            HWND(self.hwnd), WM_SETCURSOR,
+            WPARAM(self.hwnd), LPARAM(HTCLIENT | (WM_MOUSEMOVE << 16)),
+        )
+        user32.PostMessageW(HWND(self.hwnd), WM_MOUSEMOVE, WPARAM(0), _lparam(x, y))
         return True
 
     @cronometrar("input.clique")
@@ -759,6 +804,7 @@ class Input:
         """
         if not self._janela_confiavel():
             return
+        x, y = self._no_cliente(x, y)
         if MODO_DE_CLIQUE == "sendmessage_repetido":
             self._click_sendmessage_repetido(down, down_wparam, up, x, y)
             return
@@ -1143,10 +1189,15 @@ class Input:
         time.sleep(0.002)
         user32.PostMessageW(HWND(self.hwnd), up, WPARAM(0), _lparam(x, y))
 
-    def left_click(self, x: int, y: int) -> None:
-        self._click(WM_LBUTTONDOWN, MK_LBUTTON, WM_LBUTTONUP, int(x), int(y))
+    def left_click(self, x: int, y: int, reduzido: bool | None = None) -> None:
+        """`reduzido` força o modo SÓ neste clique (calibragem do Enter Game)."""
+        self._reduzido_neste_clique = reduzido
+        try:
+            self._click(WM_LBUTTONDOWN, MK_LBUTTON, WM_LBUTTONUP, int(x), int(y))
+        finally:
+            self._reduzido_neste_clique = None
 
-    def right_click(self, x: int, y: int, repetir: bool = True) -> None:
+    def right_click(self, x: int, y: int, repetir=True, andar=False) -> None:
         """Clique direito, REPETIDO `CLIQUES_DIREITOS_POR_TENTATIVA` vezes.
 
         `repetir=False` manda UM só, e existe para o MOVIMENTO PELO MINIMAPA.
@@ -1194,6 +1245,9 @@ class Input:
             if i:
                 time.sleep(INTERVALO_ENTRE_CLIQUES_DIREITOS)
             self._click(WM_RBUTTONDOWN, MK_RBUTTON, WM_RBUTTONUP, int(x), int(y))
+        if andar and TIRAR_O_CURSOR_DO_MINIMAPA:
+            # Cursor no minimapa CALA o TAB; no NPC o hover perdia o clique (INVARIANTES).
+            self.passar_o_mouse(*coords_for_size(*self.client_size()).cursor_livre)
 
     # -- janela ------------------------------------------------------------
 
@@ -1201,6 +1255,74 @@ class Input:
         return bool(user32.IsWindow(HWND(self.hwnd)))
 
     def client_size(self) -> tuple[int, int]:
+        """Tamanho da tela do JOGO, em pixels -- o espaço de toda coordenada.
+
+        É o cliente real, salvo numa tela pequena que encolheu a janela: aí é
+        a resolução em que o jogo desenha (`core/resolucao.py`), a mesma da
+        captura. O clique sai nestes pixels, cru ou reduzido conforme a janela
+        (`_CLIQUE_REDUZIDO`).
+        """
+        try:
+            cliente, render = tamanhos(self.hwnd)
+            if render[0] > 0 and render[1] > 0:
+                return render
+            if cliente[0] > 0 and cliente[1] > 0:
+                return cliente
+        except Exception:
+            pass
+        return self._client_rect_size()
+
+    def cursor_no_cliente(self) -> tuple[int, int, bool] | None:
+        """Onde está o cursor FÍSICO, em pixels do cliente, e se está dentro.
+
+        SÓ LEITURA, para diagnóstico (17/10/2026): a regra proíbe MOVER o
+        cursor, não lê-lo. Hipótese em teste: com `postmessage_puro`, o clique
+        direito em NPC do mundo 3D cai onde o cursor físico está quando ele
+        para DENTRO da janela. `None` se a leitura falhar.
+        """
+        try:
+            ponto = ctypes.wintypes.POINT()
+            if not user32.GetCursorPos(ctypes.byref(ponto)):
+                return None
+            user32.ScreenToClient(HWND(self.hwnd), ctypes.byref(ponto))
+            largura, altura = self._client_rect_size()
+            dentro = 0 <= ponto.x < largura and 0 <= ponto.y < altura
+            return int(ponto.x), int(ponto.y), dentro
+        except Exception:
+            return None
+
+    # Chave pelo dono ATUAL: o pino do `Input` nasce None no login, e o hwnd é
+    # reciclado pelo Windows -- (hwnd, pid) não é.
+    @property
+    def clique_reduzido(self) -> bool:
+        return _CLIQUE_REDUZIDO.get((self.hwnd, _dono_da_janela(self.hwnd)), False)
+
+    @clique_reduzido.setter
+    def clique_reduzido(self, valor: bool) -> None:
+        _CLIQUE_REDUZIDO[(self.hwnd, _dono_da_janela(self.hwnd))] = valor
+
+    def tela_espremida(self) -> bool:
+        """O jogo desenha maior que o cliente (o Windows encolheu a janela)?"""
+        try:
+            cliente, jogo = tamanhos(self.hwnd)
+        except Exception:
+            return False
+        return cliente != jogo
+
+    def _no_cliente(self, x: int, y: int) -> tuple[int, int]:
+        """Pixels do jogo -> lParam: cru, ou reduzido ao cliente espremido."""
+        reduzido = self._reduzido_neste_clique
+        if not (self.clique_reduzido if reduzido is None else reduzido):
+            return x, y
+        try:
+            (cl, ca), (jl, ja) = tamanhos(self.hwnd)
+        except Exception:
+            return x, y
+        if (cl, ca) == (jl, ja) or jl <= 0 or ja <= 0:
+            return x, y
+        return round(x * cl / jl), round(y * ca / ja)
+
+    def _client_rect_size(self) -> tuple[int, int]:
         """Tamanho da área de cliente da janela, em pixels.
 
         Usa `win32gui.GetClientRect`, que é a mesma chamada do diagnóstico de

@@ -313,7 +313,7 @@ já estava em uso.
 dataclass. Com `reset_nick` fora de `BCConfig`/`HHConfig`, ler pelo objeto
 jogaria o valor antigo fora **em silêncio** — nenhum erro, nenhum aviso, e o
 usuário veria a conta de reset vazia. Travado por
-`tests/test_conta_de_reset_unica.py`.
+`test_conta_de_reset_unica` (removido em 06/10/2026).
 
 ---
 
@@ -442,14 +442,14 @@ Em 361 convites (23–25/09), **2** terminaram sem prova de time na memória. Um
 deles, por inteiro:
 
 ```
-23:51:07.204 [creubo]    Convidando 'Igni001' (tentativa 1)
-23:51:07.745 [ignition0] Tentando aceitar -- clique 1
-23:51:08.323 [creubo]    Block list: 'Igni001' difere do registrado '(nenhum)';
+23:51:07.204 [conta01]    Convidando 'Igni001' (tentativa 1)
+23:51:07.745 [conta13] Tentando aceitar -- clique 1
+23:51:08.323 [conta01]    Block list: 'Igni001' difere do registrado '(nenhum)';
                          forçando re-registro
-23:51:08.323 [creubo]    Limpando a Block list
-23:51:09.223 [creubo]    Registrando 'Igni001' na Block list
-23:51:11.937 [ignition0] Tentando aceitar -- clique 5, o ÚLTIMO
-23:51:11.423 [creubo]    Abrindo o menu de contexto de 'Igni001'
+23:51:08.323 [conta01]    Limpando a Block list
+23:51:09.223 [conta01]    Registrando 'Igni001' na Block list
+23:51:11.937 [conta13] Tentando aceitar -- clique 5, o ÚLTIMO
+23:51:11.423 [conta01]    Abrindo o menu de contexto de 'Igni001'
 ```
 
 O anúncio interno sai **antes** do clique em "Team up", de propósito: sem ele a
@@ -502,16 +502,230 @@ de qualquer jeito. Sem time novo a instância não é nova e o boss não renasce
 run inteira acontece num covil já limpo. Agora ele não entra e refaz o convite
 na volta seguinte, com o personagem parado na porta — onde ele já está.
 
-Travado por `tests/test_reset_de_time.py`.
+Travado por `test_reset_de_time` (removido em 06/10/2026).
 
 **27/09/2026 — a decisão só passou a valer agora.** Honrar a resposta não
 adiantava enquanto a resposta mentia: depois das duas tentativas de convite,
 `montar_time` registrava "Sigo para a entrada da cave" e devolvia **`True`** —
 um resto de `fb776800` (03/09), anterior a esta decisão. O único `False` era o
-do nick vazio. Custo medido em 25/09: a creubo seguiu para a porta da HH sem
+do nick vazio. Custo medido em 25/09: a conta01 seguiu para a porta da HH sem
 time e ficou **60 min** lá (9.935 tentativas), até o teto de 1 h. O teste que
 travava a decisão conferia pela AST que as rotinas **perguntam**, não o que a
 função **responde** — por isso passou verde. Agora a saída sem time devolve
 `False` e fecha as janelas do convite antes (a Block list aberta engole o
 clique no NPC seguinte); o teste novo é de comportamento: convite enviado,
 ninguém aceita, a resposta é `False`.
+
+## A recusa do time no BC conta como falha (29/09/2026, MÉDIO 3 da revisão)
+
+Quando `montar_time` responde `False`, o BC não entra (a decisão de 25/09
+continua valendo). Mas ele fazia um `return` que nem andava
+`consecutive_failures`. Uma causa persistente, como o reseter com "aceitar
+convites" desmarcado ou parado no personagem errado, fazia a conta girar na
+porta para sempre, só com WARNING, e a conta continuava verde na tela. Agora a
+recusa passa pelo `_falhar`: entra em RECUPERAR e na escalada que o BC já tem,
+com um evento `falhas-em-sequencia` no diário a cada 4 seguidas. É o mesmo teto,
+sem número novo.
+
+**O que NÃO mudou:** a conta continua tentando. Desligar o BC ou pintar ERRO na
+tela depois de N recusas seria número novo (precisa medir) e depende da tela
+mostrar a conta parada (MÉDIO 5, pendente com o redesenho da web).
+
+## 13/10/2026 — a vigia de convite olha só a região da caixa (A17 passo 2, E6)
+
+A conta de reset procurava a caixa de convite na tela inteira a cada 0,5 s,
+mesmo sem convite nenhum — só para reconhecer convite de estranho (11 ms e
+~14 MB por passada). A linha `CASOU ... desvio` (E6, 30/09) juntou 87
+casamentos em 12-13/10, todos a 1024x768: desvio de −21 a −6 em x (o texto
+anda com o tamanho do nick) e −4 em y.
+
+`aceitador_de_convite.BUSCAR_O_CONVITE_NA_REGIAO`: sem convite anunciado, a
+busca é numa região em volta do esperado (margem 60 × 20): 0,25 ms. Teste
+sintético (texto colado no quadro): acha até −55 em x; −80 só na volta pela
+tela inteira, que acontece a cada `VOLTAS_ATE_A_TELA_INTEIRA` (10, ~5 s). COM
+convite anunciado a busca segue na tela inteira — ali a imagem que não acha
+a caixa faz o aceitador esperar sem clicar, e errar a região travaria o reset.
+
+## 18/10/2026 — a caixa do nick em fonte sem suavização (PC do amigo)
+
+No PC do amigo (janela 1280x689, Block list vazia) o registro do reseter
+**nunca** deu certo: a caixa "Please input the name you want to block" abria,
+o `find_texto` não a via, o bot não digitava, e a tentativa seguinte apertava
+a tecla de amigos — uma letra, que caía no campo da caixa ("f", "ff", "fff"
+no vídeo) e travava a conta.
+
+**Medido no quadro dele** (`_guardar_a_caixa_nao_vista`, que grava os quadros
+de antes/depois do Block em `logs/avisos`): o vídeo de celular sugeria fundo
+claro vazando pela translucidez, e estava errado. O texto dele vem **branco e
+de traço grosso** (fonte sem suavização: 454 px de texto na máscara contra 275
+do modelo de fábrica, que é texto suavizado e cinza). Modelo de fábrica: 0,667
+com a caixa, limiar 0,80.
+
+| conserto | com caixa | sem caixa |
+|---|---|---|
+| modelo de fábrica | 0,667 | 0,236 |
+| máscara dilatada 3 px | 0,803 | 0,501 — **reprovado** |
+| 2º modelo recortado do quadro dele | **1,000** | 0,348 |
+
+Ficou o 2º modelo (`team.MODELOS_A_MAIS`,
+`state_block_input_sem_suavizar.png`), recortado no mesmo ponto do de fábrica
+— os deslocamentos de campo/Ok/Cancel conferem no quadro dele. E o
+`_abrir_lista`, sem lista e com a caixa na tela, clica em Cancel e pergunta
+até a lista voltar, em vez de apertar a tecla.
+
+## 18/10/2026 — o convite com nick comprido quebra a linha (ao vivo)
+
+O conta01 (personagem conta11) convidava em laço e a Igni001 não
+aceitava, sem uma linha no log dela. Captura da janela dela: a caixa ESTAVA
+na tela (com loja e bolsa abertas atrás). Com "[conta11]" o "team,"
+quebra para a 2ª linha, e o modelo `state_team_invite_texto.png` ("invite you
+to join the team,", recortado de convite com nick curto) dava **0,780** contra
+0,80. Com quadro de verdade e sem caixa, o aceitador espera calado (o portão de
+13/10 contra os 249 cliques no chão).
+
+Não é o fundo: o Ok caiu em `confirm_ok` (437,335) com as janelas abertas, e a
+caixa tem y constante nos 110 casamentos do histórico — só o TEXTO anda, com o
+tamanho do nick.
+
+| modelo | nick comprido | nick curto | sem convite (22 quadros) |
+|---|---|---|---|
+| texto inteiro (fábrica) | 0,780 | 1,000 | — |
+| "invite you to join" (96 px) | 0,999 | 1,000 | 0,52 — quebra com nick ainda maior |
+| **"invite" + "team", na área do texto** | **0,999 / 0,999** | **1,000 / 1,000** | **0,616 / 0,696** |
+
+A quebra de linha é entre palavras, nunca no meio: as duas palavras aparecem
+inteiras com qualquer nick. Achadas as duas na área fixa do texto, o clique vai
+para o Ok da CAIXA, não para um deslocamento do texto. O modelo
+de texto inteiro continua primeiro — o caso que já funcionava não muda.
+
+## 19/10/2026 — o Ok da caixa de convite NÃO é o `confirm_ok`
+
+No PC do amigo a captura da conta de reset veio vazia em duas sessões, e ela
+clicou às cegas no `confirm_ok` (437, 335): 48 cliques, nenhum time. O
+`confirm_ok` é o Ok das caixas de UM botão; a de convite tem Ok e Cancel, e o
+Ok fica à esquerda. Nos logs daqui e de lá, os 122 aceites pela imagem
+clicaram em `confirm_ok` + (−32 a −6, −4 a −9) e todos formaram time —
+(−21, −4) em 100 deles. Esse é o `OK_DO_CONVITE_A_PARTIR_DO_CONFIRM_OK`, usado
+no clique sem imagem, no reconhecimento pelas palavras (que caía exatamente no
+`confirm_ok`) e no centro da região de busca.
+
+Medido no mesmo log: com imagem, a conta de reset aceitou em 1024x768,
+1280x600 e 1280x720 (7 de 7); a fonte não teve papel no team de 19/10.
+
+## 01/11/2026: a lista de amigos pergunta, em vez de dormir 0,6 s (PC do Bob)
+
+"Não localizei a aba Block" falhou 344 vezes para 290 times no PC do Bob (conta01: 1
+para 211), sempre no primeiro convite logo depois de sair da cave, e a volta seguinte
+dava certo. O print `lista-de-amigos-nao-vista` mostra a tela ainda no mapa antigo com
+a memória já no novo: o PC lento não terminou de desenhar. O bot dormia 0,6 s fixos e
+olhava uma vez; a retentativa com a mesma tecla podia fechar a lista que chegava
+atrasada. Custo baixo (~5 s por falha, 458 s em 72 h) e nenhuma run perdida, mas ~137
+idas a RECUPERAR à toa. Agora `_abrir_lista` pergunta até `TETO_DA_LISTA_ABRIR` (3 s) e
+`TETO_DA_ABA_BLOCK` (1,5 s). A barraca do reseter (`klmjm` com My Stall aberta) NÃO é
+causa: 290 times formados, e "não entrou no time" só 1 vez. Conferir no próximo log do
+Bob: "Não localizei a aba Block" perto de zero.
+
+Os prints em `logs/avisos/` passam a ter teto: `core/limpeza_de_avisos.py` guarda os 5
+mais novos por conta e motivo ao abrir o bot (600 arquivos e 363 MB no PC do usuário).
+
+## 01/11/2026: sem a marca "aceitar convites"; reseter é quem foi escolhido
+
+Usuário: "a conta conta01 selecionou a conta conta13 para ser a conta reset; quando
+startar o bot, ele vai ser a conta reset e vai aceitar os convites como é hoje... posso
+trocar à vontade a conta reset sem precisar ficar ativando nas contas uma flag." Saiu
+`accept_team_invites` da tela, da ponte, do `config.py` e do `data/config.json`. A
+conta aceita convites se alguma conta ATIVA a escolheu em `reset_nick`
+(`BotConfig.e_conta_de_reset`, sobre `accounts_reset_by`), conferido a cada volta do
+supervisor. O seletor oferece as contas ativas sem cave ligada e sem modo APP. Saem
+também `_migrar_reset_de_time` e o bloqueio de desmarcar a flag. Efeito colateral
+aceito: conta marcada que ninguém ativo aponta deixa de aceitar convites (reseter que
+atende um bot de OUTRA máquina não existe mais; `problema_do_reset` já exigia o reseter
+neste bot). As seções antigas acima descrevem a marca como era.
+
+## 02/11/2026: regressão do `cc9eb6b`, 3 s a mais em toda run com a conta já na lista
+
+Usuário: "o problema realmente está sendo quando já tem adicionado na lista." Medido ao
+vivo: do convite à leitura da primeira linha, 0,63 s com a lista vazia e 3,22 s com a conta
+já nela (3,21-3,24 s em 3 runs). A lista reabre na última aba usada; da 2ª vez vem em "Block
+List" (quadro `183132_521`), e `_abrir_lista` esperava só o título "Friend List" até o teto
+de 3 s. Antes do `cc9eb6b` eram 0,6 s cegos. Agora aceita as duas janelas.
+
+Correção do usuário, no mesmo dia: "o jogo salva o último estado; se eu trocar manualmente,
+ele pode abrir em outra aba da janela de amizade." As abas são três. Em Foe nada era
+reconhecido (defeito anterior ao `cc9eb6b`), e o bot falhava sem clicar em aba nenhuma. Novo
+modelo `state_foe_list.png`, recortado ao vivo na conta01 (1024x768): 1,00 no quadro da aba Foe,
+0,58 no da Block, limiar 0,80. Modelo sem variante "sem suavizar": em PC com outra fonte, como
+o do Bob, pode não casar; aí fica como antes (falha e tenta de novo). A conferir ao vivo.
+
+## 02/11/2026: a conta certa era apagada e adicionada de novo a cada run
+
+Usuário: "ao tentar mandar team para a conta reset, ele está deletando primeiro e depois
+mandando, sendo que a conta está certa." Reproduzido ao vivo nas duas contas, com filmagem:
+`conta01` "NÃO é 'Igni001'" (0,65) e `conta06` "Ainda não conheço o recorte de 'Igni002'",
+ambas a 0,2 s do convite. Duas causas, que se somam: (1) ao abrir, a linha vem destacada em azul
+por um instante e a comparação usava UMA leitura; a espera de 3 s da regressão do `cc9eb6b`
+escondia isso, e o `0e77116`, que a tirou, expôs; (2) o recorte era gravado logo depois de
+digitar, sem conferir a linha: `block_igni002.png` saiu com "...attacked or move." e 0 pixels do
+nick, e `block_igni001.png` com o nick pela metade. **Correção:** a primeira versão desta nota
+culpava a caixa do nick sumindo; a filmagem das 23:51 mostrou que aquele texto é o tooltip da
+Healing Potion. A janela de venda da HH tinha ficado aberta (`86095aa`, slot inicial vazio não clica
+em Sell), o Ok da caixa cai sobre o slot da poção, e o tooltip cobre a linha por 2,0 s (46,56 a
+48,56). Com o teto de 1,5 s o recorte não era gravado e a conta apagaria a cada run. O conserto é
+fechar a janela: `Vendedor._fechar_a_venda`; ver `venda.md`. Recorte ruim força novo registro,
+que grava outro recorte ruim: o círculo se mantém sozinho. Agora `_primeira_entrada_e` pergunta
+até `TETO_DA_LINHA_ASSENTAR` (1,5 s) e sai ao conferir, e o recorte só é gravado com a caixa
+fechada e a linha igual em 2 leituras seguidas. Medido nos quadros, limiar 0,97 mantido: linha
+sem destaque 0,98-1,00; contra a outra conta no máximo 0,79. O `BRILHO_MINIMO_DO_TEXTO` não mudou.
+O recorte ruim que já existe se corrige sozinho no primeiro registro novo. A conferir: "já está na
+Block list; nada a remover" a partir da 2ª run.
+
+**Segunda correção (03/11/2026):** com a janela de venda fechada, o aviso "não assentou" continuou. A
+filmagem das 00:09 mostrou a linha estável por 1,4 s com 62 px, então a condição batia e a espera não
+confirmava: `(anterior == mascara).all()` devolve `numpy.bool_`, e `espera.ate` testa `is True`. Desde
+o `1ca710b` nenhum recorte tinha sido gravado. É o único chamador de `espera.ate` com esse retorno.
+
+## 12/11/2026 — o texto do convite não posiciona o botão Ok
+
+No teste da HH, `conta02` (personagem `xAther`, PID 37884) convidou `Igni001`.
+O aceitador encontrou `state_team_invite_texto` em `(510, 199)`, 19 px à esquerda
+do centro esperado `(529, 199)`, e somou ao texto o deslocamento `(-113, 132)`,
+clicando em `(397, 331)`. O Ok medido fica em `confirm_ok + (-21, -4)`, isto é,
+`(416, 331)` nesta resolução. O tamanho do nick move o texto, mas não o botão;
+por isso a âncora de texto deslocava o clique para fora do Ok. O log registrou
+42 tentativas sem formar o time, e o usuário precisou aceitar manualmente.
+
+Correção: no caminho de convite anunciado, a conta de reset usa
+`_ok_esperado()`. Se há captura útil, o texto confirma a caixa, mas não desloca
+o clique; sem captura disponível, o anúncio ainda permite usar o ponto medido.
+Nos caminhos sem remetente anunciado, o template continua calculando os pontos
+de Ok e Cancel; no modo estrito, o convite é recusado pelo Cancel. Após reabrir
+o BlazesBot, o log registrou `Ok medido (416, 331)` e o time formado sem
+intervenção manual.
+
+## 26/11/2026 — aceite pela memória (`c2s_team_agree_invite`), só sem caixa na tela
+
+**Problema.** Conta com o convite configurado para chegar MINIMIZADO no "!"
+(conta15): a caixa nunca abria sozinha, e o aceitador do APP (que só clica
+com prova de caixa) esperou de 15:36 a 15:44 dizendo "sem prova de caixa".
+
+**Caminhos tentados.**
+1. Lua da tela: o "!" ABRE por `frmHelpPromptEx_TemplateBtnMinRemind_OnLClick`
+   (medido), mas o Ok da caixa não aceita por Lua: o handler só chama callback
+   Lua, que a caixa da engine não tem; o frame tem nome numérico dinâmico e o
+   filho Ok não se acha. Uma sonda com `uiGetChild(string, ...)` derrubou o
+   cliente da conta15. Reprovado.
+2. Porte do `TeamAccept` do FaustoBot v2 (engine): lê o lembrete (nome de quem
+   convidou + chave), confere no mapa de pendentes e chama a função de
+   concordar; depois apaga o lembrete para o "!" sumir. Medido: 3 aceites na
+   conta16, sem caixa e sem clique. **Escolhido.**
+
+**Regra que saiu da medição ao vivo (conta13, 17:43).** Com a caixa JÁ aberta
+(convite direto em caixa), o aceite pela memória formou o time em 1,2 s mas a
+caixa ficou; com o anúncio consumido, a imagem a tomou por estranho e clicou
+Cancel 33+ vezes sem fechá-la. Por isso a memória só aceita com a flag de caixa
+(RVA 0xECE3BC) em 0 -- o caso do "!" --, e com caixa vale o Ok pela imagem de
+sempre. A caixa velha foi fechada à mão (Ok), o que criou um time novo
+xAther + Igni001; o `montar_time` seguiu com ele ("Já estou em time").
+
+**Não feito.** Aceitar a caixa aberta pela memória E fechá-la (faltaria achar
+como fechar a caixa da engine sem clique).

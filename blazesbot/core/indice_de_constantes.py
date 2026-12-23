@@ -259,7 +259,7 @@ def gerar_markdown(constantes: list[Constante] | None = None) -> str:
         "Para regenerar:",
         "",
         "```",
-        "./.venv/Scripts/python.exe -m blazesbot.core.indice_de_constantes",
+        "./.venv-py315/Scripts/python.exe -m blazesbot.core.indice_de_constantes",
         "```",
         "",
         "O *porquê* resumido vem do comentário logo acima da constante; o porquê",

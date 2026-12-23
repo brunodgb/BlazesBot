@@ -11,7 +11,7 @@ from types import SimpleNamespace
 
 from blazesbot.bot.app import afericao
 from blazesbot.bot.bc import amostragem_de_cliques, teste_venda
-from blazesbot.bot.supervisor import BotManager
+from blazesbot.bot.gerente import BotManager
 from blazesbot.config import BotConfig
 from blazesbot.web_app import _App
 
@@ -49,7 +49,10 @@ def test_iniciar_com_o_bot_RODANDO_e_recusado_e_o_manager_nao_troca():
 def test_iniciar_com_contas_AINDA_ENCERRANDO_e_recusado():
     """Parar só sinaliza: a intenção cai na hora, a thread sai depois."""
     app = _app(quer_rodar=False, supervisor_vivo=True)
-    assert app.iniciar()["ok"] is False
+    r = app.iniciar()
+    assert r["ok"] is False
+    # BAIXO 11 da revisão: a recusa diz QUEM ainda está saindo.
+    assert "conta" in r["erros"][0], r["erros"]
 
 
 def test_iniciar_no_meio_de_um_TESTE_e_recusado():

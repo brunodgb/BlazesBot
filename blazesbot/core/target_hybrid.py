@@ -220,6 +220,7 @@ class AlvoInfo:
     quadro: np.ndarray | None       # a captura desta leitura (BGR), para reuso
     timestamp: float
     entidade: dict | None = None    # o alvo lido da MEMÓRIA; None = não achei
+    sou_eu: bool = False            # a mira é o PRÓPRIO personagem (id == meu_id)
 
     @property
     def tem_alvo(self) -> bool:
@@ -369,6 +370,14 @@ class TargetHybrid:
             return AlvoInfo(target_id=target_id, mudou=mudou, barra=None,
                             quadro=None, timestamp=agora, entidade=entidade)
 
+        # A MIRA SOU EU (D1, 30/09/2026): não há mob, e a barra que a captura
+        # leria é a MINHA -- o laço via "vivo" para sempre e só o teto de 300 s
+        # soltava. Sem captura: a pergunta pelo id custa microssegundos.
+        memoria = self._processo(pid)
+        if memoria is not None and memoria.estou_mirando_em_mim(target_id):
+            return AlvoInfo(target_id=target_id, mudou=mudou, barra=None,
+                            quadro=None, timestamp=agora, sou_eu=True)
+
         quadro = None
         barra = None
         try:
@@ -431,7 +440,9 @@ class TargetHybrid:
         linha por leitura são ~250 por luta, e o arquivo de texto guarda 500 no
         total -- uma fase sozinha empurraria o resto para fora.
         """
-        if info.target_id in (0, None):
+        # A mira em mim não é alvo: sem linha "não consegui ler a barra" à toa.
+        # Quem conta esse caso é `bot/alvo_parado.py`.
+        if info.target_id in (0, None) or info.sou_eu:
             return
         vida = info.hp_pct
         agora = info.timestamp
